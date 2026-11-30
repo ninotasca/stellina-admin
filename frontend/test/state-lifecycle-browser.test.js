@@ -14,7 +14,7 @@ test('real browser standardizes remote state, invalidation and cancellation', { 
   let chrome
   for (const candidate of candidates) try { await access(candidate); chrome = candidate; break } catch { /* next */ }
   assert.ok(chrome, 'Installed Chrome/Chromium required')
-  const output = await build({ root: frontend, configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' }, esbuild: { jsx: 'automatic' }, build: { write: false, minify: false, lib: { entry: join(frontend, 'test/state-lifecycle.browser.tsx'), formats: ['iife'], name: 'StateLifecycle' } } })
+  const output = await build({ root: frontend, configFile: false, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"development"' }, esbuild: { jsx: 'automatic' }, build: { write: false, minify: false, lib: { entry: join(frontend, 'test/state-lifecycle.browser.tsx'), formats: ['iife'], name: 'StateLifecycle' } } })
   const bundle = (Array.isArray(output) ? output : [output]).flatMap(item => item.output).find(item => item.type === 'chunk')
   const directory = await mkdtemp(join(tmpdir(), 'stellina-state-lifecycle-'))
   try {

@@ -117,11 +117,6 @@
       "count": 1
     }
   },
-  "src/pages/LoginAttempts.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    }
-  },
   "src/pages/NimblePage.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2

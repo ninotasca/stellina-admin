@@ -1,196 +1,133 @@
-import { getApiErrorMessage } from '../../platform/http/index';
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { commissionApi, type ProjectionParams } from './api';
-import { formatWholeDollars } from '../../platform/ui/currency';
-import type { BookingStatus, ProjectionSummary } from './types';
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { getApiErrorMessage } from '../../platform/http'
+import { useRemoteResource } from '../../platform/state'
+import { ViewState } from '../../platform/ui'
+import { CollectionFilter, CollectionFilterBar, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin'
+import { formatWholeDollars } from '../../platform/ui/currency'
+import { commissionApi } from './api'
+import { periodLabel, type Grouping } from './grouping'
+import { QuietSelect } from './GroupingControls'
+import type { BookingStatus, ProjectionBucket } from './types'
 
-const fmt = (v: string) => formatWholeDollars(Number(v));
+const stageOptions = [
+  { value: 'definite', label: 'Definite' },
+  { value: 'tentative', label: 'Tentative' },
+  { value: 'prospect', label: 'Prospect' },
+] satisfies { value: BookingStatus; label: string }[]
+const defaults = { definite: 100, tentative: 50, prospect: 20 }
+type Weights = typeof defaults
+const weightsKeys = ['definite', 'tentative', 'prospect'] as const
+const periods = [{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }] satisfies { value: Grouping; label: string }[]
+const columns = [
+  ['period', 'Period', ''], ['line_item_count', 'Lines', ''], ['revenue_total', 'Revenue', ''],
+  ['revenue_weighted', 'Revenue (W)', 'ta-projection-weighted'], ['commission_total', 'Commission', ''],
+  ['commission_weighted', 'Commission (W)', 'ta-projection-weighted'], ['paid_total', 'Paid', 'ta-projection-paid'],
+  ['outstanding_total', 'Outstanding', 'ta-projection-outstanding'],
+] as const
+type Column = typeof columns[number][0]
+const fmt = (value: string) => formatWholeDollars(Number(value))
 
-const CommissionProjections: React.FC = () => {
-  const navigate = useNavigate();
-  const [grouping, setGrouping] = useState<'quarter' | 'month' | 'year'>('quarter');
-  const [statuses, setStatuses] = useState<BookingStatus[]>(['definite', 'tentative', 'prospect']);
-  const [wDef, setWDef] = useState(100);
-  const [wTen, setWTen] = useState(50);
-  const [wPro, setWPro] = useState(20);
-  const [data, setData] = useState<ProjectionSummary | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+function sortProjection(left: ProjectionBucket, right: ProjectionBucket, key: Column, dir: SortDirection) {
+  const direction = dir === 'asc' ? 1 : -1
+  if (key !== 'period') return (Number(left[key]) - Number(right[key])) * direction
+  if (left.period === right.period) return 0
+  if (left.period === 'Unscheduled') return 1
+  if (right.period === 'Unscheduled') return -1
+  // API keys are year-first, with zero-padded months and Q1–Q4.
+  return left.period.localeCompare(right.period, 'en', { numeric: true }) * direction
+}
 
-  const load = async () => {
-    setLoading(true); setError(null);
-    try {
-      const params: ProjectionParams = {
-        grouping,
-        statuses: statuses.length > 0 ? statuses : undefined,
-        weight_definite: wDef / 100,
-        weight_tentative: wTen / 100,
-        weight_prospect: wPro / 100,
-      };
-      const res = await commissionApi.projections(params);
-      setData(res);
-    } catch (err: any) {
-      setError(getApiErrorMessage(err, 'Failed to load projections'));
-    } finally { setLoading(false); }
-  };
+export default function CommissionProjections() {
+  const [grouping, setGrouping] = useState<Grouping>('quarter')
+  const [statuses, setStatuses] = useState<Set<BookingStatus> | null>(null)
+  const [draft, setDraft] = useState<Weights>(defaults)
+  const [weights, setWeights] = useState<Weights>(defaults)
+  const [sort, setSort] = useState<{ key: Column; dir: SortDirection }>({ key: 'period', dir: 'asc' })
+  const active = stageOptions.filter(({ value }) => statuses === null || statuses.has(value)).map(({ value }) => value)
+  const resource = useRemoteResource(`commissions:projections:protected:${grouping}:${active.join(',')}:${JSON.stringify(weights)}`,
+    signal => active.length === 0 ? Promise.resolve(null) : commissionApi.projections({
+      grouping, statuses: active, weight_definite: weights.definite / 100,
+      weight_tentative: weights.tentative / 100, weight_prospect: weights.prospect / 100,
+    }, signal))
+  const data = resource.data
+  const rows = [...(data?.buckets ?? [])].sort((a, b) => sortProjection(a, b, sort.key, sort.dir))
+  const weightsChanged = weightsKeys.some(key => draft[key] !== weights[key])
+  const settingsChanged = weightsKeys.some(key => draft[key] !== defaults[key] || weights[key] !== defaults[key])
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [grouping]);
+  function toggleStatus(status: BookingStatus) {
+    const next = new Set<BookingStatus>(active)
+    if (next.has(status)) next.delete(status)
+    else next.add(status)
+    setStatuses(next.size === stageOptions.length ? null : next)
+  }
 
-  const toggleStatus = (s: BookingStatus) => {
-    setStatuses((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
-  };
-
-  return (
-    <div>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 flex items-center gap-3">
-        <button onClick={() => navigate('/commissions')} className="text-sm text-gray-500 hover:text-gray-700">← Back</button>
-        <h1 className="text-2xl font-bold text-gray-900">Commission Projections</h1>
-      </div>
-
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {/* Controls */}
-        <div className="bg-white rounded-lg shadow p-4 mb-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-700 mb-2">Group by</h3>
-              <div className="flex gap-2">
-                {(['month', 'quarter', 'year'] as const).map((g) => (
-                  <button
-                    key={g}
-                    onClick={() => setGrouping(g)}
-                    className={`px-3 py-1.5 text-sm rounded-md border ${grouping === g ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300'}`}
-                  >
-                    {g.charAt(0).toUpperCase() + g.slice(1)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-gray-700 mb-2">Include statuses</h3>
-              <div className="flex gap-2 flex-wrap">
-                {(['definite', 'tentative', 'prospect'] as BookingStatus[]).map((s) => (
-                  <label key={s} className={`px-3 py-1.5 text-sm rounded-md border cursor-pointer ${statuses.includes(s) ? 'bg-blue-50 text-blue-700 border-blue-300' : 'bg-white text-gray-500 border-gray-300'}`}>
-                    <input type="checkbox" className="mr-1.5" checked={statuses.includes(s)} onChange={() => toggleStatus(s)} />
-                    {s.charAt(0).toUpperCase() + s.slice(1)}
-                  </label>
-                ))}
-              </div>
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-gray-700 mb-2">Probability weights (%)</h3>
-              <div className="grid grid-cols-3 gap-2">
-                <WeightInput label="Definite" value={wDef} onChange={setWDef} color="green" />
-                <WeightInput label="Tentative" value={wTen} onChange={setWTen} color="yellow" />
-                <WeightInput label="Prospect" value={wPro} onChange={setWPro} color="gray" />
-              </div>
-            </div>
-          </div>
-          <div className="mt-4 flex justify-end">
-            <button onClick={load} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Apply</button>
-          </div>
+  return <div className="mx-auto max-w-[1400px] space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+    <header>
+      <Link to="/commissions" className="text-sm font-medium text-brand-700 hover:underline">Commission Tracker</Link>
+      <h1 className="mt-1 text-2xl font-bold text-gray-900">Commission Projections</h1>
+    </header>
+    <section className="ta-panel" aria-label="Projection filters">
+      <CollectionFilterBar filters={stageOptions.map(({ value, label }) => ({
+        label, active: active.includes(value), changed: !active.includes(value), onClick: () => toggleStatus(value),
+      }))} advancedActive={statuses !== null || settingsChanged} onClear={() => {
+        setStatuses(null); setDraft(defaults); setWeights(defaults)
+      }} advanced={<>
+        <CollectionFilter label="Deal Stage" options={stageOptions} selected={statuses} onChange={setStatuses} />
+        <form className="space-y-2" onSubmit={event => { event.preventDefault(); setWeights(draft) }}>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Probability weights (%)</legend>
+            {weightsKeys.map(key => <label key={key} className="ta-field">
+              <span>{stageOptions.find(option => option.value === key)?.label}</span>
+              <input className="ta-control w-full" type="number" min="0" max="100" value={draft[key]}
+                onChange={event => setDraft(previous => ({ ...previous, [key]: Math.max(0, Math.min(100, Number(event.target.value))) }))} />
+            </label>)}
+          </fieldset>
+          <button className="ta-primary" type="submit" disabled={!weightsChanged}>Apply weights</button>
+        </form>
+      </>} />
+    </section>
+    {resource.error ? <ViewState kind="unavailable" title="Commission projections are unavailable"
+      message={getApiErrorMessage(resource.error, 'Failed to load projections.')}
+      action={<button type="button" onClick={resource.refetch}>Try again</button>} />
+      : active.length === 0 ? <ViewState kind="empty" title="No deal stages selected" message="Select a deal stage to see projections." />
+      : resource.status === 'loading' ? <ViewState kind="loading" title="Computing projections" />
+      : data && <>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Total Commission" value={data.grand_total.commission_total} />
+          <Stat label="Weighted Commission" value={data.grand_total.commission_weighted} tone="ta-projection-weighted" />
+          <Stat label="Paid to Date" value={data.grand_total.paid_total} tone="ta-projection-paid" />
+          <Stat label="Outstanding" value={data.grand_total.outstanding_total} tone="ta-projection-outstanding" />
         </div>
-
-        {error && <div className="mb-4 p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
-
-        {loading ? (
-          <div className="text-center py-12 text-gray-500">Computing…</div>
-        ) : data && (
-          <>
-            {/* Grand total cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-              <BigStat label="Total Commission" value={fmt(data.grand_total.commission_total)} sub="Unweighted" />
-              <BigStat label="Weighted Commission" value={fmt(data.grand_total.commission_weighted)} sub="Probability-adjusted" tone="purple" />
-              <BigStat label="Paid to Date" value={fmt(data.grand_total.paid_total)} tone="green" />
-              <BigStat label="Outstanding" value={fmt(data.grand_total.outstanding_total)} tone="orange" />
-            </div>
-
-            {/* Buckets */}
-            <div className="bg-white rounded-lg shadow overflow-hidden">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <Th>Period</Th>
-                    <Th right>Lines</Th>
-                    <Th right>Revenue</Th>
-                    <Th right>Revenue (W)</Th>
-                    <Th right>Commission</Th>
-                    <Th right>Commission (W)</Th>
-                    <Th right>Paid</Th>
-                    <Th right>Outstanding</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200">
-                  {data.buckets.length === 0 ? (
-                    <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500">No data for this filter set.</td></tr>
-                  ) : data.buckets.map((b) => (
-                    <tr key={b.period} className="hover:bg-gray-50">
-                      <td className="px-3 py-2 font-medium text-gray-900">{b.period}</td>
-                      <td className="px-3 py-2 text-right">{b.line_item_count}</td>
-                      <td className="px-3 py-2 text-right">{fmt(b.revenue_total)}</td>
-                      <td className="px-3 py-2 text-right text-purple-700">{fmt(b.revenue_weighted)}</td>
-                      <td className="px-3 py-2 text-right font-medium">{fmt(b.commission_total)}</td>
-                      <td className="px-3 py-2 text-right text-purple-700 font-medium">{fmt(b.commission_weighted)}</td>
-                      <td className="px-3 py-2 text-right text-green-700">{fmt(b.paid_total)}</td>
-                      <td className="px-3 py-2 text-right text-orange-700">{fmt(b.outstanding_total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                {data.buckets.length > 0 && (
-                  <tfoot className="bg-gray-50 font-semibold">
-                    <tr>
-                      <td className="px-3 py-2">Total</td>
-                      <td className="px-3 py-2 text-right">{data.grand_total.line_item_count}</td>
-                      <td className="px-3 py-2 text-right">{fmt(data.grand_total.revenue_total)}</td>
-                      <td className="px-3 py-2 text-right text-purple-700">{fmt(data.grand_total.revenue_weighted)}</td>
-                      <td className="px-3 py-2 text-right">{fmt(data.grand_total.commission_total)}</td>
-                      <td className="px-3 py-2 text-right text-purple-700">{fmt(data.grand_total.commission_weighted)}</td>
-                      <td className="px-3 py-2 text-right text-green-700">{fmt(data.grand_total.paid_total)}</td>
-                      <td className="px-3 py-2 text-right text-orange-700">{fmt(data.grand_total.outstanding_total)}</td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
-
-            <p className="mt-3 text-xs text-gray-500">
-              (W) = weighted by probability based on event booking status. Revenue/commission counted in the period of the line item's arrival date.
-            </p>
-          </>
-        )}
-      </main>
+        <TableFrame label="Projection periods" wide>
+          <table className="ta-table" role="table">
+            <thead role="rowgroup"><tr role="row">{columns.map(([key, label]) => <SortHeader key={key} active={sort.key === key} right={key !== 'period'} dir={sort.dir}
+              onClick={() => setSort(previous => ({ key, dir: previous.key === key && previous.dir === 'asc' ? 'desc' : 'asc' }))}>{label}</SortHeader>)}</tr></thead>
+            <tbody role="rowgroup">{rows.length === 0 ? <tr role="row"><td className="ta-empty" colSpan={columns.length}>No projections match these filters.</td></tr>
+              : rows.map(row => <tr key={row.period} role="row">
+                <th scope="row" role="rowheader" data-label="Period">{periodLabel(row.period, data.grouping)}</th>
+                <ProjectionAmounts row={row} />
+              </tr>)}</tbody>
+            {rows.length > 0 && <tfoot role="rowgroup"><tr role="row" className="bg-gray-50 font-semibold"><td role="cell">Total</td><ProjectionAmounts row={data.grand_total} /></tr></tfoot>}
+          </table>
+        </TableFrame>
+      </>}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-2">
+      <p className="text-sm text-gray-500">(W) means weighted by booking probability. Periods use line-item arrival dates.</p>
+      <QuietSelect label="Period" icon="calendar" options={periods} value={grouping} onChange={setGrouping} />
     </div>
-  );
-};
+  </div>
+}
 
-const Th: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`px-3 py-2 text-${right ? 'right' : 'left'} text-xs font-medium text-gray-500 uppercase tracking-wider`}>{children}</th>
-);
+function ProjectionAmounts({ row }: { row: ProjectionBucket }) {
+  return <>{columns.slice(1).map(([key, label, color]) => <td key={key} role="cell" data-label={label} className={`text-right tabular-nums ${color}`}>
+    {key === 'line_item_count' ? row[key] : fmt(String(row[key]))}
+  </td>)}</>
+}
 
-const BigStat: React.FC<{ label: string; value: string; sub?: string; tone?: 'green' | 'orange' | 'purple' }> = ({ label, value, sub, tone }) => {
-  const color = tone === 'green' ? 'text-green-700' : tone === 'orange' ? 'text-orange-700' : tone === 'purple' ? 'text-purple-700' : 'text-gray-900';
-  return (
-    <div className="bg-white rounded-lg shadow p-4">
-      <p className="text-xs text-gray-500 uppercase tracking-wider">{label}</p>
-      <p className={`text-2xl font-bold mt-1 ${color}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
-    </div>
-  );
-};
-
-const WeightInput: React.FC<{ label: string; value: number; onChange: (n: number) => void; color: 'green' | 'yellow' | 'gray' }> = ({ label, value, onChange, color }) => {
-  const ring = color === 'green' ? 'border-green-300' : color === 'yellow' ? 'border-yellow-300' : 'border-gray-300';
-  return (
-    <div>
-      <label className="text-xs text-gray-500">{label}</label>
-      <input
-        type="number" min={0} max={100}
-        value={value}
-        onChange={(e) => onChange(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
-        className={`w-full px-2 py-1.5 border ${ring} rounded text-sm`}
-      />
-    </div>
-  );
-};
-
-export default CommissionProjections;
+function Stat({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
+  return <div className="ta-panel">
+    <p className="text-sm text-gray-600">{label}</p>
+    <p className={`mt-1 break-words text-xl font-semibold tabular-nums ${tone}`}>{fmt(value)}</p>
+  </div>
+}

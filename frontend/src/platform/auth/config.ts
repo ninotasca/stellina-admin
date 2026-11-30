@@ -10,5 +10,7 @@ export const authConfig = Object.freeze({
 })
 
 export function safeReturnTo(value: string | null | undefined): string {
-  return safeReturnPath(value, authConfig.postLoginPath)
+  const path = safeReturnPath(value, authConfig.postLoginPath)
+  const pathname = path.split(/[?#]/, 1)[0]
+  return /^\/(?:login|sign-out|auth\/callback)\/?$/i.test(pathname) ? authConfig.postLoginPath : path
 }

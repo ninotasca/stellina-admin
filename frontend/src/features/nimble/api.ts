@@ -5,11 +5,12 @@ export type NimbleRecordType = 'person' | 'company' | 'all';
 // External URL builder. Nimble's web app uses hash-routing.
 export const nimbleEntityUrl = (kind: 'contact' | 'deal', id: string): string =>
   kind === 'deal'
-    ? `https://app.nimble.com/#/app/deals-next/pipeline/view?id=${id}`
-    : `https://app.nimble.com/#/app/contacts/list/view?id=${id}`;
+    ? `https://app.nimble.com/#/app/deals-next/pipeline/view?id=${encodeURIComponent(id)}`
+    : `https://app.nimble.com/#/app/contacts/list/view?id=${encodeURIComponent(id)}`;
 
 export interface NimbleFieldEntry {
   value: string;
+  is_primary?: boolean;
   modifier?: string;
   label?: string;
 }
@@ -25,8 +26,16 @@ export interface NimbleContact {
   owner_id?: string;
 }
 
+export interface NimblePageMeta {
+  page?: number | string;
+  pages?: number | string;
+  per_page?: number | string;
+  total?: number | string;
+  has_more?: boolean;
+}
+
 export interface NimbleListResponse {
-  meta: { page: number; pages: number; per_page: number; total: number };
+  meta?: NimblePageMeta;
   resources: NimbleContact[];
 }
 
@@ -78,7 +87,7 @@ export interface NimbleDeal {
 }
 
 export interface NimbleDealsResponse {
-  meta: { page: number; pages: number; per_page: number; total: number; total_amount?: number; weighted_amount?: number; has_more?: boolean };
+  meta?: NimblePageMeta;
   deals: NimbleDeal[];
 }
 
@@ -88,13 +97,13 @@ export const nimbleApi = {
     page?: number;
     per_page?: number;
     q?: string;
-  }): Promise<NimbleListResponse> => {
+  }, signal?: AbortSignal): Promise<NimbleListResponse> => {
     const search = new URLSearchParams();
     if (params.record_type) search.set('record_type', params.record_type);
     if (params.page) search.set('page', String(params.page));
     if (params.per_page) search.set('per_page', String(params.per_page));
     if (params.q) search.set('q', params.q);
-    const res = await apiClient.get(`/nimble/contacts?${search.toString()}`);
+    const res = await apiClient.get(`/nimble/contacts?${search.toString()}`, { signal });
     return res.data;
   },
 

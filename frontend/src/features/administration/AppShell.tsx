@@ -1,144 +1,151 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../platform/auth/auth-context';
-import { BrandMark } from '../authentication';
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { BrandMark } from '../authentication'
+import { AccountMenu } from './AccountMenu'
+import { applyTheme, storedDarkTheme } from '../../platform/ui/theme'
 
-interface NavItem {
-  to: string;
-  label: string;
-  end?: boolean;
+const icons = {
+  home: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  commission: 'M12 2v20m5-15c0-4-10-4-10 0s10 3 10 7-10 4-10 0',
+  hotel: 'M4 21V4h12v17m0-11h4v11M2 21h20M8 8h1m3 0h1m-5 4h1m3 0h1m-5 4h1m3 0h1',
+  invoice: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6m-6 4h6m-6 4h3',
+  abacus: 'M3 4h18v16H3z M8 4v16m8-16v16m-2-9h4m-12 5h4m-4-8h4',
+  people: 'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m16 0v-2a4 4 0 0 0-3-4M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm3-4a4 4 0 0 1 0 8',
+  lab: 'M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4L12 3zm7 12v6m-3-3h6',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  close: 'm6 6 12 12M18 6 6 18',
+  chevron: 'm6 9 6 6 6-6',
 }
 
-const NAV: NavItem[] = [
-  { to: '/dashboard', label: 'Home', end: true },
-  { to: '/commissions', label: 'Commission Tracker', end: true },
-  { to: '/commissions/list', label: 'Bookings' },
-  { to: '/invoices', label: 'Invoice Tracker' },
-  { to: '/points', label: 'Points Tracker' },
-];
+function Icon({ name, className = 'h-6 w-6' }: { name: keyof typeof icons; className?: string }) {
+  return <svg className={`shrink-0 ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>
+}
 
-const AppShell: React.FC = () => {
-  const navigate = useNavigate();
-  const { user, logout } = useAuth();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+function ThemeIcon({ dark }: { dark: boolean }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {dark ? <><circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </> : <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />}
+  </svg>
+}
+
+const navigation = [
+  ['/dashboard', 'Home', 'home'],
+  ['/commissions', 'Commissions', 'commission'],
+  ['/commissions/list', 'Bookings', 'hotel'],
+  ['/invoices', 'Invoices', 'invoice'],
+  ['/points', 'Points', 'abacus'],
+  ['/nimble', 'CRM', 'people'],
+] as const
+
+const experimental = [
+  ['/hotel-comparisons', 'Hotel Comparison'],
+  ['/rfps', 'RFPs'],
+  ['/site-selection', 'Site Selection'],
+  ['/experimental/booking-designs', 'Booking Design Lab'],
+  ['/experimental/commission-grouping', 'Commission Grouping Lab'],
+] as const
+
+export default function AppShell() {
+  const { pathname } = useLocation()
+  const [dark, setDark] = useState(storedDarkTheme)
+  const [collapsed, setCollapsed] = useState(true)
+  const [hovered, setHovered] = useState(false)
+  const [navigationFocused, setNavigationFocused] = useState(false)
+  const [experimentChoice, setExperimentChoice] = useState<{ path: string; open: boolean } | null>(null)
+  const mobileDrawer = useRef<HTMLDialogElement>(null)
+  const mobileTrigger = useRef<HTMLButtonElement>(null)
+  const hasExperimentalPage = experimental.some(([to]) => pathname === to || pathname.startsWith(to + '/'))
+  const experimentExpanded = experimentChoice?.path === pathname ? experimentChoice.open : hasExperimentalPage
+  const expanded = !collapsed || hovered || navigationFocused
+
+  function closeMobileNavigation() {
+    mobileDrawer.current?.close()
+    mobileTrigger.current?.focus()
+  }
+
+  useEffect(() => { applyTheme(dark) }, [dark])
 
   useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, []);
+    const desktop = window.matchMedia('(min-width: 1280px)')
+    const closeDrawer = () => { if (desktop.matches) mobileDrawer.current?.close() }
+    desktop.addEventListener('change', closeDrawer)
+    return () => desktop.removeEventListener('change', closeDrawer)
+  }, [])
 
-  const handleLogout = async () => {
-    setMenuOpen(false);
-    await logout();
-    navigate('/login');
-  };
-
-  return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center gap-6">
-          {/* Brand */}
-          <button onClick={() => navigate('/dashboard')} className="shrink-0 hover:opacity-80 transition-opacity" aria-label="Stellina Connections — Home">
-            <BrandMark variant="small" />
-          </button>
-
-          <div className="flex-1" />
-
-          {/* Right-aligned nav */}
-          <nav className="flex items-center gap-1 overflow-x-auto">
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `px-3 py-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
-                    isActive
-                      ? 'bg-gray-900 text-white'
-                      : 'text-gray-700 hover:text-gray-900 hover:bg-gray-100'
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-
-          {/* Settings menu */}
-          <div className="relative" ref={menuRef}>
-            <button
-              onClick={() => setMenuOpen((v) => !v)}
-              className="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-gray-100 transition-colors"
-              aria-label="Account menu"
-            >
-              {user?.avatar_url ? (
-                <img
-                  src={user.avatar_url}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-full border border-gray-200"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-sm text-gray-600">
-                  {(user?.full_name || user?.email || '?').charAt(0).toUpperCase()}
-                </div>
-              )}
-              <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a6.759 6.759 0 010 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 010-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.28z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
+  function renderNav(showText: boolean, mobile = false) {
+    const close = () => { if (mobile) closeMobileNavigation() }
+    return <>
+      <div className="flex h-24 shrink-0 items-center justify-center">
+        <Link to="/dashboard" aria-label="Stellina home" title="Stellina home" onClick={close} className="grid h-11 w-11 place-items-center rounded-xl border border-brand-100 bg-brand-50">
+          <BrandMark variant="compact" />
+        </Link>
+        {mobile && <button type="button" className="ta-icon-button absolute right-4 top-7" aria-label="Close navigation" onClick={close}><Icon name="close" /></button>}
+      </div>
+      <nav aria-label="Primary navigation" className="overflow-y-auto pb-5">
+        <p className={`mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500 ${showText ? '' : 'text-center'}`}>{showText ? 'Workspace' : '•••'}</p>
+        <ul className="space-y-1">
+          {navigation.map(([to, label, icon]) => <li key={to}>
+            <NavLink to={to} end aria-label={label} title={showText ? undefined : label} onClick={close}
+              className={`ta-menu-item ${showText ? '' : 'justify-center'}`}>
+              <Icon name={icon} />{showText && <span>{label}</span>}
+            </NavLink>
+          </li>)}
+          <li>
+            <button type="button" aria-label="Experimental" title="Experimental"
+              aria-expanded={experimentExpanded && showText} aria-controls={mobile ? 'mobile-experiments' : 'desktop-experiments'}
+              data-current={hasExperimentalPage} className={`ta-menu-item w-full ${showText ? '' : 'justify-center'}`}
+              onClick={() => {
+                if (!showText) setCollapsed(false)
+                setExperimentChoice({ path: pathname, open: !showText || !experimentExpanded })
+              }}>
+              <Icon name="lab" />{showText && <><span>Experimental</span><Icon name="chevron" className={`ml-auto h-4 w-4 ${experimentExpanded ? 'rotate-180' : ''}`} /></>}
             </button>
+            <ul id={mobile ? 'mobile-experiments' : 'desktop-experiments'} hidden={!showText || !experimentExpanded} className="ml-7 mt-1 space-y-1">
+              {experimental.map(([to, label]) => <li key={to}><NavLink to={to} onClick={close} className="ta-menu-item">{label}</NavLink></li>)}
+            </ul>
+          </li>
+        </ul>
+      </nav>
+    </>
+  }
 
-            {menuOpen && (
-              <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
-                <div className="px-4 py-3 border-b border-gray-100">
-                  <p className="text-sm font-medium text-gray-900 truncate">{user?.full_name || user?.email}</p>
-                  {user?.full_name && <p className="text-xs text-gray-500 truncate">{user?.email}</p>}
-                  {user?.is_admin && (
-                    <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-100 text-blue-800">
-                      Admin
-                    </span>
-                  )}
-                </div>
-                <nav className="py-1">
-                  <MenuItem onClick={() => { setMenuOpen(false); navigate('/nimble'); }}>Nimble CRM</MenuItem>
-                  <MenuItem onClick={() => { setMenuOpen(false); navigate('/backup'); }}>Database Backup</MenuItem>
-                  <MenuItem onClick={() => { setMenuOpen(false); navigate('/login-attempts'); }}>Access Control</MenuItem>
-                  <MenuItem onClick={() => { setMenuOpen(false); navigate('/account'); }}>My Account</MenuItem>
-                  <div className="border-t border-gray-100 my-1" />
-                  <p className="px-4 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                    Experimental
-                  </p>
-                  <MenuItem onClick={() => { setMenuOpen(false); navigate('/hotel-comparisons'); }}>Hotel Comparisons</MenuItem>
-                  <MenuItem onClick={() => { setMenuOpen(false); navigate('/rfps'); }}>RFPs</MenuItem>
-                  <MenuItem onClick={() => { setMenuOpen(false); navigate('/site-selection'); }}>Site Selection</MenuItem>
-                  <div className="border-t border-gray-100 my-1" />
-                  <MenuItem onClick={handleLogout} danger>Log out</MenuItem>
-                </nav>
-              </div>
-            )}
-          </div>
+  return <div className="ta-shell min-h-screen bg-gray-50 text-gray-900">
+    <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:bg-white focus:p-3">Skip to content</a>
+    <aside className={`fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-gray-200 bg-white px-5 transition-[width] xl:flex ${expanded ? 'w-[290px]' : 'w-[90px]'}`}
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      onFocus={event => { if (event.target instanceof HTMLElement && event.target.closest('nav')) setNavigationFocused(true) }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setNavigationFocused(false) }}>
+      {renderNav(expanded)}
+    </aside>
+    <dialog ref={mobileDrawer} onClose={() => mobileTrigger.current?.focus()} onClick={event => {
+      if (event.target === event.currentTarget) closeMobileNavigation()
+    }} className="ta-nav-drawer" aria-label="Navigation">
+      <div className="flex h-full flex-col bg-white px-5">{renderNav(true, true)}</div>
+    </dialog>
+    <div className={`min-w-0 transition-[margin] ${expanded ? 'xl:ml-[290px]' : 'xl:ml-[90px]'}`}>
+      <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-gray-200 bg-white/95 px-3 backdrop-blur sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <button type="button" ref={mobileTrigger} className="ta-icon-button ta-mobile-trigger" aria-label="Open navigation"
+            onClick={event => {
+              event.currentTarget.focus()
+              mobileDrawer.current?.showModal()
+            }}><Icon name="menu" /></button>
+          <button type="button" className="ta-icon-button ta-desktop-trigger" aria-label={collapsed ? 'Pin expanded navigation' : 'Collapse navigation'}
+            aria-pressed={!collapsed} onClick={() => { setCollapsed(value => !value); setHovered(false) }}><Icon name="menu" /></button>
+          <Link to="/dashboard" className="ta-wordmark" aria-label="Stellina Connections home">
+            <img src="/brand/stellina-logo-white.png" alt="" />
+          </Link>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <button type="button" className="ta-theme-toggle" onClick={() => setDark(value => !value)}
+            aria-label={dark ? 'Use light theme' : 'Use dark theme'}><ThemeIcon dark={dark} /></button>
+          <AccountMenu />
         </div>
       </header>
-
-      <main className="flex-1">
-        <Outlet />
-      </main>
+      <main id="main-content" tabIndex={-1} className="ta-main min-w-0"><Outlet /></main>
     </div>
-  );
-};
-
-const MenuItem: React.FC<{ children: React.ReactNode; onClick: () => void; danger?: boolean }> = ({ children, onClick, danger }) => (
-  <button
-    onClick={onClick}
-    className={`w-full text-left px-4 py-2 text-sm hover:bg-gray-50 ${danger ? 'text-red-600 hover:bg-red-50' : 'text-gray-700'}`}
-  >
-    {children}
-  </button>
-);
-
-export default AppShell;
+  </div>
+}

@@ -1,3 +1,4 @@
+import { LINE_TYPE_COLOR, LineTypeBadge } from './LineTypeBadge';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -32,13 +33,6 @@ import type { RFP } from '../rfp';
 import type { SiteSelectionFormSummary } from '../site-selection';
 
 // ---------- Shared visual tokens ----------
-
-const LINE_TYPE_COLOR: Record<LineType, string> = {
-  hotel: '#059669',
-  dmc: '#4f46e5',
-  air: '#0284c7',
-  other: '#475569',
-};
 
 const BOOKING_STATUS_LABEL: Record<BookingStatus, string> = {
   prospect: 'Prospect',
@@ -387,10 +381,10 @@ const CommissionView: React.FC = () => {
 
   return (
     <div>
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 space-y-6">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 space-y-6">
         {/* Breadcrumb + full-edit shortcut */}
-        <div className="flex items-center justify-between gap-3 -mb-2">
-          <nav className="flex items-center gap-1.5 text-sm text-gray-500 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 -mb-2">
+          <nav aria-label="Booking breadcrumb" className="flex items-center gap-1.5 text-sm text-gray-500 min-w-0">
             <button
               onClick={() => navigate('/commissions/list')}
               className="hover:text-gray-900 hover:underline"
@@ -414,7 +408,7 @@ const CommissionView: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate(`/commissions/${event.id}/edit`)}
-            className="shrink-0 text-xs px-3 py-1.5 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
+            className="ta-control shrink-0"
           >
             Edit full event
           </button>
@@ -504,12 +498,12 @@ const CommissionView: React.FC = () => {
         )}
 
         {/* Commission Line Items */}
-        <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center justify-between mb-3">
+        <section className="ta-panel">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wider">
               Commission Lines ({event.line_items.length})
             </h2>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {(['hotel', 'dmc', 'air', 'other'] as LineType[]).map((t) => (
                 <button
                   key={t}
@@ -666,7 +660,7 @@ const CommissionView: React.FC = () => {
             }}
           />
         </section>
-      </main>
+      </div>
     </div>
   );
 };
@@ -689,7 +683,7 @@ const HeroCard: React.FC<HeroCardProps> = ({ event, tone, onEdit }) => {
       : event.destination || '';
 
   return (
-    <section className={`rounded-xl ring-1 ${tBg} p-6 relative`}>
+    <section data-booking-tone={tone} className={`rounded-2xl ring-1 ${tBg} p-4 sm:p-6 relative`}>
       <button
         onClick={onEdit}
         className="absolute top-4 right-4 text-xs text-gray-700 hover:underline"
@@ -703,7 +697,7 @@ const HeroCard: React.FC<HeroCardProps> = ({ event, tone, onEdit }) => {
       </span>
 
       {/* Event name */}
-      <h1 className={`mt-3 text-3xl font-bold ${tText}`}>{event.meeting_name}</h1>
+      <h1 className={`mt-3 break-words text-3xl font-bold ${tText}`}>{event.meeting_name}</h1>
 
       {/* Key facts grid */}
       <dl className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-3 text-sm">
@@ -722,13 +716,7 @@ const HeroCard: React.FC<HeroCardProps> = ({ event, tone, onEdit }) => {
           {event.considerations.length ? (
             <div className="flex gap-1.5 flex-wrap">
               {event.considerations.map((c) => (
-                <span
-                  key={c}
-                  className="px-2 py-0.5 text-[10px] rounded text-white font-semibold uppercase tracking-wider"
-                  style={{ background: LINE_TYPE_COLOR[c] }}
-                >
-                  {CONSIDERATION_LABEL[c]}
-                </span>
+                <LineTypeBadge key={c} type={c} label={CONSIDERATION_LABEL[c]} />
               ))}
             </div>
           ) : <em className="opacity-60">—</em>}
@@ -751,7 +739,7 @@ const PaymentStatusCard: React.FC<{ summary: PaymentSummary }> = ({ summary }) =
   const tBg = TONE_BG[summary.tone];
   const tText = TONE_TEXT[summary.tone];
   return (
-    <section className={`rounded-xl ring-1 ${tBg} p-6`}>
+    <section data-booking-tone={summary.tone} className={`rounded-2xl ring-1 ${tBg} p-4 sm:p-6`}>
       <div className={`text-xs font-semibold uppercase tracking-wider opacity-70 ${tText}`}>Payment Status</div>
       <div className="mt-2 flex items-baseline gap-4 flex-wrap">
         <h2 className={`text-2xl font-bold ${tText}`}>{summary.title}</h2>
@@ -1511,12 +1499,7 @@ const LineItemRow: React.FC<LineItemRowProps> = ({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
           </button>
-          <span
-            className="px-2.5 py-0.5 text-xs uppercase tracking-wider rounded-full font-semibold text-white shrink-0"
-            style={{ background: accent }}
-          >
-            {li.line_type}
-          </span>
+          <LineTypeBadge type={li.line_type} />
           <button
             type="button"
             onClick={onToggleExpanded}

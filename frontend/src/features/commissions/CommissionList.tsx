@@ -1,8 +1,9 @@
+import { LineTypeBadge } from './LineTypeBadge';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
-import MultiSelect from '../../platform/ui/MultiSelect';
+import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame, ViewSelect } from '../../platform/ui/TailAdmin';
 import { downloadCSV, timestampedFilename } from './csv';
 import { formatWholeDollars } from '../../platform/ui/currency';
 import { parseLocalDate } from '../../platform/ui/date';
@@ -15,13 +16,6 @@ import type {
 } from './types';
 
 // ---------- Visual tokens ----------
-
-const LINE_TYPE_COLOR: Record<LineType, string> = {
-  hotel: '#059669',
-  dmc: '#4f46e5',
-  air: '#0284c7',
-  other: '#475569',
-};
 
 const BOOKING_STATUS_BADGE: Record<BookingStatus, string> = {
   prospect: 'bg-gray-100 text-gray-700',
@@ -184,33 +178,19 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
   return { key, dir: defaultDirByKey[key] || 'asc' };
 }
 
-const SortHeader: React.FC<{ active: boolean; dir: SortDir; onClick: () => void; right?: boolean; children: React.ReactNode }> = ({ active, dir, onClick, right, children }) => (
-  <th className={`px-3 py-2 text-${right ? 'right' : 'left'} text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap`}>
-    <button onClick={onClick} className={`inline-flex items-center gap-1 hover:text-gray-900 ${active ? 'text-gray-900' : ''}`}>
-      <span>{children}</span>
-      <span className="text-[10px] w-2 inline-block">{active ? (dir === 'asc' ? '▲' : '▼') : ''}</span>
-    </button>
-  </th>
-);
 
 // ---------- Component ----------
 
 type ViewMode = 'events' | 'lines' | 'expanded';
 type PresetKey = 'in_pipeline' | 'awaiting_payment' | 'needs_invoice' | 'coming_soon';
 
-const PRESETS: { key: PresetKey; label: string; description: string; tone: string }[] = [
-  { key: 'in_pipeline', label: 'In Pipeline', description: 'Prospect + Tentative', tone: 'yellow' },
-  { key: 'awaiting_payment', label: 'Awaiting Payment', description: 'Definite & invoiced, not yet paid', tone: 'blue' },
-  { key: 'needs_invoice', label: 'Needs Invoice', description: 'Trip done, no invoice sent yet', tone: 'orange' },
-  { key: 'coming_soon', label: 'Coming Soon', description: 'Arriving in the next 30 days', tone: 'indigo' },
+const PRESETS: { key: PresetKey; label: string; description: string }[] = [
+  { key: 'in_pipeline', label: 'In Pipeline', description: 'Prospect + Tentative' },
+  { key: 'awaiting_payment', label: 'Awaiting Payment', description: 'Definite & invoiced, not yet paid' },
+  { key: 'needs_invoice', label: 'Needs Invoice', description: 'Trip done, no invoice sent yet' },
+  { key: 'coming_soon', label: 'Coming Soon', description: 'Arriving in the next 30 days' },
 ];
 
-const PRESET_TONE: Record<string, { active: string; idle: string }> = {
-  yellow: { active: 'bg-yellow-500 text-white border-yellow-500', idle: 'bg-white text-yellow-700 border-yellow-300 hover:bg-yellow-50' },
-  blue: { active: 'bg-blue-600 text-white border-blue-600', idle: 'bg-white text-blue-700 border-blue-300 hover:bg-blue-50' },
-  orange: { active: 'bg-orange-500 text-white border-orange-500', idle: 'bg-white text-orange-700 border-orange-300 hover:bg-orange-50' },
-  indigo: { active: 'bg-indigo-600 text-white border-indigo-600', idle: 'bg-white text-indigo-700 border-indigo-300 hover:bg-indigo-50' },
-};
 
 // Sort keys per view
 type EventSortKey = 'meeting' | 'status' | 'bookedAt' | 'location' | 'start' | 'end' | 'lineCount' | 'payment' | 'total';
@@ -229,12 +209,12 @@ const CommissionList: React.FC = () => {
   // Filters (multi-select). Year is seeded from ?year=YYYY so links from
   // breadcrumbs / dashboards can deep-link into a year-filtered list.
   const [search, setSearch] = useState('');
-  const [statusSel, setStatusSel] = useState<Set<BookingStatus>>(new Set());
-  const [typeSel, setTypeSel] = useState<Set<LineType>>(new Set());
-  const [paymentSel, setPaymentSel] = useState<Set<PaymentStatus>>(new Set());
-  const [yearSel, setYearSel] = useState<Set<string>>(() => {
+  const [statusSel, setStatusSel] = useState<Set<BookingStatus> | null>(null);
+  const [typeSel, setTypeSel] = useState<Set<LineType> | null>(null);
+  const [paymentSel, setPaymentSel] = useState<Set<PaymentStatus> | null>(null);
+  const [yearSel, setYearSel] = useState<Set<string> | null>(() => {
     const y = searchParams.get('year');
-    return y ? new Set([y]) : new Set();
+    return y ? new Set([y]) : null;
   });
   const [preset, setPreset] = useState<PresetKey | null>(null);
 
@@ -300,9 +280,9 @@ const CommissionList: React.FC = () => {
 
   const lineMatchesFilters = (li: CommissionLineItem, ev: CommissionEventWithLineItems): boolean => {
     if (!lineMatchesPreset(li)) return false;
-    if (typeSel.size > 0 && !typeSel.has(li.line_type)) return false;
-    if (paymentSel.size > 0 && !paymentSel.has(li.payment_status)) return false;
-    if (yearSel.size > 0) {
+    if (typeSel !== null && !typeSel.has(li.line_type)) return false;
+    if (paymentSel !== null && !paymentSel.has(li.payment_status)) return false;
+    if (yearSel !== null) {
       if (!li.arrival_date) return false;
       const y = String(new Date(li.arrival_date).getUTCFullYear());
       if (!yearSel.has(y)) return false;
@@ -323,7 +303,7 @@ const CommissionList: React.FC = () => {
   const visibleEvents: EventVisible[] = useMemo(() => {
     return events
       .filter((ev) => eventMatchesPreset(ev))
-      .filter((ev) => statusSel.size === 0 || statusSel.has(ev.booking_status))
+      .filter((ev) => statusSel === null || statusSel.has(ev.booking_status))
       .map((ev) => ({ event: ev, lines: ev.line_items.filter((li) => lineMatchesFilters(li, ev)) }))
       .filter(({ lines }) => lines.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -338,9 +318,9 @@ const CommissionList: React.FC = () => {
   }, [visibleEvents]);
 
   const hasLineScopedFilters = (
-    typeSel.size > 0 ||
-    paymentSel.size > 0 ||
-    yearSel.size > 0 ||
+    typeSel !== null ||
+    paymentSel !== null ||
+    yearSel !== null ||
     search.trim().length > 0 ||
     preset === 'awaiting_payment' ||
     preset === 'needs_invoice' ||
@@ -360,10 +340,10 @@ const CommissionList: React.FC = () => {
       switch (key) {
         case 'meeting': cmp = ea.meeting_name.localeCompare(eb.meeting_name); break;
         case 'status': cmp = (BOOKING_STATUS_RANK[ea.booking_status] || 0) - (BOOKING_STATUS_RANK[eb.booking_status] || 0); break;
-        case 'bookedAt': cmp = (ea.booked_at || '9999').localeCompare(eb.booked_at || '9999'); break;
+        case 'bookedAt': return compareDates(ea.booked_at, eb.booked_at, dir);
         case 'location': cmp = eventLocation(ea).localeCompare(eventLocation(eb)); break;
-        case 'start': cmp = (ea.arrival_date || '9999').localeCompare(eb.arrival_date || '9999'); break;
-        case 'end': cmp = (ea.depart_date || '9999').localeCompare(eb.depart_date || '9999'); break;
+        case 'start': return compareDates(ea.arrival_date, eb.arrival_date, dir);
+        case 'end': return compareDates(ea.depart_date, eb.depart_date, dir);
         case 'lineCount': cmp = a.lines.length - b.lines.length; break;
         case 'payment': cmp = rollupPayment(ea, a.lines).rank - rollupPayment(eb, b.lines).rank; break;
         case 'total': cmp = totalA - totalB; break;
@@ -382,8 +362,8 @@ const CommissionList: React.FC = () => {
         case 'meeting': cmp = a.event.meeting_name.localeCompare(b.event.meeting_name); break;
         case 'type': cmp = a.line.line_type.localeCompare(b.line.line_type); break;
         case 'vendor': cmp = (a.line.company_name || '').localeCompare(b.line.company_name || ''); break;
-        case 'arrival': cmp = (a.line.arrival_date || '9999').localeCompare(b.line.arrival_date || '9999'); break;
-        case 'depart': cmp = (a.line.depart_date || '9999').localeCompare(b.line.depart_date || '9999'); break;
+        case 'arrival': return compareDates(a.line.arrival_date, b.line.arrival_date, dir);
+        case 'depart': return compareDates(a.line.depart_date, b.line.depart_date, dir);
         case 'payment': cmp = (PAYMENT_RANK[a.line.payment_status] || 0) - (PAYMENT_RANK[b.line.payment_status] || 0); break;
         case 'commission': cmp = num(a.line.commission_amount) - num(b.line.commission_amount); break;
       }
@@ -404,14 +384,14 @@ const CommissionList: React.FC = () => {
         case 'vendor': cmp = (al.company_name || '').localeCompare(bl.company_name || ''); break;
         case 'resort': cmp = (al.resort_hotel || '').localeCompare(bl.resort_hotel || ''); break;
         case 'booking': cmp = (BOOKING_STATUS_RANK[a.event.booking_status] || 0) - (BOOKING_STATUS_RANK[b.event.booking_status] || 0); break;
-        case 'arrival': cmp = (al.arrival_date || '9999').localeCompare(bl.arrival_date || '9999'); break;
-        case 'depart': cmp = (al.depart_date || '9999').localeCompare(bl.depart_date || '9999'); break;
+        case 'arrival': return compareDates(al.arrival_date, bl.arrival_date, dir);
+        case 'depart': return compareDates(al.depart_date, bl.depart_date, dir);
         case 'revenue': cmp = num(al.revenue) - num(bl.revenue); break;
         case 'pct': cmp = num(al.commission_pct) - num(bl.commission_pct); break;
         case 'commission': cmp = num(al.commission_amount) - num(bl.commission_amount); break;
         case 'paymentStatus': cmp = (PAYMENT_RANK[al.payment_status] || 0) - (PAYMENT_RANK[bl.payment_status] || 0); break;
-        case 'invoiceSent': cmp = (al.invoice_sent_date || '9999').localeCompare(bl.invoice_sent_date || '9999'); break;
-        case 'paidDate': cmp = (al.paid_date || '9999').localeCompare(bl.paid_date || '9999'); break;
+        case 'invoiceSent': return compareDates(al.invoice_sent_date, bl.invoice_sent_date, dir);
+        case 'paidDate': return compareDates(al.paid_date, bl.paid_date, dir);
       }
       return dir === 'asc' ? cmp : -cmp;
     });
@@ -492,92 +472,33 @@ const CommissionList: React.FC = () => {
         <h1 className="text-2xl font-bold text-gray-900">Bookings</h1>
         <button
           onClick={() => navigate('/commissions/new')}
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm"
+          className="ta-primary"
         >
           + New Booking
         </button>
       </div>
 
-      <main className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
-        {/* View toggle + download */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="text-xs uppercase tracking-wider text-gray-500 font-medium">View:</span>
-            <div className="inline-flex rounded-md border border-gray-300 overflow-hidden bg-white">
-              {(['events', 'lines', 'expanded'] as ViewMode[]).map((v) => (
-                <button
-                  key={v}
-                  onClick={() => setView(v)}
-                  className={`px-3 py-1.5 text-sm ${view === v ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-gray-50'}`}
-                >
-                  {v === 'events' ? 'Bookings' : v === 'lines' ? 'Lines' : 'Expanded'}
-                </button>
-              ))}
-            </div>
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+        <section className="ta-panel space-y-3" aria-label="Booking filters and view">
+          <div className="grid items-end gap-3 sm:grid-cols-2">
+            <label className="ta-field"><span>Search bookings</span><input type="search" className="ta-control"
+              value={search} onChange={event => setSearch(event.target.value)} placeholder="Meeting, company, or hotel" /></label>
+            <ViewSelect<ViewMode> label="View" value={view} onChange={setView} options={[
+              { value: 'events', label: 'Bookings' }, { value: 'lines', label: 'Lines' }, { value: 'expanded', label: 'Expanded' },
+            ]} />
           </div>
-          <DownloadButton onClick={view === 'events' ? downloadEventsCSV : view === 'lines' ? downloadLinesCSV : downloadExpandedCSV} />
-        </div>
-
-        {/* Quick-link presets */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs uppercase tracking-wider text-gray-500 font-medium mr-1">Quick filters:</span>
-          {PRESETS.map((p) => {
-            const active = preset === p.key;
-            const tone = PRESET_TONE[p.tone];
-            return (
-              <button
-                key={p.key}
-                onClick={() => setPreset(active ? null : p.key)}
-                title={p.description}
-                className={`px-3 py-1.5 text-sm rounded-full border font-medium transition-colors ${active ? tone.active : tone.idle}`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-          {preset && (
-            <button onClick={() => setPreset(null)} className="ml-1 text-xs text-gray-500 hover:text-gray-800 underline">
-              Clear
-            </button>
-          )}
-        </div>
-
-        {/* Filters */}
-        <div className="bg-white rounded-lg shadow-sm p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 border border-gray-200">
-          <input
-            type="text" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search meeting, company, hotel…"
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-          />
-          <MultiSelect<string>
-            options={yearOptions}
-            selected={yearSel}
-            onChange={setYearSel}
-            allLabel="All years"
-            groupLabel="Arrival Year"
-          />
-          <MultiSelect<BookingStatus>
-            options={BOOKING_STATUS_OPTIONS}
-            selected={statusSel}
-            onChange={setStatusSel}
-            allLabel="All booking statuses"
-            groupLabel="Booking Status"
-          />
-          <MultiSelect<LineType>
-            options={LINE_TYPE_OPTIONS}
-            selected={typeSel}
-            onChange={setTypeSel}
-            allLabel="All line types"
-            groupLabel="Line Type"
-          />
-          <MultiSelect<PaymentStatus>
-            options={PAYMENT_STATUS_OPTIONS}
-            selected={paymentSel}
-            onChange={setPaymentSel}
-            allLabel="All payment statuses"
-            groupLabel="Payment Status"
-          />
-        </div>
+          <CollectionFilterBar filters={PRESETS.map(({ key, label, description }) => ({
+            label, description, active: preset === key, onClick: () => setPreset(preset === key ? null : key),
+          }))} advancedActive={yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
+            advanced={<>
+              <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
+              <CollectionFilter label="Booking Status" options={BOOKING_STATUS_OPTIONS} selected={statusSel} onChange={setStatusSel} />
+              <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
+              <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
+            </>} onClear={() => {
+              setSearch(''); setPreset(null); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
+            }} />
+        </section>
 
         {error && <div className="p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
 
@@ -614,7 +535,7 @@ const CommissionList: React.FC = () => {
             <DownloadButton onClick={view === 'events' ? downloadEventsCSV : view === 'lines' ? downloadLinesCSV : downloadExpandedCSV} />
           </div>
         )}
-      </main>
+      </div>
     </div>
   );
 };
@@ -649,11 +570,10 @@ const EventsView: React.FC<{
   const grandTotal = sortedEvents.reduce((sum, { lines }) => sum + sumCommission(lines), 0);
   const totalLabel = totalsAreFiltered ? 'Filtered Total' : 'Total';
   return (
-    <div className="bg-white rounded-lg shadow overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200 text-sm">
-          <thead className="bg-gray-50">
-            <tr>
+    <TableFrame label="Booking results" wide>
+        <table className="ta-table" role="table">
+          <thead role="rowgroup" className="bg-gray-50">
+            <tr role="row">
               <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting</SortHeader>
               <SortHeader active={sort.key === 'status'} dir={sort.dir} onClick={() => onSort('status')}>Status</SortHeader>
               <SortHeader active={sort.key === 'bookedAt'} dir={sort.dir} onClick={() => onSort('bookedAt')}>Booked At</SortHeader>
@@ -665,7 +585,7 @@ const EventsView: React.FC<{
               <SortHeader right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>{totalLabel}</SortHeader>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200">
+          <tbody role="rowgroup" className="divide-y divide-gray-200">
             {sortedEvents.map(({ event: ev, lines }) => {
               const open = openEvents.has(ev.id);
               const types = Array.from(new Set(lines.map((l) => l.line_type)));
@@ -673,18 +593,15 @@ const EventsView: React.FC<{
               const r = rollupPayment(ev, lines);
               return (
                 <React.Fragment key={ev.id}>
-                  <tr
-                    onClick={() => onToggleEvent(ev.id)}
-                    className={`cursor-pointer hover:bg-gray-50 ${open ? 'bg-blue-50/40' : ''}`}
+                  <tr role="row"
+                    className={open ? 'bg-brand-50' : ''}
                   >
-                    <td className="px-3 py-2">
+                    <td role="cell" data-label="Meeting" className="px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <svg className={`w-3.5 h-3.5 text-gray-500 transition-transform ${open ? 'rotate-90' : ''}`}
-                          fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                        </svg>
+                        <button type="button" className="ta-icon-button" aria-label={`${open ? 'Hide' : 'Show'} lines for ${ev.meeting_name}`} aria-expanded={open}
+                          onClick={() => onToggleEvent(ev.id)}>{open ? '−' : '+'}</button>
                         <button
-                          onClick={(e) => { e.stopPropagation(); onNavigateEvent(ev.id); }}
+                          onClick={() => onNavigateEvent(ev.id)}
                           className="text-blue-700 hover:underline font-medium text-left"
                         >
                           {ev.meeting_name}
@@ -692,68 +609,43 @@ const EventsView: React.FC<{
                       </div>
                       {ev.client_company_name && <div className="ml-5 text-xs text-gray-500">{ev.client_company_name}</div>}
                     </td>
-                    <td className="px-3 py-2">
+                    <td role="cell" data-label="Status" className="px-3 py-2">
                       <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${BOOKING_STATUS_BADGE[ev.booking_status]}`}>
                         {ev.booking_status.replace('_', ' ')}
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDateTime(ev.booked_at) || '—'}</td>
-                    <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.arrival_date) || '—'}</td>
-                    <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.depart_date) || '—'}</td>
-                    <td className="px-3 py-2 text-gray-700">{eventLocation(ev) || '—'}</td>
-                    <td className="px-3 py-2">
+                    <td role="cell" data-label="Booked At" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDateTime(ev.booked_at) || '—'}</td>
+                    <td role="cell" data-label="Start" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.arrival_date) || '—'}</td>
+                    <td role="cell" data-label="End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.depart_date) || '—'}</td>
+                    <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{eventLocation(ev) || '—'}</td>
+                    <td role="cell" data-label="Lines" className="px-3 py-2">
+                      <span className="mb-1 block tabular-nums">{lines.length}</span>
                       <div className="flex gap-1 flex-wrap">
                         {types.map((t) => (
-                          <span key={t} className="px-1.5 py-0.5 text-[10px] uppercase tracking-wider rounded text-white font-semibold"
-                            style={{ background: LINE_TYPE_COLOR[t] }}>{t}</span>
+                          <LineTypeBadge key={t} type={t} />
                         ))}
                       </div>
                     </td>
-                    <td className="px-3 py-2">
+                    <td role="cell" data-label="Payment" className="px-3 py-2">
                       <PaymentRollupCell rollup={r} />
                     </td>
-                    <td className="px-3 py-2 text-right font-medium tabular-nums">{fmtMoney(total) || '—'}</td>
+                    <td role="cell" data-label="Total" className="px-3 py-2 text-right font-medium tabular-nums">{fmtMoney(total) || '—'}</td>
                   </tr>
                   {open && (
-                    <tr className="bg-gray-50/60">
-                      <td colSpan={9} className="px-0 py-0">
-                        <div className="px-6 py-3 border-y border-gray-200 bg-gray-50/60">
-                          <table className="min-w-full text-xs">
-                            <thead>
-                              <tr className="text-gray-500">
-                                <th className="px-2 py-1 text-left font-semibold uppercase tracking-wider">Type</th>
-                                <th className="px-2 py-1 text-left font-semibold uppercase tracking-wider">Vendor</th>
-                                <th className="px-2 py-1 text-left font-semibold uppercase tracking-wider">Arrival</th>
-                                <th className="px-2 py-1 text-left font-semibold uppercase tracking-wider">Depart</th>
-                                <th className="px-2 py-1 text-left font-semibold uppercase tracking-wider">Payment</th>
-                                <th className="px-2 py-1 text-right font-semibold uppercase tracking-wider">Revenue</th>
-                                <th className="px-2 py-1 text-right font-semibold uppercase tracking-wider">Comm %</th>
-                                <th className="px-2 py-1 text-right font-semibold uppercase tracking-wider">Commission</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-200">
-                              {lines.map((l) => (
-                                <tr key={l.id}>
-                                  <td className="px-2 py-1.5">
-                                    <span className="px-1.5 py-0.5 text-[10px] uppercase tracking-wider rounded text-white font-semibold"
-                                      style={{ background: LINE_TYPE_COLOR[l.line_type] }}>{l.line_type}</span>
-                                  </td>
-                                  <td className="px-2 py-1.5 text-gray-700">{l.company_name || <em className="text-gray-400">—</em>}</td>
-                                  <td className="px-2 py-1.5 text-gray-700 whitespace-nowrap">{fmtDate(l.arrival_date) || '—'}</td>
-                                  <td className="px-2 py-1.5 text-gray-700 whitespace-nowrap">{fmtDate(l.depart_date) || '—'}</td>
-                                  <td className="px-2 py-1.5">
-                                    <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${PAYMENT_STATUS_BADGE[l.payment_status]}`}>
-                                      {PAYMENT_STATUS_LABEL[l.payment_status]}
-                                    </span>
-                                  </td>
-                                  <td className="px-2 py-1.5 text-right tabular-nums">{fmtMoney(l.revenue) || '—'}</td>
-                                  <td className="px-2 py-1.5 text-right tabular-nums">{fmtPercent(l.commission_pct) || '—'}</td>
-                                  <td className="px-2 py-1.5 text-right tabular-nums font-medium">{fmtMoney(l.commission_amount) || '—'}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                    <tr role="row" className="bg-gray-50/60">
+                      <td role="cell" colSpan={9} className="px-0 py-0">
+                        <ul className="grid gap-2 p-2 sm:grid-cols-2" aria-label="Booking lines">
+                          {lines.map(line => <li key={line.id} className="rounded-lg border border-gray-200 bg-white p-3">
+                            <p className="mb-2 font-semibold">{line.company_name || 'Unnamed vendor'} <LineTypeBadge type={line.line_type} /></p>
+                            <dl className="grid grid-cols-2 gap-2 text-xs">
+                              {[
+                                ['Arrival', fmtDate(line.arrival_date)], ['Departure', fmtDate(line.depart_date)],
+                                ['Payment', PAYMENT_STATUS_LABEL[line.payment_status]], ['Revenue', fmtMoney(line.revenue)],
+                                ['Commission rate', fmtPercent(line.commission_pct)], ['Commission', fmtMoney(line.commission_amount)],
+                              ].map(([label, value]) => <div key={label}><dt className="font-semibold text-gray-600">{label}</dt><dd>{value || '—'}</dd></div>)}
+                            </dl>
+                          </li>)}
+                        </ul>
                       </td>
                     </tr>
                   )}
@@ -761,19 +653,18 @@ const EventsView: React.FC<{
               );
             })}
           </tbody>
-          <tfoot className="bg-gray-50 border-t-2 border-gray-300">
-            <tr>
-              <td colSpan={8} className="px-3 py-2 text-right text-xs uppercase tracking-wider font-semibold text-gray-700">
+          <tfoot role="rowgroup" className="bg-gray-50 border-t-2 border-gray-300">
+            <tr role="row">
+              <td role="cell" colSpan={8} className="px-3 py-2 text-right text-xs uppercase tracking-wider font-semibold text-gray-700">
                 {totalLabel} ({sortedEvents.length} {sortedEvents.length === 1 ? 'booking' : 'bookings'})
               </td>
-              <td className="px-3 py-2 text-right font-bold tabular-nums text-gray-900">
+              <td role="cell" data-label="Total" className="px-3 py-2 text-right font-bold tabular-nums text-gray-900">
                 {fmtMoney(grandTotal) || '—'}
               </td>
             </tr>
           </tfoot>
         </table>
-      </div>
-    </div>
+    </TableFrame>
   );
 };
 
@@ -812,11 +703,10 @@ const LinesView: React.FC<{
     return <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-500">No line items match these filters.</div>;
   }
   return (
-    <div className="bg-white rounded-lg shadow overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200 text-sm">
-          <thead className="bg-gray-50">
-            <tr>
+    <TableFrame label="Booking results" wide>
+        <table className="ta-table" role="table">
+          <thead role="rowgroup" className="bg-gray-50">
+            <tr role="row">
               <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting</SortHeader>
               <SortHeader active={sort.key === 'type'} dir={sort.dir} onClick={() => onSort('type')}>Type</SortHeader>
               <SortHeader active={sort.key === 'vendor'} dir={sort.dir} onClick={() => onSort('vendor')}>Vendor</SortHeader>
@@ -826,33 +716,31 @@ const LinesView: React.FC<{
               <SortHeader right active={sort.key === 'commission'} dir={sort.dir} onClick={() => onSort('commission')}>Commission</SortHeader>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200">
+          <tbody role="rowgroup" className="divide-y divide-gray-200">
             {sortedLines.map(({ event: ev, line: l }) => (
-              <tr key={l.id} className="hover:bg-gray-50">
-                <td className="px-3 py-2">
+              <tr role="row" key={l.id} className="hover:bg-gray-50">
+                <td role="cell" data-label="Meeting" className="px-3 py-2">
                   <button onClick={() => onNavigateEvent(ev.id)} className="text-blue-700 hover:underline font-medium text-left">
                     {ev.meeting_name}
                   </button>
                 </td>
-                <td className="px-3 py-2">
-                  <span className="px-1.5 py-0.5 text-[10px] uppercase tracking-wider rounded text-white font-semibold"
-                    style={{ background: LINE_TYPE_COLOR[l.line_type] }}>{l.line_type}</span>
+                <td role="cell" data-label="Type" className="px-3 py-2">
+                  <LineTypeBadge type={l.line_type} />
                 </td>
-                <td className="px-3 py-2 text-gray-700">{l.company_name || <em className="text-gray-400">—</em>}</td>
-                <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(l.arrival_date) || '—'}</td>
-                <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(l.depart_date) || '—'}</td>
-                <td className="px-3 py-2">
+                <td role="cell" data-label="Vendor" className="px-3 py-2 text-gray-700">{l.company_name || <em className="text-gray-400">—</em>}</td>
+                <td role="cell" data-label="Arrival" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(l.arrival_date) || '—'}</td>
+                <td role="cell" data-label="Depart" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(l.depart_date) || '—'}</td>
+                <td role="cell" data-label="Payment" className="px-3 py-2">
                   <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${PAYMENT_STATUS_BADGE[l.payment_status]}`}>
                     {PAYMENT_STATUS_LABEL[l.payment_status]}
                   </span>
                 </td>
-                <td className="px-3 py-2 text-right font-medium tabular-nums">{fmtMoney(l.commission_amount) || '—'}</td>
+                <td role="cell" data-label="Commission" className="px-3 py-2 text-right font-medium tabular-nums">{fmtMoney(l.commission_amount) || '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
-    </div>
+    </TableFrame>
   );
 };
 
@@ -868,11 +756,10 @@ const ExpandedView: React.FC<{
     return <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-500">No line items match these filters.</div>;
   }
   return (
-    <div className="bg-white rounded-lg shadow overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200 text-xs">
-          <thead className="bg-gray-50">
-            <tr>
+    <TableFrame label="Booking results" wide>
+        <table className="ta-table" role="table">
+          <thead role="rowgroup" className="bg-gray-50">
+            <tr role="row">
               <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting</SortHeader>
               <SortHeader active={sort.key === 'type'} dir={sort.dir} onClick={() => onSort('type')}>Type</SortHeader>
               <SortHeader active={sort.key === 'vendor'} dir={sort.dir} onClick={() => onSort('vendor')}>Vendor</SortHeader>
@@ -888,43 +775,41 @@ const ExpandedView: React.FC<{
               <SortHeader active={sort.key === 'paidDate'} dir={sort.dir} onClick={() => onSort('paidDate')}>Paid Date</SortHeader>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200">
+          <tbody role="rowgroup" className="divide-y divide-gray-200">
             {sortedLines.map(({ event: ev, line: l }) => (
-              <tr key={l.id} className="hover:bg-gray-50">
-                <td className="px-2 py-1.5 whitespace-nowrap">
+              <tr role="row" key={l.id} className="hover:bg-gray-50">
+                <td role="cell" data-label="Meeting" className="px-2 py-1.5 whitespace-nowrap">
                   <button onClick={() => onNavigateEvent(ev.id)} className="text-blue-700 hover:underline font-medium text-left">
                     {ev.meeting_name}
                   </button>
                 </td>
-                <td className="px-2 py-1.5">
-                  <span className="px-1.5 py-0.5 text-[10px] uppercase tracking-wider rounded text-white font-semibold"
-                    style={{ background: LINE_TYPE_COLOR[l.line_type] }}>{l.line_type}</span>
+                <td role="cell" data-label="Type" className="px-2 py-1.5">
+                  <LineTypeBadge type={l.line_type} />
                 </td>
-                <td className="px-2 py-1.5 text-gray-700">{l.company_name || '—'}</td>
-                <td className="px-2 py-1.5 text-gray-700">{l.resort_hotel || '—'}</td>
-                <td className="px-2 py-1.5">
+                <td role="cell" data-label="Vendor" className="px-2 py-1.5 text-gray-700">{l.company_name || '—'}</td>
+                <td role="cell" data-label="Resort / Hotel" className="px-2 py-1.5 text-gray-700">{l.resort_hotel || '—'}</td>
+                <td role="cell" data-label="Booking" className="px-2 py-1.5">
                   <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${BOOKING_STATUS_BADGE[ev.booking_status]}`}>
                     {ev.booking_status.replace('_', ' ')}
                   </span>
                 </td>
-                <td className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.arrival_date) || '—'}</td>
-                <td className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.depart_date) || '—'}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{fmtMoney(l.revenue) || '—'}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{fmtPercent(l.commission_pct) || '—'}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums font-medium">{fmtMoney(l.commission_amount) || '—'}</td>
-                <td className="px-2 py-1.5">
+                <td role="cell" data-label="Arrival" className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.arrival_date) || '—'}</td>
+                <td role="cell" data-label="Depart" className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.depart_date) || '—'}</td>
+                <td role="cell" data-label="Revenue" className="px-2 py-1.5 text-right tabular-nums">{fmtMoney(l.revenue) || '—'}</td>
+                <td role="cell" data-label="Commission rate" className="px-2 py-1.5 text-right tabular-nums">{fmtPercent(l.commission_pct) || '—'}</td>
+                <td role="cell" data-label="Commission" className="px-2 py-1.5 text-right tabular-nums font-medium">{fmtMoney(l.commission_amount) || '—'}</td>
+                <td role="cell" data-label="Payment" className="px-2 py-1.5">
                   <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${PAYMENT_STATUS_BADGE[l.payment_status]}`}>
                     {PAYMENT_STATUS_LABEL[l.payment_status]}
                   </span>
                 </td>
-                <td className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.invoice_sent_date) || '—'}</td>
-                <td className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.paid_date) || '—'}</td>
+                <td role="cell" data-label="Invoice Sent" className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.invoice_sent_date) || '—'}</td>
+                <td role="cell" data-label="Paid Date" className="px-2 py-1.5 whitespace-nowrap">{fmtDate(l.paid_date) || '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
-    </div>
+    </TableFrame>
   );
 };
 

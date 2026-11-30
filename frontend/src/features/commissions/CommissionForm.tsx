@@ -1,3 +1,4 @@
+import { LINE_TYPE_COLOR, LineTypeBadge } from './LineTypeBadge';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { publicConfig } from '../../platform/config/index';
@@ -43,13 +44,6 @@ const CONSIDERATION_OPTIONS: { value: ConsiderationType; label: string }[] = [
 ];
 
 // One palette shared across consideration chips, line item bubble, and card accent
-const LINE_TYPE_COLOR: Record<LineType, string> = {
-  hotel: '#059669',  // emerald-600
-  dmc: '#4f46e5',    // indigo-600
-  air: '#0284c7',    // sky-600
-  other: '#475569',  // slate-600
-};
-
 // Hero card color-coding by booking status (matches CommissionView).
 type Tone = 'green' | 'yellow' | 'red' | 'orange' | 'gray' | 'darkgray';
 
@@ -183,6 +177,7 @@ const CommissionForm: React.FC = () => {
   // Nimble preload
   const [allCompanies, setAllCompanies] = useState<NimbleCompanyLite[]>([]);
   const [companiesLoading, setCompaniesLoading] = useState(true);
+  const [companiesUnavailable, setCompaniesUnavailable] = useState(false);
   const [companyContacts, setCompanyContacts] = useState<NimblePersonLite[]>([]);
   const [contactsLoading, setContactsLoading] = useState(false);
 
@@ -274,6 +269,8 @@ const CommissionForm: React.FC = () => {
       try {
         const data = await nimbleApi.listAllCompanies();
         if (!cancelled) setAllCompanies(data);
+      } catch {
+        if (!cancelled) setCompaniesUnavailable(true);
       } finally {
         if (!cancelled) setCompaniesLoading(false);
       }
@@ -723,7 +720,7 @@ const CommissionForm: React.FC = () => {
     <div>
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
         {editing ? (
-          <nav className="flex items-center gap-1.5 text-sm text-gray-500">
+          <nav aria-label="Booking breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-gray-500">
             <button
               type="button"
               onClick={() => navigate('/commissions/list')}
@@ -757,11 +754,12 @@ const CommissionForm: React.FC = () => {
         ) : (
           <h1 className="text-2xl font-bold text-gray-900">New Booking</h1>
         )}
+        {editing && <h1 className="mt-2 break-words text-2xl font-bold text-gray-900">Edit Booking</h1>}
       </div>
 
       <form onSubmit={handleSubmit}>
-        <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-          {error && <div className="p-4 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          {error && <div role="alert" className="p-4 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
           {(editing || attemptedSave) && warnings.length > 0 && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-4">
               <div className="flex items-start gap-3">
@@ -779,7 +777,7 @@ const CommissionForm: React.FC = () => {
             </div>
           )}
           {/* ===== Hero card — event basics, color-coded by booking status ===== */}
-          <section className={`rounded-xl ring-1 ${TONE_BG[heroTone]} p-6 space-y-5`}>
+          <section data-booking-tone={heroTone} className={`rounded-2xl ring-1 ${TONE_BG[heroTone]} p-4 sm:p-6 space-y-5`}>
             <div>
               <Label>Booking Status</Label>
               <BookingStatusSelect value={bookingStatus} onChange={setBookingStatus} />
@@ -797,16 +795,19 @@ const CommissionForm: React.FC = () => {
             </Field>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Field label="Trip Dates">
-                <div className="flex gap-2">
+              <fieldset className="min-w-0">
+                <legend className="mb-1 text-xs font-medium text-gray-700">Trip Dates</legend>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <input
                     type="date"
+                    aria-label="Arrival date"
                     value={arrivalDate}
                     onChange={(e) => setArrivalDate(e.target.value)}
                     className="flex-1 px-2 py-2 border border-gray-300 rounded-md text-sm bg-white"
                   />
                   <input
                     type="date"
+                    aria-label="Departure date"
                     value={departDate}
                     onChange={(e) => setDepartDate(e.target.value)}
                     className="flex-1 px-2 py-2 border border-gray-300 rounded-md text-sm bg-white"
@@ -821,7 +822,7 @@ const CommissionForm: React.FC = () => {
                   />
                   Flexible
                 </label>
-              </Field>
+              </fieldset>
 
               <Field label="Destinations">
                 <div className="border border-gray-300 rounded-md px-2 py-1.5 flex flex-wrap gap-1.5 items-center min-h-[38px] bg-white">
@@ -880,7 +881,7 @@ const CommissionForm: React.FC = () => {
           </section>
 
           {/* ===== Booking flags ===== */}
-          <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 space-y-3">
+          <section className="ta-panel space-y-3">
             {TEST_BOOKINGS_ENABLED && (
               <div>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -915,10 +916,11 @@ const CommissionForm: React.FC = () => {
           </section>
 
           {/* ===== Company & Primary Contact ===== */}
-          <section className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+          <section className="ta-panel">
             <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wider mb-4">
               Company &amp; Contact
             </h2>
+            {companiesUnavailable && <p role="status" className="mb-3 text-sm text-gray-600">Nimble companies are unavailable. You can enter the company manually.</p>}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="Company *">
                 <NimbleTypeahead
@@ -985,10 +987,10 @@ const CommissionForm: React.FC = () => {
           )}
 
           {/* ===== Line items ===== */}
-          <section className="bg-white rounded-lg shadow p-6">
-            <div className="flex items-center justify-between mb-4">
+          <section className="ta-panel">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-gray-900">Commission Line Items</h2>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {(['hotel', 'dmc', 'air', 'other'] as LineType[]).map((t) => (
                   <button type="button" key={t} onClick={() => addLI(t)}
                     className="px-2.5 py-1 text-xs uppercase tracking-wider bg-white border rounded hover:bg-gray-50 font-medium"
@@ -1112,11 +1114,11 @@ const CommissionForm: React.FC = () => {
             />
           </section>
 
-        </main>
+        </div>
 
         {/* Full-width sticky save bar */}
         <div className="sticky bottom-0 bg-white border-t border-gray-200 z-10 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.08)]">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex justify-between items-center gap-3">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-3">
             <div>
               {editing && (
                 <button
@@ -1129,9 +1131,9 @@ const CommissionForm: React.FC = () => {
               )}
             </div>
             <div className="flex gap-3">
-              <button type="button" onClick={() => navigate('/commissions')} className="px-4 py-2 border border-gray-300 rounded-md bg-white text-gray-700 hover:bg-gray-50">Cancel</button>
+              <button type="button" onClick={() => navigate('/commissions')} className="ta-control">Cancel</button>
               <button type="submit" disabled={saving}
-                className="px-5 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
+                className="ta-primary">
                 {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Booking'}
               </button>
             </div>
@@ -1433,12 +1435,7 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
           >
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
-          <span
-            className="px-2.5 py-0.5 text-xs uppercase tracking-wider rounded-full font-semibold text-white shrink-0"
-            style={{ background: accent }}
-          >
-            {LINE_TYPE_LABEL[li.line_type]}
-          </span>
+          <LineTypeBadge type={li.line_type} label={LINE_TYPE_LABEL[li.line_type]} />
           {collapsed && (
             <span className="flex items-center gap-2 text-sm text-gray-700 truncate">
               <span className={li.company_name ? 'font-medium text-gray-900' : 'italic text-gray-400'}>

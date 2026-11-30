@@ -1,8 +1,8 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AppShell, Backup, Dashboard, LoginAttempts } from '../features/administration';
-import { Login, ProtectedRoute } from '../features/authentication';
+import { AccountProfilePage, AppShell, Dashboard } from '../features/administration';
+import { Login, ProtectedRoute, SignOutPage } from '../features/authentication';
 import {
-  CommissionDashboard, CommissionForm, CommissionList, CommissionProjections,
+  BookingDesignLab, CommissionDashboard, CommissionForm, CommissionGroupingLab, CommissionList, CommissionProjections,
   CommissionView, HotelComparisons, InvoiceTracker, PointsTracker,
 } from '../features/commissions';
 import { CventMergePage, CventUploadView, HotelComparisonSummaryPage } from '../features/cvent';
@@ -21,6 +21,7 @@ export function ApplicationRoutes() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/auth/callback" element={<Login />} />
+          <Route path="/sign-out" element={<SignOutPage />} />
           <Route path="/hotel-response/:guid" element={<HotelResponseForm />} />
           <Route path="/site-selection/:guid" element={<PublicSiteSelectionForm />} />
 
@@ -57,7 +58,7 @@ export function ApplicationRoutes() {
           {/* All admin pages share the AppShell chrome (top nav + settings menu) */}
           <Route element={adminShell}>
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/login-attempts" element={<LoginAttempts />} />
+            <Route path="/account" element={<AccountProfilePage />} />
 
             <Route path="/rfps" element={<RFPList />} />
             <Route path="/commissions/:eventId/rfps/new" element={<RFPForm />} />
@@ -71,6 +72,8 @@ export function ApplicationRoutes() {
             <Route path="/site-selection/:id/responses" element={<SiteSelectionResponses />} />
 
             <Route path="/hotel-comparisons" element={<HotelComparisons />} />
+            <Route path="/experimental/booking-designs" element={<BookingDesignLab />} />
+            <Route path="/experimental/commission-grouping" element={<CommissionGroupingLab />} />
             <Route path="/commissions" element={<CommissionDashboard />} />
             <Route path="/commissions/list" element={<CommissionList />} />
             <Route path="/commissions/new" element={<CommissionForm />} />
@@ -80,7 +83,6 @@ export function ApplicationRoutes() {
             <Route path="/commissions/projections" element={<CommissionProjections />} />
 
             <Route path="/nimble" element={<NimblePage />} />
-            <Route path="/backup" element={<Backup />} />
             <Route path="/invoices" element={<InvoiceTracker />} />
             <Route path="/points" element={<PointsTracker />} />
           </Route>

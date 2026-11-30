@@ -17,13 +17,15 @@ axios.defaults.adapter = async config => {
   if (reply.status >= 400) throw new AxiosError('Raw adapter failure', 'ERR_BAD_REQUEST', config, null, response)
   return response
 }
-const { createApiClient, getApiErrorMessage, publicApiClient, coreProtectedApiClient } = await import('../src/platform/http/index.ts')
+const { createApiClient, getApiErrorMessage, publicApiClient, coreProtectedApiClient, stellinaProtectedApiClient } = await import('../src/platform/http/index.ts')
 const { authBackend } = await import('../src/platform/auth/api.ts')
 const { credentialStore } = await import('../src/platform/auth/runtime.ts')
 const clearCredential = generation => credentialStore.clear(generation)
 const credentialSnapshot = () => credentialStore.snapshot()
 const installCredential = (accessToken, csrfToken, expiresAt) => credentialStore.install({ access_token: accessToken, csrf_token: csrfToken, expires_at: expiresAt })
-const { administrationApi } = await import('../src/features/administration/api.ts')
+const getLoginAttempts = async (limit = 100, cursor) => (await stellinaProtectedApiClient.get('/auth/login-attempts', {
+  params: { limit, ...(cursor ? { cursor } : {}) },
+})).data
 const { commissionApi } = await import('../src/features/commissions/api.ts')
 const { cventTrackerApi } = await import('../src/features/cvent/api.ts')
 const { rfpApi, publicHotelApi } = await import('../src/features/rfp/api.ts')
@@ -168,7 +170,7 @@ test('successful empty deletes, HEAD and blob downloads retain their values', as
   assert.equal((await createApiClient().head('/example')).data, '')
   const blob = new Blob(['raw sqlite bytes'])
   reply = { status: 200, data: blob }
-  assert.equal(await administrationApi.downloadSqliteBackup(), blob)
+  assert.equal((await createApiClient().get('/example', { responseType: 'blob' })).data, blob)
   assert.equal(calls.at(-1).responseType, 'blob')
 })
 
@@ -203,7 +205,6 @@ test('domain reads propagate cancellation and domain mutations retain reviewed e
     [() => rfpApi.listRFPs(controller.signal), '/rfps'],
     [() => siteSelectionApi.listForms(undefined, controller.signal), '/site-selection/forms'],
     [() => nimbleApi.listDeals({}, controller.signal), '/nimble/deals'],
-    [() => administrationApi.getLoginAttempts(100, undefined, controller.signal), '/auth/login-attempts'],
   ]
   for (const [read, url] of reads) {
     await read()
@@ -216,7 +217,6 @@ test('domain reads propagate cancellation and domain mutations retain reviewed e
     [() => cventTrackerApi.reset('event'), '/commissions/event/cvent-tracker', 'delete'],
     [() => rfpApi.deleteRFP('rfp'), '/rfps/rfp', 'delete'],
     [() => siteSelectionApi.deleteForm('form'), '/site-selection/forms/form', 'delete'],
-    [() => administrationApi.createAllowedGoogleAccount({ email: 'admin@example.com' }), '/auth/allowed-google-accounts', 'post'],
   ]
   for (const [mutate, url, method] of mutations) {
     await mutate()
@@ -309,7 +309,7 @@ test('history v1 client uses scoped Stellina authority and retains the provider 
   const fixture = JSON.parse(readFileSync(new URL('./contracts/login-history-v1.json', import.meta.url)))
   authenticate('exchanged-stellina-session')
   reply.data = JSON.stringify(fixture.scoped_response)
-  const rows = await administrationApi.getLoginAttempts(2)
+  const rows = await getLoginAttempts(2)
   assert.deepEqual(rows, fixture.scoped_response)
   // The provider test checks this same versioned schema against its generated model.
   const schema = fixture.response_schema.$defs.LoginAttemptResponse
@@ -330,12 +330,12 @@ test('history v1 client uses scoped Stellina authority and retains the provider 
   calls = []
   const last = rows.at(-1)
   const cursor = `${last.timestamp}|${last.id}`
-  await administrationApi.getLoginAttempts(2, cursor)
+  await getLoginAttempts(2, cursor)
   assert.deepEqual(calls[0].params, { limit: 2, cursor })
   for (const status of [403, 422, 503]) {
     calls = []
     reply = { status, data: JSON.stringify({code: 'history_unavailable', message: 'Login history unavailable', correlation_id: 'history-ref'}) }
-    await assert.rejects(administrationApi.getLoginAttempts(), error => error.response.status === status && error.requestId === 'history-ref')
+    await assert.rejects(getLoginAttempts(), error => error.response.status === status && error.requestId === 'history-ref')
     assert.equal(calls.length, 1) // no global fallback or retries
     assert.equal(calls[0].baseURL, '/api/v1/stellina')
   }
@@ -345,24 +345,24 @@ test('history v1 client uses scoped Stellina authority and retains the provider 
 test('canonical history correlation header is bounded and preferred over body references', async () => {
   for (const [reference, expected] of [['header-history-ref', 'header-history-ref'], ['x'.repeat(129), 'body-history-ref']]) {
     reply = { status: 503, headers: { 'x-correlation-id': reference }, data: JSON.stringify({correlation_id: 'body-history-ref'}) }
-    await assert.rejects(administrationApi.getLoginAttempts(), error => error.requestId === expected)
+    await assert.rejects(getLoginAttempts(), error => error.requestId === expected)
   }
 })
 
 const cacheContractPath = process.env.UNOVENTI_PRIVATE_RESPONSE_CACHE_CONTRACT
 const cacheContract = cacheContractPath ? JSON.parse(readFileSync(cacheContractPath)) : null
-test('private-response-cache-v1: real history and browser-session consumers accept no-store', { skip: !cacheContract }, async () => {
+test('private-response-cache-v1: Stellina HTTP and browser-session clients accept no-store', { skip: !cacheContract }, async () => {
   assert.equal(cacheContract.contract, 'private-response-cache-v1')
   authenticate()
   const history = cacheContract.cases.history
   reply = { status: history.status, data: JSON.stringify(history.body), headers: { 'cache-control': history.cache_control } }
-  assert.deepEqual(await administrationApi.getLoginAttempts(), history.body)
+  assert.deepEqual(await getLoginAttempts(), history.body)
   assert.equal(calls.at(-1).url, '/auth/login-attempts')
   for (const status of [401, 403, 422, 503]) {
     const sample = cacheContract.cases[status]
     reply = { status, data: JSON.stringify(sample.body), headers: { 'cache-control': sample.cache_control } }
     const before = calls.length
-    await assert.rejects(administrationApi.getLoginAttempts(), error => error.response.status === status)
+    await assert.rejects(getLoginAttempts(), error => error.response.status === status)
     assert.equal(calls.length, before + 1, 'no retries or fallback')
   }
   const originalFetch = globalThis.fetch

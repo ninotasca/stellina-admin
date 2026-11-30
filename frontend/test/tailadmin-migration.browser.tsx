@@ -1,0 +1,375 @@
+import { StrictMode, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
+import { MemoryRouter } from 'react-router-dom'
+import { ApplicationRoutes } from '../src/app/routes'
+import { AuthContext, type AuthContextValue } from '../src/platform/auth/auth-context'
+import { commissionApi } from '../src/features/commissions/api'
+import type { CommissionEventWithLineItems, CommissionPointsRow } from '../src/features/commissions/types'
+import { nimbleApi } from '../src/features/nimble/api'
+import { rfpApi } from '../src/features/rfp/api'
+import { siteSelectionApi } from '../src/features/site-selection/api'
+import '../src/index.css'
+import '../src/platform/ui/tailadmin.css'
+
+const year = new Date().getUTCFullYear()
+const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].map(([id, meeting_name, month]) => ({
+  id, meeting_name, booking_status: 'definite', destinations: ['Austin, TX'], destination: 'Austin, TX',
+  client_company_name: 'Northstar Labs', arrival_date: `${year}-${month}-08`, depart_date: `${year}-${month}-10`,
+  booked_at: `${year}-01-01T00:00:00Z`, event_notes: [], points: [], hotels_considered: [], considerations: [],
+  line_items: [{
+    id: `${id}-line`, event_id: id, company_name: 'Fixture hotel', line_type: 'hotel', payment_status: id === 'spring' ? 'invoiced' : 'paid',
+    arrival_date: `${year}-${month}-08`, depart_date: `${year}-${month}-10`, invoice_sent_date: `${year}-01-01`,
+    paid_date: null, commission_amount: '1250.00', commission_pct: '10', revenue: '12500',
+  }],
+})) as CommissionEventWithLineItems[]
+commissionApi.listEvents = async () => data
+commissionApi.getEvent = async id => data.find(event => event.id === id) ?? data[0]
+commissionApi.listLineItemNotes = async () => []
+nimbleApi.listAllCompanies = async () => []
+nimbleApi.listContactsByCompany = async () => []
+rfpApi.listRFPsForEvent = async () => []
+siteSelectionApi.listForms = async () => []
+const totals = { period: 'Total', line_item_count: 2, revenue_total: '700', revenue_weighted: '600', commission_total: '120',
+  commission_weighted: '110', paid_total: '100', outstanding_total: '20' }
+commissionApi.projections = async ({ grouping = 'quarter', statuses = [] } = {}) => ({
+  grouping, statuses_included: statuses, weights: {}, grand_total: totals,
+  buckets: grouping === 'quarter' ? [
+    { ...totals, period: `${year}-Q4`, commission_total: '20' },
+    { ...totals, period: `${year}-Q1`, commission_total: '100' },
+  ] : [{ ...totals, period: String(year) }],
+})
+commissionApi.listAllPoints = async () => data.map((row, index) => ({
+  id: row.id, event_id: row.id, event_meeting_name: row.meeting_name, received: index === 1,
+  event_arrival_date: row.arrival_date, event_depart_date: row.depart_date, point_type: 'Hotel loyalty', points: 900,
+})) as CommissionPointsRow[]
+const requests: string[] = []
+nimbleApi.listContacts = async ({ record_type, page, q }) => {
+  requests.push(`${record_type}:${page}:${q ?? ''}`)
+  return { meta: { page, pages: '2', total: '2' }, resources: record_type === 'company'
+    ? [{ id: 'company', record_type, fields: { 'company name': [{ value: 'Fixture company' }], industry: [{ value: 'Hospitality' }] } }]
+    : [{ id: String(page), record_type: 'person', fields: { 'first name': [{ value: page === 1 ? 'First person' : 'Second person' }], title: [{ value: 'Planner' }] } }] }
+}
+nimbleApi.listDeals = async ({ page } = {}) => ({
+  meta: { page, pages: 2 },
+  deals: [{ deal_id: String(page), deal_number: 1, name: `Deal page ${page}`, related_contact_count: 0 }],
+})
+
+let signOuts = 0
+const policy = { enabled: true, providers: ['google'] }
+const user = { full_name: 'Fixture Admin', email: 'test@example.invalid', is_admin: true }
+export function Harness({ path, initial = 'authenticated', admin = true }: { path: string; initial?: string; admin?: boolean }) {
+  const [status, setStatus] = useState(initial)
+  const value = {
+    status, policy, policyLoading: false, googleLoginEnabled: true, magicLoginEnabled: false,
+    user, loading: status === 'loading', isAuthenticated: status === 'authenticated', isAdmin: admin,
+    context: {
+      identity: { ...user, provider: 'google' }, roles: ['admin'], permissions: ['stellina.access'],
+      session_started_at: '2026-11-30T12:00:00Z', session_expires_at: '2026-11-30T18:00:00Z', idle_expires_at: '2026-11-30T13:00:00Z',
+    },
+    signOut: async () => { signOuts++; setStatus('anonymous') },
+  } as unknown as AuthContextValue
+  return <AuthContext.Provider value={value}><MemoryRouter initialEntries={[path]}><ApplicationRoutes /></MemoryRouter></AuthContext.Provider>
+}
+
+const root = createRoot(document.getElementById('root')!)
+const tick = () => new Promise(resolve => setTimeout(resolve, 30))
+const findButton = (name: string, scope: ParentNode = document) => [...scope.querySelectorAll('button')].find(button =>
+  (button.getAttribute('aria-label') || button.textContent?.trim()) === name)
+function check(value: unknown, message: string): asserts value { if (!value) throw new Error(message) }
+function click(name: string, scope?: ParentNode) {
+  const button = findButton(name, scope)
+  check(button && !button.disabled, `Missing active button: ${name}`)
+  flushSync(() => button.click())
+}
+const select = (label: string, value: string) => {
+  const input = [...document.querySelectorAll('label')].find(node => node.querySelector('span')?.textContent === label)?.querySelector('select')
+  check(input, `Missing select: ${label}`)
+  flushSync(() => { input.value = value; input.dispatchEvent(new Event('change', { bubbles: true })) })
+}
+async function render(path: string, expected: string, initial?: string, admin?: boolean) {
+  flushSync(() => root.render(<StrictMode><Harness key={path + initial + admin} path={path} initial={initial} admin={admin} /></StrictMode>))
+  for (let i = 0; i < 50 && !document.getElementById('root')!.textContent?.includes(expected); i++) await tick()
+  check(document.getElementById('root')!.textContent?.includes(expected), `Expected ${expected} at ${path}`)
+}
+async function fit(width: number) {
+  const frame = window.frameElement as HTMLIFrameElement
+  frame.width = String(width)
+  window.dispatchEvent(new Event('resize'))
+  await tick()
+  const page = document.documentElement
+  if (page.scrollWidth > page.clientWidth + 1) {
+    const offenders = [...document.querySelectorAll('main *')].filter(node => {
+      const parent = node.closest('.ta-ruler')
+      return !parent && node.getBoundingClientRect().right > page.clientWidth + 1
+    }).slice(0, 6).map(node => node.tagName + '.' + node.getAttribute('class'))
+    throw new Error(`Horizontal page overflow at ${width}px (${page.scrollWidth}px) on ${document.querySelector('h1')?.textContent}: ${offenders.join(', ')}`)
+  }
+}
+
+async function run() {
+  await render('/login', 'Sign in with Google', 'anonymous')
+  await fit(320)
+  check(getComputedStyle(document.querySelector('aside')!).display === 'none', 'Mobile sign-in should show the form first')
+  await fit(1440)
+  check(getComputedStyle(document.querySelector('aside')!).display !== 'none', 'Desktop sign-in should show the photograph beside the form')
+  await render('/commissions/list', 'Checking your access', 'loading')
+  check(!document.querySelector('.ta-shell'), 'Protected shell must not mount while checking access')
+  await render('/commissions/list', 'Access denied', 'authenticated', false)
+  await render('/commissions/list', 'Sign in with Google', 'anonymous')
+  await render('/commissions/list', 'Spring summit')
+  await fit(320)
+  check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')
+  click('Open navigation')
+  check(document.querySelector('dialog[open]'), 'Drawer did not open')
+  click('Experimental', document.querySelector('dialog[open]')!)
+  check(document.querySelector('dialog[open] a[href="/experimental/booking-designs"]'), 'Booking lab is absent from Experimental')
+  click('Close navigation', document.querySelector('dialog[open]')!)
+  await tick()
+  check(document.activeElement?.getAttribute('aria-label') === 'Open navigation', 'Drawer did not restore focus')
+  click('Advanced filters')
+  check(document.querySelector('[aria-label="Advanced filter options"]'), 'Advanced filters did not open')
+  check(findButton('Clear filters'), 'Reset is missing from Advanced')
+  click('Clear filters')
+  select('View', 'expanded')
+  await fit(320)
+  await fit(1440)
+  check(document.querySelectorAll('table').length === 1 && document.querySelectorAll('button').length > 0, 'Expanded booking table did not render')
+  check([...document.querySelectorAll('button')].filter(button => button.textContent?.trim() === 'Download CSV').length === 1, 'Bookings duplicated the CSV action')
+  check(!findButton('Open navigation')?.checkVisibility(), 'Desktop showed the mobile trigger')
+  const account = findButton('Open account menu')
+  check(account, 'Missing Sports-style account trigger')
+  account.focus()
+  flushSync(() => account.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  const menu = document.querySelector('#stellina-account')
+  check(menu?.textContent?.includes('Build fixture') && menu.textContent.includes('System info') &&
+    menu.textContent.includes('development') && menu.textContent.includes(user.email), 'Sports account fields are missing')
+  check(document.activeElement?.textContent?.trim() === 'Account profile', 'The first menu action did not receive keyboard focus')
+  flushSync(() => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  check(document.activeElement === account && !document.querySelector('#stellina-account'), 'Escape did not dismiss the account menu and restore focus')
+  click('Open account menu')
+  const profile = document.querySelector<HTMLAnchorElement>('a[href="/account"]')
+  check(profile, 'Account profile is missing')
+  flushSync(() => profile.click())
+  await tick()
+  check(document.querySelector('h1')?.textContent === 'Profile' &&
+    document.querySelector('main')?.textContent?.includes('Idle timeout'), 'Account profile did not open the session details page')
+  click('Open account menu')
+  const signOut = document.querySelector<HTMLAnchorElement>('a[href="/sign-out"]')
+  check(signOut, 'Sign-out link is missing')
+  flushSync(() => signOut.click())
+  await tick()
+  check(signOuts === 1 && document.querySelector('h1')?.textContent === 'Sign in', 'Sign out did not close one session and return to login')
+
+  const future = { ...data[0], id: 'future', booking_status: 'tentative' as const, line_items: [{
+    ...data[0].line_items[0], id: 'future-line', payment_status: 'upcoming' as const, arrival_date: `${year + 2}-02-08`,
+  }] }
+  const springWithThreeLines = { ...data[0], line_items: [
+    ...data[0].line_items,
+    ...(['dmc', 'air'] as const).map(line_type => ({
+      ...data[0].line_items[0], id: `spring-${line_type}`, line_type, commission_amount: '0',
+    })),
+  ] }
+  commissionApi.listEvents = async () => [springWithThreeLines, data[1], future]
+  await render('/commissions', 'Period breakdown')
+  commissionApi.listEvents = async () => data
+  await fit(1440)
+  const filterArea = document.querySelector('[aria-label="Commission filters"]')!
+  const icon = filterArea.querySelector('[data-quick-filter-icon]')
+  check(icon?.getAttribute('aria-hidden') === 'true' && !icon.hasAttribute('tabindex'), 'FUX-FLT-003: the leading funnel must be decorative')
+  const yearControl = filterArea.querySelector('.ta-multi-quick')!
+  check(yearControl.querySelector('summary strong')?.textContent === String(year), 'The year dropdown did not default to the current year')
+  check(yearControl.previousElementSibling?.textContent === '|' &&
+    Boolean(yearControl.parentElement?.previousElementSibling?.querySelector('button')), 'Status chips must precede the year separator and dropdown')
+  check([...yearControl.querySelectorAll('label')].map(node => node.textContent?.trim()).join(',') === `Future,${year},${year + 1},${year + 2}`,
+    'Future must precede the chronologically ordered individual years')
+  yearControl.querySelector('summary')?.click()
+  flushSync(() => yearControl.querySelector<HTMLInputElement>('label input')?.click())
+  await tick()
+  check(document.querySelector('tbody')?.textContent?.includes(`${year + 2}-Q1`), 'Future did not include a booking two years out')
+  const pipelineRow = [...document.querySelectorAll('tbody > tr')].find(row => row.textContent?.includes(`${year + 2}-Q1`))
+  check(pipelineRow?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,250' &&
+    pipelineRow.querySelector('[data-label="Other"]')?.textContent === '—', 'Pipeline and Other double-counted a tentative commission')
+  yearControl.querySelector('summary')?.click()
+  click('Advanced filters', filterArea)
+  const advanced = filterArea.querySelector('[aria-label="Advanced filter options"]')!
+  check([...advanced.querySelectorAll('summary > span')].map(node => node.textContent).join(',') === 'Deal Stage,Line Type',
+    'The wide layout should not duplicate Year in Advanced')
+  check(advanced.textContent?.includes('On Hold'), 'Deal Stage omitted individual statuses')
+  click('Clear filters', advanced)
+  check(yearControl.querySelector('summary strong')?.textContent === String(year), 'Clear did not restore the default year')
+  click('Advanced filters', filterArea)
+  const legend = () => [...document.querySelectorAll<HTMLElement>('.recharts-legend-item-text')]
+  for (let i = 0; i < 20 && legend().length === 0; i++) await tick()
+  check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Paid',
+    'Chart legend includes a stage with no plotted data')
+  for (const item of legend()) {
+    const swatch = findButton(item.textContent || '', filterArea)?.querySelector<HTMLElement>('.ta-chip-swatches > span')
+    check(swatch?.style.backgroundColor === item.style.color, 'Quick-filter and chart colors do not match')
+  }
+  click('Paid', filterArea)
+  await tick()
+  check(legend().map(node => node.textContent).join(',') === 'Invoiced', 'Chart legend did not update with the selected stages')
+  click('Paid', filterArea)
+  await fit(320)
+  const periodRow = document.querySelector<HTMLTableRowElement>('.ta-period-disclosure')!
+  const expander = periodRow.querySelector<HTMLButtonElement>('.ta-period-chevron')!
+  const collapsedColor = getComputedStyle(periodRow).backgroundColor
+  flushSync(() => periodRow.querySelector<HTMLElement>('[data-label="Total"]')!.click())
+  check(expander.getAttribute('aria-expanded') === 'true' && periodRow.nextElementSibling?.querySelector('[data-line-type="hotel"]') &&
+    getComputedStyle(periodRow).backgroundColor !== collapsedColor, 'Clicking a period amount did not open and highlight the whole row')
+  function checkPeriodStripes() {
+    const first = periodRow.nextElementSibling
+    const second = first?.nextElementSibling
+    const third = second?.nextElementSibling
+    check(first?.matches('.ta-period-detail') && second?.matches('.ta-period-detail') && third?.matches('.ta-period-detail'),
+      'The expanded period should have three detail rows')
+    const [headingColor, firstColor, secondColor, thirdColor] = [periodRow, first!, second!, third!].map(row => getComputedStyle(row).backgroundColor)
+    check(firstColor === thirdColor && firstColor !== secondColor && headingColor !== firstColor && headingColor !== secondColor,
+      'Detail rows should alternate two shades distinct from the period heading')
+  }
+  checkPeriodStripes()
+  const lightRowColor = getComputedStyle(periodRow).backgroundColor
+  const themeKey = 'unoventi.stellina.theme'
+  const darkButton = findButton('Use dark theme')!
+  check(darkButton.querySelector('svg path')?.getAttribute('d') === 'M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z', 'Theme button must use the Sports moon icon')
+  click('Use dark theme')
+  check(document.documentElement.classList.contains('dark') && localStorage.getItem(themeKey) === 'dark' &&
+    findButton('Use light theme')?.querySelector('svg circle')?.getAttribute('r') === '4' &&
+    getComputedStyle(periodRow).backgroundColor !== lightRowColor, 'Sports theme toggle did not persist or recolor the expanded row')
+  checkPeriodStripes()
+  click('Use light theme')
+  check(!document.documentElement.classList.contains('dark') && localStorage.getItem(themeKey) === 'light', 'Light theme did not restore')
+  flushSync(() => expander.click())
+  check(expander.getAttribute('aria-expanded') === 'false' && !periodRow.nextElementSibling?.matches('.ta-period-detail'),
+    'The trailing chevron did not collapse the period')
+  await fit(320)
+  click('Advanced filters', filterArea)
+  check(filterArea.querySelector('[aria-label="Advanced filter options"] summary strong')?.textContent === String(year) &&
+    Boolean(filterArea.querySelector('[data-quick-filter-icon]')?.checkVisibility()), 'Narrow layout did not preserve Year in Advanced and keep the funnel visible')
+  click('Advanced filters', filterArea)
+  const footer = document.querySelector('[aria-label="Chart grouping controls"]')
+  const chart = document.querySelector('.recharts-wrapper')
+  check(footer && chart && Boolean(chart.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING),
+    'Chart grouping controls must follow the chart')
+  click('Period', document.querySelector('table')!)
+  check(document.querySelector('th[aria-sort=descending]')?.textContent?.trim() === 'Period', 'Commission period did not sort via its header')
+  const firstPeriod = document.querySelector('tbody th')?.textContent
+  check(firstPeriod?.includes('Q4'), 'Commission periods are not in calendar order')
+  await fit(1440)
+  await render('/invoices', 'Fixture hotel')
+  await fit(320)
+  click('Amount')
+  check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount', 'Invoice sorting is missing')
+
+  await render('/points', 'Spring summit')
+  check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
+  const pointsFilters = document.querySelector('[aria-label="Quick filters"]')!
+  if (!findButton('Received', pointsFilters)) click('Advanced filters', pointsFilters)
+  click('Received', pointsFilters)
+  check(document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Received points toggle failed')
+  await fit(320)
+
+  await render('/commissions/projections', 'Weighted Commission')
+  await fit(320)
+  check(document.querySelector('tbody th')?.textContent === `${year}-Q1`, 'Projection periods did not start chronologically')
+  click('Commission', document.querySelector('thead')!)
+  check(document.querySelector('tbody th')?.textContent === `${year}-Q4`, 'Projection amounts did not sort numerically')
+  click('Advanced filters', document.querySelector('[aria-label="Projection filters"]')!)
+  check(document.querySelector('[aria-label="Advanced filter options"]')?.textContent?.includes('Probability weights'), 'Projection weights are missing from Advanced')
+  select('Period', 'year')
+  await tick()
+  check(document.querySelector('tbody th')?.textContent === String(year), 'Projection period control did not refresh the data')
+
+  await render('/commissions/spring', 'Spring summit')
+  check(document.querySelectorAll('main').length === 1, 'The booking detail has competing main landmarks')
+  await fit(320)
+  click('Use dark theme')
+  await fit(320)
+  click('Use light theme')
+  await render('/commissions/spring/edit', 'Edit Booking')
+  await fit(320)
+  check(document.querySelectorAll('main').length === 1 && findButton('Save Changes'), 'Booking edit lost its landmark or save action')
+  await render('/commissions/new', 'New Booking')
+  await fit(320)
+  check(findButton('Create Booking'), 'The create form lost its save action')
+
+  await render('/nimble', 'First person')
+  check(!document.querySelector('table')?.textContent?.includes('Tags'), 'CRM included the unused Tags column')
+  click('Next')
+  await tick()
+  check(document.querySelector('tbody')?.textContent?.includes('Second person'), 'People pagination did not load page two')
+  click('Companies')
+  await tick()
+  check(document.querySelector('thead')?.textContent?.includes('Industry') && !document.querySelector('thead')?.textContent?.includes('Title'), 'Companies did not get a dedicated schema')
+  click('Deals')
+  await tick()
+  click('Next')
+  await tick()
+  check(document.querySelector('tbody')?.textContent?.includes('Deal page 2'), 'Deals lost pagination when has_more was omitted')
+  check(requests.includes('company:1:'), 'Companies inherited People pagination')
+  await fit(320)
+
+  await render('/experimental/booking-designs', 'Leadership Retreat')
+  for (const [mode, action] of [['Register', 'New booking'], ['Workbench', 'New booking'], ['Pipeline', 'New booking wizard'], ['Agenda', 'Plan a booking'], ['Card gallery', 'Quick add booking']]) {
+    click(mode)
+    await fit(320)
+    click(action)
+    const input = [...document.querySelectorAll('form label')].find(label => label.textContent?.includes('Booking name'))?.querySelector('input')
+    check(input, `Missing entry flow for ${mode}`)
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    flushSync(() => { setter.call(input, `Demo ${mode}`); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    if (mode === 'Pipeline') { click('Continue'); click('Continue') }
+    click(mode === 'Card gallery' ? 'Add demo booking' : 'Save demo booking')
+    await tick()
+    check(document.querySelector('[role=status]')?.textContent?.includes(`Added Demo ${mode}`), `Failed to save ${mode} demo booking`)
+    check([...document.querySelectorAll('button')].some(button => button.textContent?.includes(`Demo ${mode}`)), `Saved entry absent from ${mode} viewing layout`)
+  }
+  select('Booking source', 'live')
+  await tick()
+  check(document.getElementById('root')?.textContent?.includes('Spring summit'), 'Live booking preview failed')
+
+  await render('/experimental/commission-grouping', 'Commission Grouping Lab')
+  await fit(320)
+  const grouping = document.querySelector('[aria-label="Grouping design preview"]')!
+  const summary = () => grouping.querySelector('p[role="status"]')?.textContent || ''
+  const radio = async (label: string) => {
+    const choice = [...grouping.querySelectorAll('label')].find(node => node.querySelector('input[type="radio"]') &&
+      node.textContent?.trim().startsWith(label))?.querySelector('input')
+    check(choice, `Missing grouping option: ${label}`)
+    flushSync(() => choice.click())
+    await tick()
+  }
+  const disclose = (label: string) => {
+    const disclosure = [...grouping.querySelectorAll('summary')].find(node => node.textContent?.trim().startsWith(label))
+    check(disclosure, `Missing grouping disclosure: ${label}`)
+    disclosure.click()
+  }
+  select('Period', 'month')
+  check(summary().includes('month buckets'), 'Icon selects did not update the sample chart')
+  click('Date + scale')
+  await tick()
+  await radio('Year')
+  check(summary().includes('1 year bucket'), 'Date + scale did not change the period')
+  click('View menu')
+  await tick()
+  disclose('View')
+  await fit(320)
+  await radio('Date Commission Paid')
+  check(summary().includes('$8,550'), 'View menu did not change the date basis')
+  click('Chart footer')
+  await tick()
+  select('Group Bookings By', 'end_date')
+  select('Period', 'quarter')
+  check(summary().includes('quarter buckets') && summary().includes('$16,050'), 'The chart footer did not update both settings')
+  click('Settings drawer')
+  await tick()
+  click('Chart settings', grouping)
+  check(grouping.querySelector('dialog[open]'), 'Chart settings drawer did not open')
+  await fit(320)
+  await radio('Month')
+  click('Done', grouping)
+  check(!grouping.querySelector('dialog[open]') && summary().includes('month buckets'), 'The settings drawer did not apply the period')
+  document.getElementById('result')!.textContent = 'PASS: TailAdmin shell, filters, tables, CRM pagination, five booking concepts'
+}
+void run().catch(error => { document.getElementById('result')!.textContent = `FAIL: ${error instanceof Error ? error.message : String(error)}` })

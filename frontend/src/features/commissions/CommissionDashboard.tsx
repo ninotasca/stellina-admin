@@ -4,7 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
+import { CollectionFilter, CollectionFilterBar, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { commissionApi } from './api';
+import { GroupingFooter } from './GroupingControls';
+import { LineTypeBadge } from './LineTypeBadge';
+import { DATE_BASIS_LABEL, periodKey, periodLabel, type DateBasis, type Grouping } from './grouping';
 import { formatWholeDollars, formatWholeDollarsCompact } from '../../platform/ui/currency';
 import type {
   CommissionEventWithLineItems,
@@ -20,7 +24,13 @@ type Stage = 'paid' | 'invoiced' | 'booked' | 'tentative' | 'prospect' | 'on_hol
 const STAGE_ORDER: Stage[] = ['paid', 'invoiced', 'booked', 'tentative', 'prospect', 'on_hold', 'cancelled', 'lost'];
 
 const ACTIVE_STAGES: Stage[] = ['paid', 'invoiced', 'booked', 'tentative', 'prospect', 'on_hold'];
-const CLOSED_STAGES: Stage[] = ['cancelled', 'lost'];
+const LINE_TYPES: LineType[] = ['hotel', 'dmc', 'air', 'other'];
+const OTHER_STAGES = STAGE_ORDER.slice(3);
+const PIPELINE_STAGES: readonly Stage[] = ['tentative', 'prospect'];
+const QUICK_STAGES: { label: string; stages: Stage[] }[] = [
+  { label: 'Paid', stages: ['paid'] }, { label: 'Invoiced', stages: ['invoiced'] },
+  { label: 'Booked', stages: ['booked'] }, { label: 'Other', stages: OTHER_STAGES },
+];
 
 const STAGE_LABEL: Record<Stage, string> = {
   paid: 'Paid',
@@ -44,61 +54,39 @@ const STAGE_COLOR: Record<Stage, string> = {
   cancelled: '#ef4444',  // red-500
   lost: '#1f2937',       // gray-800
 };
+const amountColumns = [
+  { key: 'paid', label: 'Paid', color: STAGE_COLOR.paid },
+  { key: 'invoiced', label: 'Invoiced', color: STAGE_COLOR.invoiced },
+  { key: 'booked', label: 'Booked', color: STAGE_COLOR.booked },
+  { key: 'pipeline', label: 'In Pipeline', color: STAGE_COLOR.tentative },
+  { key: 'other', label: 'Other', color: STAGE_COLOR.on_hold },
+  { key: 'total', label: 'Total', color: null },
+] as const;
+type AmountKey = typeof amountColumns[number]['key'];
+type PeriodSortKey = 'period' | AmountKey;
+
+function amountBucket(stage: Stage): Exclude<AmountKey, 'total'> {
+  if (stage === 'paid' || stage === 'invoiced' || stage === 'booked') return stage;
+  return PIPELINE_STAGES.includes(stage) ? 'pipeline' : 'other';
+}
+
+function amountText(amount: number, color: string | null) {
+  return amount === 0 ? <span className="text-gray-500">—</span>
+    : <span className="font-semibold" style={{ color: color
+      ? `color-mix(in srgb, ${color} var(--ta-amount-strength, 58%), var(--ta-amount-ink, #111827))`
+      : 'var(--ta-amount-ink, #111827)' }}>{fmtMoney0(amount)}</span>;
+}
 
 function deriveStage(bookingStatus: string, paymentStatus: PaymentStatus): Stage {
   if (bookingStatus === 'lost') return 'lost';
-  if (paymentStatus === 'cancelled') return 'cancelled';
-  if (paymentStatus === 'on_hold') return 'on_hold';
+  if (bookingStatus === 'cancelled' || paymentStatus === 'cancelled') return 'cancelled';
+  if (bookingStatus === 'on_hold' || paymentStatus === 'on_hold') return 'on_hold';
   if (bookingStatus === 'prospect') return 'prospect';
   if (bookingStatus === 'tentative') return 'tentative';
   // definite
   if (paymentStatus === 'paid') return 'paid';
   if (paymentStatus === 'invoiced') return 'invoiced';
   return 'booked';
-}
-
-// ---------- Period helpers ----------
-
-type Grouping = 'month' | 'quarter' | 'year';
-type DateBasis = 'start_date' | 'end_date' | 'booked_at' | 'paid_date';
-
-const DATE_BASIS_LABEL: Record<DateBasis, string> = {
-  start_date: 'Start Date',
-  end_date: 'End Date',
-  booked_at: 'Date Booked',
-  paid_date: 'Date Commission Paid',
-};
-
-function periodKey(d: string | null, g: Grouping): string {
-  if (!d) return 'Unscheduled';
-  const dt = new Date(d);
-  const y = dt.getUTCFullYear();
-  const m = dt.getUTCMonth() + 1;
-  if (g === 'year') return `${y}`;
-  if (g === 'month') return `${y}-${String(m).padStart(2, '0')}`;
-  return `${y}-Q${Math.floor((m - 1) / 3) + 1}`;
-}
-
-function periodLabel(key: string, g: Grouping): string {
-  if (key === 'Unscheduled') return key;
-  if (g === 'year') return key;
-  if (g === 'quarter') return key; // already 2026-Q1
-  // month: 2026-03 → Mar '26
-  const [y, m] = key.split('-');
-  const dt = new Date(Number(y), Number(m) - 1, 1);
-  return dt.toLocaleString('en-US', { month: 'short', year: '2-digit' });
-}
-
-// Years to render on the axis for "today forward": from CURRENT_YEAR through
-// the latest year present in the data (or just CURRENT_YEAR if nothing is
-// scheduled in the future).
-function forwardYears(currentYear: number, availableYears: number[]): number[] {
-  const maxYear = availableYears.length
-    ? Math.max(currentYear, ...availableYears)
-    : currentYear;
-  const out: number[] = [];
-  for (let y = currentYear; y <= maxYear; y++) out.push(y);
-  return out;
 }
 
 function buildPeriodAxis(years: number[], g: Grouping): string[] {
@@ -136,14 +124,13 @@ const CommissionDashboard: React.FC = () => {
 
   // Filters
   const CURRENT_YEAR = new Date().getUTCFullYear();
-  type YearFilter = number | 'all' | 'ytd_forward';
 
   const [grouping, setGrouping] = useState<Grouping>('quarter');
   const [dateBasis, setDateBasis] = useState<DateBasis>('start_date');
-  const [stageFilter, setStageFilter] = useState<Set<Stage>>(new Set(ACTIVE_STAGES));
-  const [typeFilter, setTypeFilter] = useState<Set<LineType>>(new Set(['hotel', 'dmc', 'air', 'other']));
-  const [yearFilter, setYearFilter] = useState<YearFilter>(CURRENT_YEAR);
-  const [showClosed, setShowClosed] = useState(false);
+  const [stageFilter, setStageFilter] = useState<Set<Stage> | null>(new Set(ACTIVE_STAGES));
+  const [typeFilter, setTypeFilter] = useState<Set<LineType> | null>(null);
+  const [yearFilter, setYearFilter] = useState<Set<string> | null>(new Set([String(CURRENT_YEAR)]));
+  const [sort, setSort] = useState<{ key: PeriodSortKey; dir: SortDirection }>({ key: 'period', dir: 'asc' });
 
   useEffect(() => { (async () => {
     try {
@@ -185,29 +172,34 @@ const CommissionDashboard: React.FC = () => {
   const availableYears = useMemo(() => {
     const years = new Set<number>();
     for (const r of allRows) {
-      if (r.basisDate) years.add(new Date(r.basisDate).getUTCFullYear());
+      if (r.basisDate && r.period !== 'Unscheduled') years.add(new Date(r.basisDate).getUTCFullYear());
     }
-    return Array.from(years).sort();
+    return Array.from(years).sort((a, b) => a - b);
   }, [allRows]);
+  const yearOptions = [...new Set([...availableYears, CURRENT_YEAR, CURRENT_YEAR + 1])]
+    .sort((a, b) => a - b)
+    .map(year => ({ value: String(year), label: String(year) }));
 
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const axis = useMemo(() => {
+    if (yearFilter === null) return buildPeriodAxis(availableYears, grouping);
+    const periods = buildPeriodAxis([...yearFilter].filter(year => year !== 'future').map(Number), grouping);
+    if (!yearFilter.has('future')) return periods;
+    const futureYears = availableYears.filter(year => year > CURRENT_YEAR);
+    return [...new Set([...periods, ...buildPeriodAxis(futureYears, grouping)])].sort();
+  }, [availableYears, grouping, yearFilter, CURRENT_YEAR]);
 
   const visibleRows: FlatRow[] = useMemo(() => {
     return allRows.filter((r) => {
       if (dateBasis === 'booked_at' && r.event.booking_status !== 'definite') return false;
       if (dateBasis === 'paid_date' && r.stage !== 'paid') return false;
-      if (!stageFilter.has(r.stage)) return false;
-      if (!typeFilter.has(r.line_type)) return false;
-      if (yearFilter === 'all') return true;
-      if (!r.basisDate) return false;
-      if (yearFilter === 'ytd_forward') {
-        // Today onward, across every future year
-        return r.basisDate >= todayIso;
-      }
-      const y = new Date(r.basisDate).getUTCFullYear();
-      return y === yearFilter;
+      if (stageFilter !== null && !stageFilter.has(r.stage)) return false;
+      if (typeFilter !== null && !typeFilter.has(r.line_type)) return false;
+      if (yearFilter === null) return true;
+      if (!r.basisDate || r.period === 'Unscheduled') return false;
+      const year = new Date(r.basisDate).getUTCFullYear();
+      return yearFilter.has(String(year)) || (yearFilter.has('future') && year > CURRENT_YEAR);
     });
-  }, [allRows, dateBasis, stageFilter, typeFilter, yearFilter, todayIso]);
+  }, [allRows, dateBasis, stageFilter, typeFilter, yearFilter, CURRENT_YEAR]);
 
   // KPIs — all derived from visibleRows so they respect every active filter (year included)
   const kpis = useMemo(() => {
@@ -217,7 +209,7 @@ const CommissionDashboard: React.FC = () => {
       if (r.stage === 'paid') paid += r.commission;
       else if (r.stage === 'invoiced') pendingInvoice += r.commission;
       else if (r.stage === 'booked') bookedNotInvoiced += r.commission;
-      else if (r.stage === 'tentative' || r.stage === 'prospect') inPipeline += r.commission;
+      else if (PIPELINE_STAGES.includes(r.stage)) inPipeline += r.commission;
     }
     return { paid, pendingInvoice, bookedNotInvoiced, inPipeline, total };
   }, [visibleRows]);
@@ -231,33 +223,20 @@ const CommissionDashboard: React.FC = () => {
       cur[r.stage] = (cur[r.stage] || 0) + r.commission;
       byPeriod.set(r.period, cur);
     }
-    const yearsForAxis: number[] =
-      yearFilter === 'all'
-        ? (availableYears.length ? availableYears : [])
-        : yearFilter === 'ytd_forward'
-          ? forwardYears(CURRENT_YEAR, availableYears)
-          : [yearFilter];
-    let axis = buildPeriodAxis(yearsForAxis, grouping);
-    if (yearFilter === 'ytd_forward') {
-      const fromKey = periodKey(todayIso, grouping);
-      axis = axis.filter((p) => p >= fromKey);
-    }
-    return axis.map((p) => ({
-      period: p,
-      label: periodLabel(p, grouping),
-      ...STAGE_ORDER.reduce<Record<string, number>>((acc, s) => { acc[s] = byPeriod.get(p)?.[s] || 0; return acc; }, {}),
-    }));
-  }, [visibleRows, grouping, yearFilter, availableYears, CURRENT_YEAR, todayIso]);
+    return axis.map(p => Object.assign(
+      { period: p, label: periodLabel(p, grouping) },
+      STAGE_ORDER.reduce<Record<string, number>>((acc, stage) => {
+        acc[stage] = byPeriod.get(p)?.[stage] ?? 0;
+        return acc;
+      }, {}),
+    ));
+  }, [visibleRows, grouping, axis]);
+  const plottedStages = STAGE_ORDER.filter(stage => chartData.some(row => Number.isFinite(row[stage]) && row[stage] !== 0));
 
   // Period rollup — one row per period (Paid / Invoiced / Booked / In Pipeline / Total)
-  type PeriodRow = {
+  type PeriodRow = Record<AmountKey, number> & {
     period: string;
     label: string;
-    paid: number;
-    invoiced: number;
-    booked: number;
-    pipeline: number; // tentative + prospect
-    total: number;
     lines: FlatRow[];
   };
 
@@ -268,32 +247,17 @@ const CommissionDashboard: React.FC = () => {
       arr.push(r);
       byPeriod.set(r.period, arr);
     }
-    // Build axis the same way the chart does, so empty periods stay visible
-    const yearsForAxis: number[] =
-      yearFilter === 'all'
-        ? (availableYears.length ? availableYears : [])
-        : yearFilter === 'ytd_forward'
-          ? forwardYears(CURRENT_YEAR, availableYears)
-          : [yearFilter];
-    let axis = buildPeriodAxis(yearsForAxis, grouping);
-    if (yearFilter === 'ytd_forward') {
-      const fromKey = periodKey(todayIso, grouping);
-      axis = axis.filter((p) => p >= fromKey);
-    }
 
     const buildRow = (period: string, lines: FlatRow[]): PeriodRow => {
-      let paid = 0, invoiced = 0, booked = 0, pipeline = 0;
+      const amounts = { paid: 0, invoiced: 0, booked: 0, pipeline: 0, other: 0, total: 0 };
       for (const r of lines) {
-        if (r.stage === 'paid') paid += r.commission;
-        else if (r.stage === 'invoiced') invoiced += r.commission;
-        else if (r.stage === 'booked') booked += r.commission;
-        else if (r.stage === 'tentative' || r.stage === 'prospect') pipeline += r.commission;
+        amounts[amountBucket(r.stage)] += r.commission;
+        amounts.total += r.commission;
       }
       return {
         period,
         label: periodLabel(period, grouping),
-        paid, invoiced, booked, pipeline,
-        total: paid + invoiced + booked + pipeline,
+        ...amounts,
         lines,
       };
     };
@@ -304,7 +268,7 @@ const CommissionDashboard: React.FC = () => {
       rows.push(buildRow('Unscheduled', unscheduledLines));
     }
     return rows;
-  }, [visibleRows, grouping, yearFilter, availableYears, CURRENT_YEAR, todayIso]);
+  }, [visibleRows, grouping, axis]);
 
   const grandTotals = useMemo(() => {
     return periodRollup.reduce(
@@ -313,24 +277,40 @@ const CommissionDashboard: React.FC = () => {
         invoiced: acc.invoiced + p.invoiced,
         booked: acc.booked + p.booked,
         pipeline: acc.pipeline + p.pipeline,
+        other: acc.other + p.other,
         total: acc.total + p.total,
       }),
-      { paid: 0, invoiced: 0, booked: 0, pipeline: 0, total: 0 }
+      { paid: 0, invoiced: 0, booked: 0, pipeline: 0, other: 0, total: 0 }
     );
   }, [periodRollup]);
 
   // Which period row is expanded (only one at a time)
   const [expandedPeriod, setExpandedPeriod] = useState<string | null>(null);
 
-  const toggleStage = (s: Stage) => {
-    const next = new Set(stageFilter);
-    next.has(s) ? next.delete(s) : next.add(s);
-    setStageFilter(next);
-  };
-  const toggleType = (t: LineType) => {
-    const next = new Set(typeFilter);
-    next.has(t) ? next.delete(t) : next.add(t);
-    setTypeFilter(next);
+  const stageSelection = stageFilter ?? new Set(STAGE_ORDER);
+  function toggleStages(group: Stage[]) {
+    const next = new Set(stageSelection);
+    const active = group.some(stage => next.has(stage));
+    group.forEach(stage => active ? next.delete(stage) : next.add(stage));
+    setStageFilter(next.size === STAGE_ORDER.length ? null : next);
+  }
+
+  const orderedPeriods = [...periodRollup].sort((left, right) => {
+    if (sort.key === 'period') {
+      if (left.period === 'Unscheduled') return right.period === 'Unscheduled' ? 0 : 1;
+      if (right.period === 'Unscheduled') return -1;
+      // The axis is built from year/month/quarter boundaries, before labels are formatted.
+      return (axis.indexOf(left.period) - axis.indexOf(right.period)) * (sort.dir === 'asc' ? 1 : -1);
+    }
+    return (left[sort.key] - right[sort.key]) * (sort.dir === 'asc' ? 1 : -1);
+  });
+  function sortPeriods(key: PeriodSortKey) {
+    setSort(previous => ({ key, dir: previous.key === key && previous.dir === 'asc' ? 'desc' : 'asc' }));
+  }
+  const clearFilters = () => {
+    setYearFilter(new Set([String(CURRENT_YEAR)]));
+    setStageFilter(new Set(ACTIVE_STAGES));
+    setTypeFilter(null);
   };
 
   return (
@@ -339,137 +319,33 @@ const CommissionDashboard: React.FC = () => {
         <h1 className="text-2xl font-bold text-gray-900">Commission Tracker</h1>
       </div>
 
-      <main className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {error && <div className="p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
         {loading && <div className="text-center py-12 text-gray-500">Loading…</div>}
 
         {!loading && (
           <>
-            {/* Filter bar */}
-            <div className="bg-white rounded-lg shadow-sm p-4">
-              <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start">
-                <div>
-                  <Label>Group bookings by</Label>
-                  <select
-                    value={dateBasis}
-                    onChange={(e) => setDateBasis(e.target.value as DateBasis)}
-                    className="px-3 py-1.5 border border-gray-300 rounded-md text-sm w-full"
-                  >
-                    <option value="start_date">Start Date</option>
-                    <option value="end_date">End Date</option>
-                    <option value="booked_at">Date Booked</option>
-                    <option value="paid_date">Date Commission Paid</option>
-                  </select>
-                  {dateBasis === 'booked_at' && (
-                    <p className="mt-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-md px-2 py-1">
-                      This view is limited to definite bookings only.
-                    </p>
-                  )}
-                  {dateBasis === 'paid_date' && (
-                    <p className="mt-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-md px-2 py-1">
-                      This view is limited to paid bookings only.
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <Label>Period</Label>
-                  <div className="flex gap-2">
-                    {(['month', 'quarter', 'year'] as Grouping[]).map((g) => (
-                      <button key={g} onClick={() => setGrouping(g)}
-                        className={`px-3 py-1.5 text-sm rounded-md border ${grouping === g ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300'}`}>
-                        {g === 'month' ? 'Monthly' : g === 'quarter' ? 'Quarterly' : 'Annual'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <Label>Year</Label>
-                  <select
-                    value={String(yearFilter)}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (v === 'all' || v === 'ytd_forward') setYearFilter(v);
-                      else setYearFilter(Number(v));
-                    }}
-                    className="px-3 py-1.5 border border-gray-300 rounded-md text-sm"
-                  >
-                    <option value="all">All years</option>
-                    <option value="ytd_forward">Today forward (all future years)</option>
-                    {availableYears.map((y) => <option key={y} value={y}>{y}</option>)}
-                  </select>
-                </div>
-                <div className="lg:col-span-2">
-                  <div className="flex items-baseline justify-between mb-1.5">
-                    <Label>Active deals</Label>
-                    <div className="flex gap-2 text-[11px]">
-                      <button type="button" onClick={() => setStageFilter(new Set([...ACTIVE_STAGES, ...(showClosed ? CLOSED_STAGES.filter((s) => stageFilter.has(s)) : [])]))} className="text-blue-600 hover:underline">All active</button>
-                      <span className="text-gray-300">·</span>
-                      <button type="button" onClick={() => setStageFilter(new Set(showClosed ? CLOSED_STAGES.filter((s) => stageFilter.has(s)) : []))} className="text-gray-500 hover:underline">None</button>
-                      <span className="text-gray-300">·</span>
-                      <button type="button" onClick={() => { setStageFilter(new Set(ACTIVE_STAGES)); setShowClosed(false); }} className="text-gray-500 hover:underline">Reset</button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ACTIVE_STAGES.map((s) => {
-                      const on = stageFilter.has(s);
-                      return (
-                        <button key={s} type="button" onClick={() => toggleStage(s)}
-                          className={`px-2.5 py-1 text-xs rounded-full border ${on ? '' : 'opacity-40'}`}
-                          style={{ background: on ? STAGE_COLOR[s] : 'transparent', color: on ? 'white' : '#6b7280', borderColor: STAGE_COLOR[s] }}
-                        >
-                          {STAGE_LABEL[s]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="mt-2">
-                    {!showClosed ? (
-                      <button type="button" onClick={() => setShowClosed(true)} className="text-xs text-gray-500 hover:text-gray-700 inline-flex items-center gap-1">
-                        + Show closed (cancelled, lost)
-                      </button>
-                    ) : (
-                      <div>
-                        <div className="flex items-baseline justify-between mb-1.5">
-                          <Label>Closed</Label>
-                          <button type="button" onClick={() => { setShowClosed(false); setStageFilter(new Set([...ACTIVE_STAGES].filter((s) => stageFilter.has(s)))); }} className="text-[11px] text-gray-500 hover:underline">Hide</button>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {CLOSED_STAGES.map((s) => {
-                            const on = stageFilter.has(s);
-                            return (
-                              <button key={s} type="button" onClick={() => toggleStage(s)}
-                                className={`px-2.5 py-1 text-xs rounded-full border ${on ? '' : 'opacity-40'}`}
-                                style={{ background: on ? STAGE_COLOR[s] : 'transparent', color: on ? 'white' : '#6b7280', borderColor: STAGE_COLOR[s] }}
-                              >
-                                {STAGE_LABEL[s]}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="lg:col-span-5">
-                  <Label>Line types</Label>
-                  <div className="flex gap-1.5">
-                    {(['hotel', 'dmc', 'air', 'other'] as LineType[]).map((t) => {
-                      const on = typeFilter.has(t);
-                      return (
-                        <button key={t} onClick={() => toggleType(t)}
-                          className={`px-3 py-1 text-xs rounded-md border uppercase tracking-wider ${on ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-500 border-gray-300'}`}>
-                          {t}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <section className="ta-panel" aria-label="Commission filters">
+              <CollectionFilterBar filters={QUICK_STAGES.map(({ label, stages }) => ({
+                label, colors: stages.map(stage => STAGE_COLOR[stage]), active: stages.some(stage => stageSelection.has(stage)),
+                changed: stages.some(stage => stageSelection.has(stage) !== ACTIVE_STAGES.includes(stage)),
+                onClick: () => toggleStages(stages),
+              }))} advancedActive={yearFilter?.size !== 1 || !yearFilter.has(String(CURRENT_YEAR)) || typeFilter !== null ||
+                stageFilter === null || stageFilter.size !== ACTIVE_STAGES.length || ACTIVE_STAGES.some(stage => !stageSelection.has(stage))}
+                trailingFilter={compact => <CollectionFilter label="Year" compact={compact} options={[
+                  { value: 'future', label: 'Future' }, ...yearOptions,
+                ]} selected={yearFilter} onChange={setYearFilter} />}
+                advanced={<>
+                  <CollectionFilter label="Deal Stage" options={STAGE_ORDER.map(value => ({ value, label: STAGE_LABEL[value] }))}
+                    selected={stageFilter} onChange={setStageFilter} />
+                  <CollectionFilter label="Line Type" options={LINE_TYPES.map(value => ({ value, label: { hotel: 'Hotel', dmc: 'DMC', air: 'Air', other: 'Other' }[value] }))}
+                    selected={typeFilter} onChange={setTypeFilter} />
+                </>} onClear={clearFilters} />
+            </section>
 
             {/* KPI tiles — all values reflect the active filters */}
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <Kpi label={`Paid${yearFilter !== 'all' ? ` (${yearFilter})` : ''}`} value={fmtMoney0(kpis.paid)} tone="green" />
+              <Kpi label="Paid" value={fmtMoney0(kpis.paid)} tone="green" />
               <Kpi label="Pending Invoice" value={fmtMoney0(kpis.pendingInvoice)} tone="blue" />
               <Kpi label="Booked, Not Invoiced" value={fmtMoney0(kpis.bookedNotInvoiced)} tone="indigo" />
               <Kpi label="In Pipeline" value={fmtMoney0(kpis.inPipeline)} tone="yellow" />
@@ -477,149 +353,111 @@ const CommissionDashboard: React.FC = () => {
             </div>
 
             {/* Main chart */}
-            <div className="bg-white rounded-lg shadow p-4">
-              <div className="flex items-baseline justify-between mb-2">
+            <div className="ta-panel max-w-full overflow-hidden">
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold text-gray-900">
                   Commission by {DATE_BASIS_LABEL[dateBasis]} / {grouping === 'month' ? 'Month' : grouping === 'quarter' ? 'Quarter' : 'Year'}
                 </h2>
                 <span className="text-xs text-gray-500">stacked by lifecycle stage</span>
               </div>
-              {chartData.length === 0 ? (
+              {plottedStages.length === 0 ? (
                 <p className="text-sm text-gray-500 py-12 text-center">No data — try widening filters.</p>
               ) : (
                 <ResponsiveContainer width="100%" height={340}>
                   <BarChart data={chartData} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--ta-chart-grid, #f1f5f9)" />
                     <XAxis dataKey="label" tick={{ fontSize: 12 }} />
                     <YAxis tickFormatter={fmtMoneyK} tick={{ fontSize: 12 }} width={60} />
                     <Tooltip
-                      cursor={{ fill: '#f8fafc' }}
+                      cursor={{ fill: 'var(--ta-chart-grid, #f8fafc)' }}
                       formatter={(v: any) => fmtMoney0(Number(v))}
-                      contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 12 }}
+                      contentStyle={{ borderRadius: 8, border: '1px solid var(--ta-chart-grid, #e5e7eb)', backgroundColor: 'var(--ta-chart-surface, white)', fontSize: 12 }}
                     />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    {STAGE_ORDER.filter((s) => stageFilter.has(s)).map((s) => (
+                    {plottedStages.map((s) => (
                       <Bar key={s} dataKey={s} stackId="a" name={STAGE_LABEL[s]} fill={STAGE_COLOR[s]} />
                     ))}
                   </BarChart>
                 </ResponsiveContainer>
               )}
+              <GroupingFooter dateChoices={{
+                label: 'Group Bookings By',
+                options: (Object.keys(DATE_BASIS_LABEL) as DateBasis[]).map(value => ({ value, label: DATE_BASIS_LABEL[value] })),
+                value: dateBasis, onChange: setDateBasis,
+              }} periodChoices={{
+                label: 'Period',
+                options: [{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }],
+                value: grouping, onChange: setGrouping,
+              }} />
             </div>
 
-            {/* Period rollup with expandable details */}
-            <div className="bg-white rounded-lg shadow overflow-hidden">
-              <div className="px-4 py-3 border-b border-gray-200">
-                  <h2 className="text-lg font-semibold text-gray-900">
-                  Commission by {DATE_BASIS_LABEL[dateBasis]} / {grouping === 'month' ? 'Month' : grouping === 'quarter' ? 'Quarter' : 'Year'}
-                </h2>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200 text-sm">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <Th>Period</Th>
-                      <Th right>Paid</Th>
-                      <Th right>Invoiced</Th>
-                      <Th right>Booked</Th>
-                      <Th right>In Pipeline</Th>
-                      <Th right>Total</Th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {periodRollup.length === 0 ? (
-                      <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500">No data for these filters.</td></tr>
-                    ) : periodRollup.map((p) => {
-                      const expanded = expandedPeriod === p.period;
-                      const hasData = p.lines.length > 0;
-                      return (
-                        <React.Fragment key={p.period}>
-                          <tr
-                            onClick={() => hasData && setExpandedPeriod(expanded ? null : p.period)}
-                            className={`${hasData ? 'cursor-pointer hover:bg-gray-50' : 'text-gray-400'} ${expanded ? 'bg-blue-50/50' : ''}`}
-                          >
-                            <td className="px-3 py-2 font-medium text-gray-900">
-                              <span className="inline-flex items-center gap-1.5">
-                                <svg className={`w-3.5 h-3.5 text-gray-500 transition-transform ${expanded ? 'rotate-90' : ''} ${hasData ? '' : 'opacity-0'}`}
-                                  fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                                </svg>
-                                {p.label}
-                                {hasData && <span className="text-[10px] text-gray-400 ml-1">({p.lines.length})</span>}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums">{p.paid > 0 ? <span className="text-emerald-700">{fmtMoney0(p.paid)}</span> : <span className="text-gray-300">—</span>}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{p.invoiced > 0 ? <span className="text-blue-700">{fmtMoney0(p.invoiced)}</span> : <span className="text-gray-300">—</span>}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{p.booked > 0 ? <span className="text-indigo-700">{fmtMoney0(p.booked)}</span> : <span className="text-gray-300">—</span>}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{p.pipeline > 0 ? <span className="text-yellow-700">{fmtMoney0(p.pipeline)}</span> : <span className="text-gray-300">—</span>}</td>
-                            <td className="px-3 py-2 text-right font-semibold tabular-nums">{p.total > 0 ? fmtMoney0(p.total) : <span className="text-gray-300 font-normal">—</span>}</td>
-                          </tr>
-                          {expanded && expandLines(p.lines).map((li) => (
-                            <tr key={li.id} className="bg-gray-50/60">
-                              <td className="pl-10 pr-3 py-1.5">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <button
-                                    onClick={() => navigate(`/commissions/${li.event.id}`)}
-                                    className="text-sm text-blue-700 hover:underline truncate text-left min-w-0"
-                                    title={li.event.meeting_name}
-                                  >
-                                    {li.event.meeting_name}
-                                  </button>
-                                  <span className="px-1.5 py-0.5 text-[10px] uppercase tracking-wider rounded text-white font-semibold shrink-0"
-                                    style={{ background: { hotel: '#059669', dmc: '#4f46e5', air: '#0284c7', other: '#475569' }[li.line_type] }}>
-                                    {li.line_type}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="px-3 py-1.5 text-right tabular-nums text-sm">
-                                {li.stage === 'paid' ? <span className="text-emerald-700">{fmtMoney0(li.commission)}</span> : <span className="text-gray-300">—</span>}
-                              </td>
-                              <td className="px-3 py-1.5 text-right tabular-nums text-sm">
-                                {li.stage === 'invoiced' ? <span className="text-blue-700">{fmtMoney0(li.commission)}</span> : <span className="text-gray-300">—</span>}
-                              </td>
-                              <td className="px-3 py-1.5 text-right tabular-nums text-sm">
-                                {li.stage === 'booked' ? <span className="text-indigo-700">{fmtMoney0(li.commission)}</span> : <span className="text-gray-300">—</span>}
-                              </td>
-                              <td className="px-3 py-1.5 text-right tabular-nums text-sm">
-                                {(li.stage === 'tentative' || li.stage === 'prospect') ? <span className="text-yellow-700">{fmtMoney0(li.commission)}</span> : <span className="text-gray-300">—</span>}
-                              </td>
-                              <td className="px-3 py-1.5 text-right tabular-nums text-sm font-medium text-gray-900">
-                                {li.commission > 0 ? fmtMoney0(li.commission) : <span className="text-gray-300 font-normal">—</span>}
-                              </td>
-                            </tr>
-                          ))}
-                        </React.Fragment>
-                      );
+            <section aria-label="Commission period breakdown" className="space-y-3">
+              <h2 className="text-lg font-semibold text-gray-900">Period breakdown</h2>
+              <TableFrame label="Commission period breakdown">
+                <table className="ta-table ta-period-table" role="table">
+                  <thead role="rowgroup"><tr role="row">
+                    <SortHeader active={sort.key === 'period'} dir={sort.dir} onClick={() => sortPeriods('period')}>Period</SortHeader>
+                    {amountColumns.map(({ key, label }) => <SortHeader key={key} right active={sort.key === key}
+                      dir={sort.dir} onClick={() => sortPeriods(key)}>{label}</SortHeader>)}
+                    <th scope="col" role="columnheader"><span className="sr-only">Details</span></th>
+                  </tr></thead>
+                  <tbody role="rowgroup">
+                    {visibleRows.length === 0 && <tr role="row"><td colSpan={amountColumns.length + 2} className="ta-empty">No data for these filters.</td></tr>}
+                    {visibleRows.length > 0 && orderedPeriods.map(period => {
+                      const expanded = expandedPeriod === period.period;
+                      const hasLines = period.lines.length > 0;
+                      const toggle = () => setExpandedPeriod(previous => previous === period.period ? null : period.period);
+                      return <React.Fragment key={period.period}>
+                        <tr role="row" className={hasLines ? 'ta-period-disclosure' : undefined}
+                          data-expanded={expanded && hasLines ? 'true' : undefined} onClick={hasLines ? toggle : undefined}>
+                          <th scope="row" role="rowheader" data-label="Period">
+                            {period.label}{hasLines && <span className="ml-2 text-xs font-normal text-gray-600">({period.lines.length})</span>}
+                          </th>
+                          {amountColumns.map(({ key, label, color }) => <td key={key} role="cell" data-label={label} className="text-right tabular-nums">
+                            {amountText(period[key], color)}
+                          </td>)}
+                          <td role="cell" className="ta-period-action">
+                            {hasLines && <button type="button" className="ta-period-chevron" aria-expanded={expanded}
+                              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${period.label}`}
+                              onClick={event => { event.stopPropagation(); toggle(); }}>
+                              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                                <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                            </button>}
+                          </td>
+                        </tr>
+                        {expanded && expandLines(period.lines).map((line, index) => <tr key={line.id} role="row" className="ta-period-detail"
+                          data-stripe={index % 2 === 0 ? 'a' : 'b'}>
+                          <th scope="row" role="rowheader" data-label="Booking">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button type="button" onClick={() => navigate(`/commissions/${line.event.id}`)}
+                                className="text-left font-medium text-brand-700 hover:underline">{line.event.meeting_name}</button>
+                              <LineTypeBadge type={line.line_type} />
+                            </div>
+                          </th>
+                          {amountColumns.map(({ key, label, color }) => <td key={key} role="cell" data-label={label} className="text-right tabular-nums">
+                            {amountText(key === 'total' || key === amountBucket(line.stage) ? line.commission : 0,
+                              key === 'total' ? color : STAGE_COLOR[line.stage])}
+                          </td>)}
+                          <td role="cell" className="ta-period-action" />
+                        </tr>)}
+                      </React.Fragment>;
                     })}
                   </tbody>
-                  {periodRollup.length > 0 && (
-                    <tfoot className="bg-gray-50 font-semibold">
-                      <tr>
-                        <td className="px-3 py-2">Total</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-emerald-800">{fmtMoney0(grandTotals.paid)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-blue-800">{fmtMoney0(grandTotals.invoiced)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-indigo-800">{fmtMoney0(grandTotals.booked)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-yellow-800">{fmtMoney0(grandTotals.pipeline)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmtMoney0(grandTotals.total)}</td>
-                      </tr>
-                    </tfoot>
-                  )}
+                  {visibleRows.length > 0 && <tfoot role="rowgroup"><tr role="row" className="bg-gray-50 font-semibold">
+                    <td role="cell">Total</td>
+                    {amountColumns.map(({ key, label, color }) => <td key={key} role="cell" data-label={label} className="text-right tabular-nums">{amountText(grandTotals[key], color)}</td>)}
+                    <td role="cell" className="ta-period-action" />
+                  </tr></tfoot>}
                 </table>
-              </div>
-            </div>
+              </TableFrame>
+            </section>
           </>
         )}
-      </main>
+      </div>
     </div>
   );
 };
-
-const Label: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">{children}</p>
-);
-
-const Th: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`px-3 py-2 text-${right ? 'right' : 'left'} text-xs font-medium text-gray-500 uppercase tracking-wider`}>{children}</th>
-);
 
 // Sort detail rows: by event meeting (alpha), then by line type, so each
 // deal's lines stay grouped within an expanded period.

@@ -11,6 +11,13 @@ import { createApiClient, getApiErrorMessage } from '../src/platform/http/index.
 const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
 const selected = ['/api/v1/stellina/health', '/api/v1/stellina/commissions/projections']
 
+test('backup and access control are absent from Stellina routes and the account menu', () => {
+  const routes = readFileSync(new URL('../src/app/routes.tsx', import.meta.url), 'utf8')
+  const shell = readFileSync(new URL('../src/features/administration/AppShell.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(routes, /path="\/(?:backup|login-attempts)"/)
+  assert.doesNotMatch(shell, /Database Backup|Access Control|\/(?:backup|login-attempts)\b/)
+})
+
 test('Vercel deploys only the production branch', () => {
   assert.deepEqual(config.git?.deploymentEnabled, { main: true, '*': false })
 })
@@ -65,7 +72,7 @@ test('Vite forwards only Stellina/core; SPA callback, large uploads, redirects a
     const origin = `http://127.0.0.1:${vite.httpServer.address().port}`
     const paths = [
       '/api/v1/stellina/health', '/api/v1/stellina/commissions/projections?grouping=quarter',
-      '/api/v1/core/auth/me', '/api/v1/core/backups/stellina/sqlite',
+      '/api/v1/core/auth/me',
       '/api/v1/stellina/nimble/deals', '/api/v1/stellina/hotel-invitations/public/guid/rfp',
       '/api/v1/stellina/site-selection/public/guid',
       '/api/v1/stellina/commissions/booking/cvent-tracker/merge-jobs/job',

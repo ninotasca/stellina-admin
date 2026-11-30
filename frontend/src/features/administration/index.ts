@@ -1,5 +1,3 @@
 export { default as AppShell } from './AppShell'
-export { default as Backup } from './Backup'
+export { AccountProfilePage } from './AccountProfilePage'
 export { default as Dashboard } from './Dashboard'
-export { default as LoginAttempts } from './LoginAttempts'
-export { useLoginAttempts } from './resources'

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useRemoteResource } from '../src/platform/state'
 
@@ -25,7 +25,7 @@ export function Fixture() {
 }
 
 async function run() {
-  createRoot(document.getElementById('root')!).render(<Fixture />)
+  createRoot(document.getElementById('root')!).render(<StrictMode><Fixture /></StrictMode>)
   await waitFor(() => harnessRef.current?.status === 'loading' && harnessRef.pending.length === 1)
   check(harnessRef.current?.status === 'loading' && harnessRef.pending.length === 1, 'initial loading state missing')
   harnessRef.pending[0].resolve(['first'])

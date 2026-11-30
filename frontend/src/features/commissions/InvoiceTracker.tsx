@@ -1,10 +1,18 @@
+import { LineTypeBadge } from './LineTypeBadge';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { commissionApi } from './api';
 import { getApiErrorMessage } from '../../platform/http/index';
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote } from './types';
 import { formatWholeDollars } from '../../platform/ui/currency';
+import { compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
+
+const invoiceColumns = [
+  ['party', 'Who owes you'], ['sent', 'Date invoiced'], ['age', 'Age'], ['meeting', 'Meeting'],
+  ['amount', 'Amount'], ['end', 'Meeting end date'],
+] as const;
+type InvoiceSort = typeof invoiceColumns[number][0];
 
 interface InvoiceRow {
   event: CommissionEventWithLineItems;
@@ -46,6 +54,7 @@ const InvoiceTracker: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<{ key: InvoiceSort; dir: SortDirection }>({ key: 'sent', dir: 'asc' });
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
 
   useEffect(() => {
@@ -94,8 +103,18 @@ const InvoiceTracker: React.FC = () => {
           .filter(Boolean)
           .some((value) => String(value).toLowerCase().includes(query));
       })
-      .sort((a, b) => (a.line.invoice_sent_date || '9999').localeCompare(b.line.invoice_sent_date || '9999'));
-  }, [events, notesByLine, search]);
+      .sort((a, b) => {
+        const direction = sort.dir === 'asc' ? 1 : -1;
+        switch (sort.key) {
+          case 'sent': return compareDates(a.line.invoice_sent_date, b.line.invoice_sent_date, sort.dir);
+          case 'end': return compareDates(a.line.depart_date || a.event.depart_date, b.line.depart_date || b.event.depart_date, sort.dir);
+          case 'age': return compareDates(a.line.invoice_sent_date, b.line.invoice_sent_date, sort.dir === 'asc' ? 'desc' : 'asc');
+          case 'amount': return (Number(a.line.commission_amount || 0) - Number(b.line.commission_amount || 0)) * direction;
+          case 'meeting': return a.event.meeting_name.localeCompare(b.event.meeting_name) * direction;
+          case 'party': return responsibleParty(a.line).name.localeCompare(responsibleParty(b.line).name) * direction;
+        }
+      });
+  }, [events, notesByLine, search, sort]);
 
   const totalOutstanding = useMemo(
     () => rows.reduce((sum, row) => sum + Number(row.line.commission_amount || 0), 0),
@@ -142,35 +161,31 @@ const InvoiceTracker: React.FC = () => {
             <p className="mt-1 text-sm text-gray-500">{search ? 'No invoices match this search.' : 'Everything invoiced has been paid.'}</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-[1080px] w-full divide-y divide-gray-200 text-sm">
-              <thead className="bg-gray-50">
-                <tr>
-                  <Th>Who owes you</Th>
-                  <Th>Date invoiced</Th>
-                  <Th>Age</Th>
-                  <Th>Meeting</Th>
-                  <Th right>Amount</Th>
-                  <Th>Meeting end date</Th>
-                  <Th>Notes</Th>
+          <TableFrame label="Outstanding invoices">
+            <table className="ta-table" role="table">
+              <thead role="rowgroup" className="bg-gray-50">
+                <tr role="row">
+                  {invoiceColumns.map(([key, label]) => <SortHeader key={key} right={key === 'amount'} active={sort.key === key} dir={sort.dir}
+                    onClick={() => setSort(previous => ({ key, dir: previous.key === key && previous.dir === 'asc' ? 'desc' : 'asc' }))}>{label}</SortHeader>)}
+                  <th scope="col" role="columnheader">Notes</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody role="rowgroup" className="divide-y divide-gray-100">
                 {rows.map((row) => {
                   const party = responsibleParty(row.line);
                   const age = daysSince(row.line.invoice_sent_date);
                   const noteCount = row.lineNotes.length + row.event.event_notes.length;
                   return (
-                    <tr key={row.line.id} className="hover:bg-gray-50/80">
-                      <td className="px-4 py-3">
+                    <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
+                      <td role="cell" data-label="Who owes you" className="px-4 py-3">
                         <div className="font-semibold text-gray-900">{party.name}</div>
                         <div className="mt-0.5 flex items-center gap-2 text-xs text-gray-500">
-                          <span className="rounded bg-gray-100 px-1.5 py-0.5 font-semibold uppercase tracking-wider">{row.line.line_type}</span>
+                          <LineTypeBadge type={row.line.line_type} />
                           {party.context && <span className="truncate" title={party.context}>{party.context}</span>}
                         </div>
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date)}</td>
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date)}</td>
+                      <td role="cell" data-label="Age" className="px-4 py-3 whitespace-nowrap">
                         {age == null ? (
                           <span className="text-gray-400">—</span>
                         ) : (
@@ -179,15 +194,15 @@ const InvoiceTracker: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td role="cell" data-label="Meeting" className="px-4 py-3">
                         <button onClick={() => navigate(`/commissions/${row.event.id}`)} className="font-medium text-blue-700 hover:underline text-left">
                           {row.event.meeting_name}
                         </button>
                         {row.event.client_company_name && <div className="mt-0.5 text-xs text-gray-500">{row.event.client_company_name}</div>}
                       </td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums text-gray-900">{formatWholeDollars(Number(row.line.commission_amount || 0))}</td>
-                      <td className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
-                      <td className="px-4 py-3">
+                      <td role="cell" data-label="Amount" className="px-4 py-3 text-right font-semibold tabular-nums text-gray-900">{formatWholeDollars(Number(row.line.commission_amount || 0))}</td>
+                      <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
+                      <td role="cell" data-label="Notes" className="px-4 py-3">
                         <button
                           type="button"
                           onClick={() => setSelected(row)}
@@ -201,7 +216,7 @@ const InvoiceTracker: React.FC = () => {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableFrame>
         )}
       </section>
 
@@ -217,9 +232,6 @@ const SummaryCard: React.FC<{ label: string; value: string; tone?: 'blue' | 'amb
   </div>
 );
 
-const Th: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th scope="col" className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider text-gray-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
-);
 
 const NotesOverlay: React.FC<{ row: InvoiceRow; onClose: () => void }> = ({ row, onClose }) => {
   const party = responsibleParty(row.line);

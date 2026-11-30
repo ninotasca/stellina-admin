@@ -1,415 +1,222 @@
-import { getApiErrorMessage } from '../../platform/http/index';
-import React, { useEffect, useState } from 'react';
-import { nimbleApi, nimbleEntityUrl, type NimbleContact, type NimbleDeal, type NimbleListResponse, type NimbleRecordType } from './api';
-import NimbleLink from './NimbleLink';
-import { formatWholeDollars } from '../../platform/ui/currency';
-import { parseLocalDate } from '../../platform/ui/date';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { getApiErrorMessage } from '../../platform/http'
+import { ViewState } from '../../platform/ui'
+import { dateOrder, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin'
+import { formatWholeDollars } from '../../platform/ui/currency'
+import { parseLocalDate } from '../../platform/ui/date'
+import { nimbleEntityUrl, type NimbleContact, type NimbleDeal, type NimblePageMeta } from './api'
+import { useNimbleContacts, useNimbleDeals } from './resources'
 
-type Tab = 'all' | 'person' | 'company' | 'deals';
+const tabs = [['person', 'People'], ['company', 'Companies'], ['deals', 'Deals']] as const
+type Tab = typeof tabs[number][0]
+const perPage = 30
 
-const PER_PAGE = 30;
-
-// Pull the first non-empty value from a Nimble fields[key] array
-const fv = (c: NimbleContact, key: string): string => {
-  const arr = c.fields?.[key];
-  if (!arr || arr.length === 0) return '';
-  return arr[0]?.value || '';
-};
-
-const personName = (c: NimbleContact): string => {
-  const first = fv(c, 'first name');
-  const last = fv(c, 'last name');
-  const full = `${first} ${last}`.trim();
-  return full || fv(c, 'email') || '(unnamed person)';
-};
-
-const companyName = (c: NimbleContact): string => fv(c, 'company name') || fv(c, 'name') || '(unnamed company)';
-
-const displayName = (c: NimbleContact): string =>
-  c.record_type === 'company' ? companyName(c) : personName(c);
-
-const NimblePage: React.FC = () => {
-  const [tab, setTab] = useState<Tab>('all');
-  const [page, setPage] = useState(1);
-  const [query, setQuery] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [data, setData] = useState<NimbleListResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<NimbleContact | null>(null);
-  const [deals, setDeals] = useState<NimbleDeal[] | null>(null);
-  const [dealsTotal, setDealsTotal] = useState(0);
-  const [dealsLoading, setDealsLoading] = useState(false);
-  const [dealsError, setDealsError] = useState<string | null>(null);
-
-  // Load deals once when the tab is first opened.
-  useEffect(() => {
-    if (tab !== 'deals' || deals !== null) return;
-    let cancelled = false;
-    (async () => {
-      setDealsLoading(true); setDealsError(null);
-      try {
-        const out: NimbleDeal[] = [];
-        let p = 1;
-        while (true) {
-          const res = await nimbleApi.listDeals({ page: p, per_page: 100 });
-          out.push(...res.deals);
-          if (p === 1) setDealsTotal(res.meta.total);
-          if (!res.meta.has_more || p >= res.meta.pages) break;
-          p += 1;
-        }
-        if (!cancelled) setDeals(out);
-      } catch (e: any) {
-        if (!cancelled) setDealsError(getApiErrorMessage(e, 'Failed to load deals'));
-      } finally {
-        if (!cancelled) setDealsLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [tab, deals]);
-
-  // Load contacts whenever filters/page change — but not while on the Deals tab.
-  useEffect(() => {
-    if (tab === 'deals') return;
-    let cancelled = false;
-    (async () => {
-      setLoading(true); setError(null);
-      try {
-        const res = await nimbleApi.listContacts({
-          record_type: tab as NimbleRecordType, page, per_page: PER_PAGE, q: query || undefined,
-        });
-        if (!cancelled) setData(res);
-      } catch (e: any) {
-        if (!cancelled) setError(getApiErrorMessage(e, 'Failed to load contacts'));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [tab, page, query]);
-
-  const onSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPage(1);
-    setQuery(searchInput.trim());
-  };
-
-  const onTabChange = (t: Tab) => {
-    setPage(1);
-    setTab(t);
-  };
-
-  return (
-    <div>
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 flex flex-wrap justify-between items-center gap-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold text-gray-900">Nimble CRM</h1>
-          <span className="text-xs text-gray-400 hidden sm:inline">live · read-only</span>
-        </div>
-        <a href="https://app.nimble.com" target="_blank" rel="noreferrer" className="text-sm text-blue-600 hover:underline">Open Nimble ↗</a>
-      </div>
-
-      <main className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
-        {/* Tabs + search controls */}
-        <div className="bg-white rounded-lg shadow-sm p-4 flex flex-col md:flex-row gap-3 md:items-center">
-          <div className="flex gap-1 bg-gray-100 rounded-md p-1">
-            {(['all', 'person', 'company', 'deals'] as Tab[]).map((t) => (
-              <button key={t} onClick={() => onTabChange(t)}
-                className={`px-3 py-1.5 text-sm rounded ${tab === t ? 'bg-white shadow text-gray-900' : 'text-gray-600 hover:text-gray-800'}`}>
-                {t === 'all' ? 'All' : t === 'person' ? 'People' : t === 'company' ? 'Companies' : 'Deals'}
-              </button>
-            ))}
-          </div>
-          {tab !== 'deals' && (
-            <form onSubmit={onSearchSubmit} className="flex-1 flex gap-2">
-              <input type="text" value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search Nimble (name, email, company…)"
-                className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm" />
-              <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm">Search</button>
-              {query && (
-                <button type="button" onClick={() => { setSearchInput(''); setQuery(''); setPage(1); }}
-                  className="px-3 py-2 border border-gray-300 rounded-md text-sm text-gray-700 hover:bg-gray-50">Clear</button>
-              )}
-            </form>
-          )}
-          {tab !== 'deals' && data && (
-            <div className="text-sm text-gray-500 whitespace-nowrap">
-              {data.meta.total.toLocaleString()} total · page {data.meta.page} of {data.meta.pages}
-            </div>
-          )}
-          {tab === 'deals' && deals && (
-            <div className="text-sm text-gray-500 whitespace-nowrap ml-auto">
-              {dealsTotal.toLocaleString()} total
-            </div>
-          )}
-        </div>
-
-        {tab !== 'deals' && error && <div className="p-4 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
-        {tab === 'deals' && dealsError && <div className="p-4 bg-red-100 text-red-700 rounded-md text-sm">{dealsError}</div>}
-
-        {tab === 'deals' ? (
-          <DealsTable deals={deals} loading={dealsLoading} />
-        ) : (
-          <div className="bg-white rounded-lg shadow overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 text-sm">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <Th>Name</Th>
-                    <Th>Type</Th>
-                    <Th>Email</Th>
-                    <Th>Phone</Th>
-                    <Th>Title / Company</Th>
-                    <Th>Tags</Th>
-                    <Th right>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200">
-                  {loading && (!data || data.resources.length === 0) ? (
-                    <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-500">Loading…</td></tr>
-                  ) : !data || data.resources.length === 0 ? (
-                    <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-500">No contacts found.</td></tr>
-                  ) : data.resources.map((c) => {
-                    const titleOrCompany = c.record_type === 'person'
-                      ? [fv(c, 'title'), fv(c, 'company name')].filter(Boolean).join(' · ')
-                      : fv(c, 'url') || '';
-                    return (
-                      <tr key={c.id} className="hover:bg-gray-50">
-                        <td className="px-3 py-2">
-                          <div className="flex items-center gap-2">
-                            {c.avatar_url ? (
-                              <img src={c.avatar_url} alt="" className="w-7 h-7 rounded-full" />
-                            ) : (
-                              <div className="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center text-xs text-gray-600">
-                                {displayName(c).charAt(0).toUpperCase()}
-                              </div>
-                            )}
-                            <span className="font-medium text-gray-900">{displayName(c)}</span>
-                            <NimbleLink kind="contact" id={c.id} title={`Open ${displayName(c)} in Nimble`} />
-                          </div>
-                        </td>
-                        <td className="px-3 py-2">
-                          <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${
-                            c.record_type === 'company' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
-                          }`}>
-                            {c.record_type === 'company' ? 'Company' : 'Person'}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-gray-700">{fv(c, 'email')}</td>
-                        <td className="px-3 py-2 text-gray-700">{fv(c, 'phone')}</td>
-                        <td className="px-3 py-2 text-gray-700">{titleOrCompany}</td>
-                        <td className="px-3 py-2">
-                          <div className="flex gap-1 flex-wrap">
-                            {(c.tags || []).slice(0, 4).map((t) => (
-                              <span key={t} className="px-1.5 py-0.5 bg-gray-100 text-gray-700 text-[10px] rounded">{t}</span>
-                            ))}
-                            {(c.tags || []).length > 4 && <span className="text-[10px] text-gray-400">+{(c.tags || []).length - 4}</span>}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 text-right whitespace-nowrap">
-                          <button onClick={() => setSelected(c)} className="text-blue-600 hover:underline">Details</button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Paging */}
-            {data && data.meta.pages > 1 && (
-              <div className="px-4 py-3 border-t border-gray-200 flex items-center justify-between text-sm">
-                <span className="text-gray-500">Showing {(data.meta.page - 1) * data.meta.per_page + 1}–{Math.min(data.meta.page * data.meta.per_page, data.meta.total)} of {data.meta.total.toLocaleString()}</span>
-                <div className="flex gap-2">
-                  <button disabled={page <= 1 || loading} onClick={() => setPage(1)} className="px-2 py-1 border border-gray-300 rounded disabled:opacity-40">« First</button>
-                  <button disabled={page <= 1 || loading} onClick={() => setPage(page - 1)} className="px-2 py-1 border border-gray-300 rounded disabled:opacity-40">‹ Prev</button>
-                  <span className="px-2 py-1 text-gray-700">Page {page} of {data.meta.pages}</span>
-                  <button disabled={page >= data.meta.pages || loading} onClick={() => setPage(page + 1)} className="px-2 py-1 border border-gray-300 rounded disabled:opacity-40">Next ›</button>
-                  <button disabled={page >= data.meta.pages || loading} onClick={() => setPage(data.meta.pages)} className="px-2 py-1 border border-gray-300 rounded disabled:opacity-40">Last »</button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-
-      {selected && (
-        <DetailDrawer contact={selected} onClose={() => setSelected(null)} />
-      )}
-    </div>
-  );
-};
-
-// ---------- Deals tab ----------
-
-const fmtMoney = (v: string | null | undefined): string => {
-  if (!v) return '—';
-  const n = Number(v);
-  if (Number.isNaN(n)) return v;
-  return formatWholeDollars(n);
-};
-
-const fmtDealDate = (v?: string | null): string => {
-  if (!v) return '—';
-  return parseLocalDate(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-};
-
-const stageLabel = (stage: NimbleDeal['stage']): string => {
-  if (!stage) return '';
-  if (typeof stage === 'string') return stage;
-  return stage.name || '';
-};
-
-const STATUS_TONE: Record<string, string> = {
-  FUTURE: 'bg-indigo-100 text-indigo-800',
-  WON: 'bg-emerald-100 text-emerald-800',
-  LOST: 'bg-gray-200 text-gray-700',
-  CANCELLED: 'bg-red-100 text-red-700',
-  ACTIVE: 'bg-blue-100 text-blue-800',
-};
-
-interface DealsTableProps {
-  deals: NimbleDeal[] | null;
-  loading: boolean;
+function field(contact: NimbleContact, ...keys: string[]) {
+  for (const key of keys) {
+    const value = contact.fields?.[key]?.find(entry => entry?.value?.trim())?.value
+    if (value) return value
+  }
+  return ''
 }
 
-const DealsTable: React.FC<DealsTableProps> = ({ deals, loading }) => (
-  <div className="bg-white rounded-lg shadow overflow-hidden">
-    <div className="overflow-x-auto">
-      <table className="min-w-full divide-y divide-gray-200 text-sm">
-        <thead className="bg-gray-50">
-          <tr>
-            <Th>Meeting</Th>
-            <Th>Client</Th>
-            <Th>Hotel / Resort / DMC</Th>
-            <Th>Destination</Th>
-            <Th>Trip Dates</Th>
-            <Th right>Revenue</Th>
-            <Th right>Comm %</Th>
-            <Th right>Comm $</Th>
-            <Th>Status</Th>
-            <Th right>Actions</Th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-200">
-          {loading && !deals ? (
-            <tr><td colSpan={10} className="px-4 py-12 text-center text-gray-500">Loading…</td></tr>
-          ) : !deals || deals.length === 0 ? (
-            <tr><td colSpan={10} className="px-4 py-12 text-center text-gray-500">No deals.</td></tr>
-          ) : deals.map((d) => {
-            const tone = (d.status && STATUS_TONE[d.status.toUpperCase()]) || 'bg-gray-100 text-gray-700';
-            const dates = (d.start_date || d.end_date) ? `${fmtDealDate(d.start_date)} – ${fmtDealDate(d.end_date)}` : '—';
-            return (
-              <tr key={d.deal_id} className="hover:bg-gray-50">
-                <td className="px-3 py-2">
-                  <div className="font-medium text-gray-900">{d.meeting_name || d.name}</div>
-                  {stageLabel(d.stage) && (
-                    <div className="text-[10px] text-gray-400 uppercase tracking-wider">
-                      {d.pipeline_name ? `${d.pipeline_name} · ` : ''}{stageLabel(d.stage)}
-                    </div>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-gray-700">{d.name || '—'}</td>
-                <td className="px-3 py-2 text-gray-700">{d.hotel_resort_dmc || '—'}</td>
-                <td className="px-3 py-2 text-gray-700">{d.destination || '—'}</td>
-                <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{dates}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-gray-700">{fmtMoney(d.total_revenue)}</td>
-                <td className="px-3 py-2 text-right text-gray-700">{d.commission_pct || '—'}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-medium text-gray-900">{fmtMoney(d.anticipated_commission || d.amount)}</td>
-                <td className="px-3 py-2">
-                  {d.status && (
-                    <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${tone}`}>{d.status}</span>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right whitespace-nowrap">
-                  <a
-                    href={nimbleEntityUrl('deal', d.deal_id)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-gray-500 hover:text-gray-700"
-                    title="Open in Nimble"
-                  >↗</a>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+function employment(contact: NimbleContact) {
+  const entries = contact.fields?.['contact employment'] ?? []
+  const sorted = [...entries].sort((a, b) => Number(Boolean(b.is_primary)) - Number(Boolean(a.is_primary)))
+  for (const entry of sorted) {
+    try {
+      const value: unknown = JSON.parse(entry.value)
+      if (value && typeof value === 'object' && ('company_name' in value || 'title' in value)) {
+        return {
+          company: 'company_name' in value && typeof value.company_name === 'string' ? value.company_name : '',
+          title: 'title' in value && typeof value.title === 'string' ? value.title : '',
+        }
+      }
+    } catch { /* some older contacts only have the flat fields */ }
+  }
+  return { company: '', title: '' }
+}
+
+const personName = (contact: NimbleContact) => [
+  field(contact, 'first name'), field(contact, 'last name'),
+].filter(Boolean).join(' ') || field(contact, 'name', 'email') || 'Unnamed person'
+const companyName = (contact: NimbleContact) => field(contact, 'company name', 'name') || 'Unnamed company'
+
+type Column<Row> = { label: string; value?: (row: Row) => string | number; render?: (row: Row) => ReactNode; right?: boolean }
+
+const peopleColumns: Column<NimbleContact>[] = [
+  { label: 'Name', value: personName },
+  { label: 'Title', value: row => field(row, 'title') || employment(row).title },
+  { label: 'Company', value: row => field(row, 'company name', 'company') || employment(row).company },
+  { label: 'Email', value: row => field(row, 'email') },
+  { label: 'Phone', value: row => field(row, 'phone') },
+]
+
+const companyColumns: Column<NimbleContact>[] = [
+  { label: 'Company', value: companyName },
+  { label: 'Industry', value: row => field(row, 'industry') },
+  { label: 'Website', value: row => field(row, 'url', 'website', 'domain') },
+  { label: 'Phone', value: row => field(row, 'phone') },
+]
+
+function formatDate(value?: string | null) {
+  return Number.isFinite(dateOrder(value)) && value
+    ? parseLocalDate(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
+}
+const amount = (value?: string | null) => value && Number.isFinite(Number(value)) ? formatWholeDollars(Number(value)) : value || '—'
+const dealCommission = (deal: NimbleDeal) => deal.anticipated_commission || deal.amount
+const dealColumns: Column<NimbleDeal>[] = [
+  { label: 'Meeting', value: deal => deal.meeting_name || deal.name, render: deal => <>
+    <span className="font-medium text-gray-900">{deal.meeting_name || deal.name}</span>
+    <span className="block text-xs text-gray-600">{[deal.pipeline_name, typeof deal.stage === 'string' ? deal.stage : deal.stage?.name].filter(Boolean).join(' · ')}</span>
+  </> },
+  { label: 'Client', value: deal => deal.name },
+  { label: 'Hotel / resort / DMC', value: deal => deal.hotel_resort_dmc || '' },
+  { label: 'Destination', value: deal => deal.destination || '' },
+  { label: 'Trip dates', value: deal => dateOrder(deal.start_date), render: deal => deal.start_date || deal.end_date
+    ? `${formatDate(deal.start_date)} – ${formatDate(deal.end_date)}` : '—' },
+  { label: 'Revenue', right: true, value: deal => Number(deal.total_revenue || 0), render: deal => amount(deal.total_revenue) },
+  { label: 'Commission %', right: true, value: deal => parseFloat(deal.commission_pct || '0'), render: deal => deal.commission_pct || '—' },
+  { label: 'Commission', right: true, value: deal => Number(dealCommission(deal) || 0), render: deal => amount(dealCommission(deal)) },
+  { label: 'Status', value: deal => deal.status || '', render: deal => deal.status
+    ? <span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700">{deal.status}</span> : '—' },
+  { label: 'Actions', render: deal => <a className="text-brand-700 hover:underline" href={nimbleEntityUrl('deal', deal.deal_id)}
+    target="_blank" rel="noreferrer">Open in Nimble</a> },
+]
+
+function ResultTable<Row>({ label, rows, columns, rowId }: {
+  label: string; rows: Row[]; columns: Column<Row>[]; rowId: (row: Row) => string
+}) {
+  const [sort, setSort] = useState<{ column: number; dir: SortDirection } | null>(null)
+  const orderedRows = [...rows]
+  const value = sort ? columns[sort.column]?.value : undefined
+  if (value && sort) {
+    const direction = sort.dir === 'asc' ? 1 : -1
+    orderedRows.sort((left, right) => {
+      const a = value(left), b = value(right)
+      if (typeof a === 'number' && typeof b === 'number') {
+        if (a === b) return 0
+        if (!Number.isFinite(a)) return 1
+        if (!Number.isFinite(b)) return -1
+        return (a - b) * direction
+      }
+      return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }) * direction
+    })
+  }
+  return <TableFrame label={label} wide={columns.length > 8}>
+    <table className="ta-table" role="table">
+      <thead role="rowgroup"><tr role="row">{columns.map((column, index) => column.value
+        ? <SortHeader key={column.label} active={sort?.column === index} dir={sort?.dir ?? 'asc'} right={column.right}
+          onClick={() => setSort(previous => ({ column: index, dir: previous?.column === index && previous.dir === 'asc' ? 'desc' : 'asc' }))}>{column.label}</SortHeader>
+        : <th key={column.label} scope="col" role="columnheader">{column.label}</th>)}</tr></thead>
+      <tbody role="rowgroup">{orderedRows.map(row => <tr key={rowId(row)} role="row">
+        {columns.map((column, index) => {
+          const content = column.render?.(row) ?? (column.value?.(row) || '—')
+          return index === 0 ? <th scope="row" role="rowheader" key={column.label} data-label={column.label}>{content}</th>
+            : <td role="cell" key={column.label} data-label={column.label} className={column.right ? 'tabular-nums text-right' : ''}>{content}</td>
+        })}
+      </tr>)}</tbody>
+    </table>
+  </TableFrame>
+}
+
+function Pagination({ meta, page, count, onChange }: {
+  meta?: NimblePageMeta; page: number; count: number; onChange: (page: number) => void
+}) {
+  const total = meta?.total == null ? null : Number(meta.total)
+  const pages = Number(meta?.pages) || (total === null ? 0 : Math.max(1, Math.ceil(total / (Number(meta?.per_page) || perPage))))
+  const hasNext = pages > 0 ? page < pages : meta?.has_more ?? count === perPage
+  return <nav aria-label="Nimble results pages" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+    <span role="status">Page {page}{pages > 0 ? ` of ${pages}` : ''}{Number.isFinite(total) ? ` · ${total?.toLocaleString()} results` : ''}</span>
+    <div className="flex gap-2">
+      <button type="button" className="ta-control" disabled={page === 1} onClick={() => onChange(page - 1)}>Previous</button>
+      <button type="button" className="ta-control" disabled={!hasNext} onClick={() => onChange(page + 1)}>Next</button>
     </div>
+  </nav>
+}
+
+function ContactDrawer({ contact, onClose }: { contact: NimbleContact; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const modal = dialog.current
+    if (modal && !modal.open) modal.showModal()
+  }, [])
+  const name = contact.record_type === 'company' ? companyName(contact) : personName(contact)
+  const fields = Object.entries(contact.fields ?? {}).filter(([key, entries]) => key !== 'contact employment' && entries?.some(entry => entry.value))
+  return <dialog className="ta-crm-drawer" ref={dialog} onClose={onClose} aria-labelledby="nimble-contact-name" onClick={event => {
+    if (event.target === event.currentTarget) event.currentTarget.close()
+  }}>
+    <div className="space-y-4 p-5">
+      <header className="flex items-start justify-between gap-3">
+        <h2 id="nimble-contact-name" className="break-words text-xl font-semibold">{name}</h2>
+        <button type="button" className="ta-control" onClick={() => dialog.current?.close()}>Close</button>
+      </header>
+      <dl className="divide-y divide-gray-100">{fields.map(([key, entries]) => <div key={key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 py-2 text-sm">
+        <dt className="font-medium capitalize text-gray-600">{key}</dt>
+        <dd className="break-words">{entries.map(entry => entry.value).filter(Boolean).join(' · ')}</dd>
+      </div>)}</dl>
+      <a className="ta-primary" href={nimbleEntityUrl('contact', contact.id)} target="_blank" rel="noreferrer">Open in Nimble</a>
+    </div>
+  </dialog>
+}
+
+function ContactResults({ type }: { type: 'person' | 'company' }) {
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [selected, setSelected] = useState<NimbleContact | null>(null)
+  const resource = useNimbleContacts(type, page, perPage, query)
+  const label = type === 'person' ? 'People' : 'Companies'
+  const columns = [...(type === 'person' ? peopleColumns : companyColumns), { label: 'Actions',
+    render: (contact: NimbleContact) => <button type="button" className="text-brand-700 hover:underline" onClick={() => setSelected(contact)}>Details</button> }]
+  function submit(event: FormEvent) { event.preventDefault(); setPage(1); setQuery(search.trim()) }
+  return <>
+    <form className="ta-panel flex flex-wrap items-end gap-2" onSubmit={submit}>
+      <label className="ta-field min-w-[min(100%,14rem)] flex-1"><span>Search {label.toLowerCase()}</span>
+        <input className="ta-control" type="search" value={search} onChange={event => setSearch(event.target.value)}
+          placeholder={type === 'person' ? 'Name, email, or company' : 'Company, website, or industry'} />
+      </label>
+      <button className="ta-primary" type="submit">Search</button>
+      {query && <button className="ta-control" type="button" onClick={() => { setSearch(''); setQuery(''); setPage(1) }}>Clear</button>}
+    </form>
+    {resource.error ? <ResultError error={resource.error} retry={resource.refetch} /> : resource.data
+      ? <>
+        {resource.data.resources.length ? <ResultTable label={label} rows={resource.data.resources} columns={columns} rowId={row => row.id} />
+          : <ViewState kind="empty" title={type === 'person' ? 'No people found' : 'No companies found'} message="Try a different search or page." />}
+        <Pagination meta={resource.data.meta} page={page} count={resource.data.resources.length} onChange={setPage} />
+      </> : <ViewState kind="loading" title={`Loading ${label.toLowerCase()}`} />}
+    {selected && <ContactDrawer contact={selected} onClose={() => setSelected(null)} />}
+  </>
+}
+
+function ResultError({ error, retry }: { error: unknown; retry: () => void }) {
+  return <ViewState kind="unavailable" title="Nimble results are unavailable"
+    message={getApiErrorMessage(error, 'Could not load results from Nimble.')}
+    action={<button type="button" onClick={retry}>Try again</button>} />
+}
+
+function DealResults() {
+  const [page, setPage] = useState(1)
+  const resource = useNimbleDeals(page, perPage)
+  if (resource.error) return <ResultError error={resource.error} retry={resource.refetch} />
+  if (!resource.data) return <ViewState kind="loading" title="Loading deals" />
+  const { deals, meta } = resource.data
+  return <>
+    {deals.length ? <ResultTable label="Deals" rows={deals} columns={dealColumns} rowId={row => row.deal_id} />
+      : <ViewState kind="empty" title="No deals found" message="There are no deals on this page." />}
+    <Pagination meta={meta} page={page} count={deals.length} onChange={setPage} />
+  </>
+}
+
+export default function NimblePage() {
+  const [tab, setTab] = useState<Tab>('person')
+  return <div className="mx-auto max-w-[1400px] space-y-4 px-4 py-6 sm:px-6 lg:px-8">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-bold text-gray-900">Nimble CRM</h1>
+      <a href="https://app.nimble.com" target="_blank" rel="noreferrer" className="text-sm font-medium text-brand-700 hover:underline">Open Nimble</a>
+    </header>
+    <div role="group" aria-label="CRM view" className="flex flex-wrap gap-2">
+      {tabs.map(([value, label]) => <button type="button" className="ta-chip" aria-pressed={tab === value} key={value} onClick={() => setTab(value)}>{label}</button>)}
+    </div>
+    {tab === 'deals' ? <DealResults /> : <ContactResults key={tab} type={tab} />}
   </div>
-);
-
-const Th: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`px-3 py-2 text-${right ? 'right' : 'left'} text-xs font-medium text-gray-500 uppercase tracking-wider`}>{children}</th>
-);
-
-const DetailDrawer: React.FC<{ contact: NimbleContact; onClose: () => void }> = ({ contact, onClose }) => {
-  const fieldEntries = Object.entries(contact.fields || {})
-    .filter(([, arr]) => arr && arr.some((e) => e.value))
-    .sort(([a], [b]) => a.localeCompare(b));
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/30" />
-      <div className="relative w-full max-w-lg bg-white shadow-xl h-full overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="sticky top-0 bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-gray-900">{displayName(contact)}</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl">×</button>
-        </div>
-        <div className="p-4 space-y-4">
-          <div className="flex items-center gap-3">
-            {contact.avatar_url ? (
-              <img src={contact.avatar_url} alt="" className="w-14 h-14 rounded-full" />
-            ) : (
-              <div className="w-14 h-14 rounded-full bg-gray-200 flex items-center justify-center text-xl text-gray-600">
-                {displayName(contact).charAt(0).toUpperCase()}
-              </div>
-            )}
-            <div>
-              <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${
-                contact.record_type === 'company' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
-              }`}>{contact.record_type === 'company' ? 'Company' : 'Person'}</span>
-              <p className="text-xs text-gray-500 mt-1">id {contact.id}</p>
-            </div>
-          </div>
-
-          {(contact.tags || []).length > 0 && (
-            <div>
-              <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Tags</h3>
-              <div className="flex flex-wrap gap-1">
-                {(contact.tags || []).map((t) => (
-                  <span key={t} className="px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded">{t}</span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div>
-            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Fields</h3>
-            <dl className="divide-y divide-gray-100">
-              {fieldEntries.map(([key, arr]) => (
-                <div key={key} className="py-2 grid grid-cols-3 gap-2">
-                  <dt className="text-xs text-gray-500 capitalize">{key}</dt>
-                  <dd className="col-span-2 text-sm text-gray-800">
-                    {arr.filter((e) => e.value).map((e, i) => (
-                      <div key={i}>
-                        {e.value}
-                        {e.modifier && <span className="ml-2 text-xs text-gray-400">({e.modifier})</span>}
-                      </div>
-                    ))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          <a href={nimbleEntityUrl('contact', contact.id)} target="_blank" rel="noreferrer"
-            className="inline-block px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm">
-            Open in Nimble ↗
-          </a>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export default NimblePage;
+}

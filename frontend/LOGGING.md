@@ -24,7 +24,7 @@ external rewrites to support same-origin browser requests.
 | `/api/v1/stellina/hotel-invitations/**` | External rewrite | Public GUID forms, responses, uploads and download redirects |
 | `/api/v1/stellina/site-selection/**` | External rewrite | Public/admin form reads and submissions |
 | `/api/v1/stellina/nimble/**` | External rewrite | External CRM calls with less predictable duration |
-| `/api/v1/core/**` | External rewrite | Shared OAuth exchange, user/account management, logout and SQLite backup download |
+| `/api/v1/core/**` | External rewrite | Shared OAuth exchange, user/account management and logout |
 | `/auth/callback` and UI paths | Existing SPA fallback | Browser-side Google OAuth callback and React Router |
 
 No broad `/api/*` Function is added. Exact Function self-rewrites precede the

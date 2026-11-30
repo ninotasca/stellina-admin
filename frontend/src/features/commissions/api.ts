@@ -143,7 +143,7 @@ export const commissionApi = {
   },
 
   // Projections
-  projections: async (params: ProjectionParams = {}): Promise<ProjectionSummary> => {
+  projections: async (params: ProjectionParams = {}, signal?: AbortSignal): Promise<ProjectionSummary> => {
     const search = new URLSearchParams();
     if (params.grouping) search.set('grouping', params.grouping);
     if (params.start) search.set('start', params.start);
@@ -154,7 +154,7 @@ export const commissionApi = {
     if (params.weight_prospect !== undefined) search.set('weight_prospect', String(params.weight_prospect));
     if (INCLUDE_TEST_BOOKINGS) search.set('include_test_bookings', 'true');
     const qs = search.toString();
-    const res = await apiClient.get(`/commissions/projections${qs ? `?${qs}` : ''}`);
+    const res = await apiClient.get(`/commissions/projections${qs ? `?${qs}` : ''}`, { signal });
     return res.data;
   },
 };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
-const domains = ['commissions', 'rfp', 'site-selection', 'cvent', 'nimble', 'administration']
+const domains = ['commissions', 'rfp', 'site-selection', 'cvent', 'nimble']
 
 test('each product domain owns a typed cancellable resource without transport implementation', () => {
   for (const domain of domains) {
