@@ -172,6 +172,9 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
 // ---------- Component ----------
 
 type ViewMode = 'events' | 'lines' | 'expanded';
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
+const quickLifecycleStages = BOOKING_LIFECYCLE_STAGES.filter(({ key }) =>
+  key !== 'on_hold' && key !== 'lost' && key !== 'needs_review');
 
 
 // Sort keys per view
@@ -198,7 +201,7 @@ const CommissionList: React.FC = () => {
     const y = searchParams.get('year');
     return y ? new Set([y]) : null;
   });
-  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage>>(() => new Set());
+  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage> | null>(null);
 
   // Years available across the loaded data (line item arrival dates)
   const yearOptions = useMemo(() => {
@@ -244,7 +247,7 @@ const CommissionList: React.FC = () => {
     const today = new Date(todayStart);
     return events.flatMap(event => {
       if (statusSel !== null && !statusSel.has(event.booking_status)) return [];
-      if (lifecycle.size) {
+      if (lifecycle !== null) {
         const stage = bookingLifecycleStage(event, today);
         if (!lifecycle.has(stage) && !(stage === 'coming_soon' && lifecycle.has('booked'))) return [];
       }
@@ -433,21 +436,23 @@ const CommissionList: React.FC = () => {
               { value: 'events', label: 'Bookings' }, { value: 'lines', label: 'Lines' }, { value: 'expanded', label: 'Expanded' },
             ]} />
           </div>
-          <CollectionFilterBar wrap filters={BOOKING_LIFECYCLE_STAGES.map(({ key, label, color, rule }) => ({
-            label, colors: [color], description: rule, active: lifecycle.has(key),
+          <CollectionFilterBar wrap filters={quickLifecycleStages.map(({ key, label, color, rule }) => ({
+            label, colors: [color], description: rule, active: lifecycle?.has(key) ?? false,
             onClick: () => setLifecycle(previous => {
               const next = new Set(previous);
               if (next.has(key)) next.delete(key); else next.add(key);
-              return next;
+              return next.size ? next : null;
             }),
-          }))} advancedActive={yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
+          }))} advancedActive={lifecycle !== null || yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
             advanced={<>
+              <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
+                onChange={selection => setLifecycle(selection?.size === lifecycleOptions.length ? null : selection)} />
               <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
               <CollectionFilter label="Booking Status" options={BOOKING_STATUS_OPTIONS} selected={statusSel} onChange={setStatusSel} />
               <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
               <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
             </>} onClear={() => {
-              setSearch(''); setLifecycle(new Set()); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
+              setSearch(''); setLifecycle(null); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
             }} />
         </section>
 

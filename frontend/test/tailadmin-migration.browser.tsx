@@ -198,17 +198,16 @@ async function run() {
   click('Collapse lines for Spring summit', springRow)
   check(!springRow.nextElementSibling?.matches('.ta-expanded-detail'), 'The trailing booking chevron did not collapse the row')
   const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
-  check(lifecycleFilters.querySelectorAll('button[data-chart-color]').length === 10 &&
+  check(lifecycleFilters.querySelectorAll('button[data-chart-color]').length === 7 &&
+    ['On Hold', 'Lost', 'Needs Review'].every(label => !findButton(label, lifecycleFilters)) &&
     [...lifecycleFilters.querySelectorAll('button')].every(button => button.checkVisibility()),
-    'All ten color-coded lifecycle filters must be visible on mobile')
+    'The seven quick lifecycle filters must be visible on mobile')
   const hasBooking = (name: string) => Boolean(findButton(name, document.querySelector('tbody')!))
   click('Coming Soon', lifecycleFilters)
   check(hasBooking('Upcoming retreat') && !hasBooking('Later retreat'), 'Coming Soon should include only the next 30 days')
   click('Coming Soon', lifecycleFilters)
   click('Booked', lifecycleFilters)
   check(hasBooking('Upcoming retreat') && hasBooking('Later retreat'), 'Booked must include Coming Soon')
-  click('Needs Review', lifecycleFilters)
-  check(hasBooking('Upcoming retreat') && hasBooking('Undated booking'), 'Lifecycle filters should combine and show bookings without lines')
   check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')
   click('Open navigation')
   check(document.querySelector('dialog[open]'), 'Drawer did not open')
@@ -218,7 +217,16 @@ async function run() {
   await tick()
   check(document.activeElement?.getAttribute('aria-label') === 'Open navigation', 'Drawer did not restore focus')
   click('Advanced filters')
-  check(document.querySelector('[aria-label="Advanced filter options"]'), 'Advanced filters did not open')
+  const bookingAdvanced = document.querySelector('[aria-label="Advanced filter options"]')
+  check(bookingAdvanced, 'Advanced filters did not open')
+  const lifecycleDropdown = [...bookingAdvanced.querySelectorAll('details')].find(control =>
+    control.querySelector('summary span')?.textContent === 'Booking Lifecycle')
+  check(lifecycleDropdown && lifecycleDropdown.querySelectorAll('input[type="checkbox"]').length === 10 &&
+    checkedOptions(lifecycleDropdown) === 'Booked', 'Advanced must list all stages and share the quick selection')
+  flushSync(() => lifecycleDropdown.querySelector('summary')!.click())
+  const needsReviewOption = [...lifecycleDropdown.querySelectorAll('label')].find(label => label.textContent === 'Needs Review')
+  flushSync(() => needsReviewOption?.querySelector('input')?.click())
+  check(hasBooking('Upcoming retreat') && hasBooking('Undated booking'), 'Advanced lifecycle options must combine with the quick selections')
   check(findButton('Clear filters'), 'Reset is missing from Advanced')
   click('Clear filters')
   select('View', 'expanded')
