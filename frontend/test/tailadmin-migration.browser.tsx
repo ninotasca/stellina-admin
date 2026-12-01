@@ -28,7 +28,7 @@ const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].
 })) as CommissionEventWithLineItems[]
 data[0].can_earn_points = true
 data[0].points = [{
-  id: 'spring-points', event_id: 'spring', point_type: 'Marriott', notes: 'Double rewards offered', points: 900,
+  id: 'spring-points', event_id: 'spring', point_type: 'Marriot Bonvoy', notes: 'Double rewards offered', points: 900,
   received: false, created_at: '', updated_at: '',
 }]
 let lastPointPatch: Parameters<typeof commissionApi.updatePoint>[1] | undefined
@@ -54,7 +54,7 @@ commissionApi.projections = async ({ grouping = 'quarter', statuses = [] } = {})
 })
 commissionApi.listAllPoints = async () => data.map((row, index) => ({
   id: row.id, event_id: row.id, event_meeting_name: row.meeting_name, received: index === 1,
-  event_arrival_date: row.arrival_date, event_depart_date: row.depart_date, point_type: index === 0 ? 'Marriott' : 'Hotel loyalty',
+  event_arrival_date: row.arrival_date, event_depart_date: row.depart_date, point_type: index === 0 ? 'Marriot Bonvoy' : 'Hotel loyalty',
   notes: index === 0 ? 'Double rewards offered' : '', points: 900,
 })) as CommissionPointsRow[]
 const requests: string[] = []
@@ -282,6 +282,7 @@ async function run() {
   check(document.querySelector('thead')?.textContent?.includes('Meeting End') &&
     !document.querySelector('thead')?.textContent?.includes('Start Date') &&
     document.querySelector('[data-label="Notes"]')?.textContent === 'Double rewards offered', 'Points must show Meeting End and the separate note')
+  check(document.querySelector('[data-label="Point Type"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
   const pointsFilters = document.querySelector('[aria-label="Quick filters"]')!
   if (!findButton('Received', pointsFilters)) click('Advanced filters', pointsFilters)
@@ -314,6 +315,8 @@ async function run() {
   await render('/commissions/spring', 'Spring summit')
   check(document.querySelectorAll('main').length === 1, 'The booking detail has competing main landmarks')
   await fit(320)
+  check([...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent === 'Point Type')
+    ?.querySelector('select')?.value === 'Marriott', 'The editor did not select the standardized Marriott option')
   select('Point Type', 'Other')
   const customType = [...document.querySelectorAll('label')].find(label => label.textContent === 'Other point type name')?.querySelector('input')
   check(customType, 'Other did not display a field for a custom name')

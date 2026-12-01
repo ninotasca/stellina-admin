@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { commissionApi } from './api';
 import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
-import { POINT_TYPE_OPTIONS, pointTypeDraft, type PointTypeOption } from './point-types';
+import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
 import type { CommissionPointsRow } from './types';
 
 type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'received';
@@ -38,7 +38,7 @@ const PointsTracker: React.FC = () => {
     (async () => {
       try {
         const data = await commissionApi.listAllPoints();
-        if (!cancelled) setRows(data);
+        if (!cancelled) setRows(data.map(row => ({ ...row, point_type: pointTypeValue(pointTypeDraft(row.point_type)) })));
       } catch (err: any) {
         if (!cancelled) setError(getApiErrorMessage(err, 'Failed to load points'));
       } finally {
