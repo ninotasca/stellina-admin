@@ -159,6 +159,11 @@ function rollupPayment(ev: CommissionEventWithLineItems, lines: CommissionLineIt
   };
 }
 
+function bookingTablePayment(event: CommissionEventWithLineItems, lines: CommissionLineItem[], todayStart: number): PaymentRollup {
+  const hasEnded = event.depart_date && parseLocalDate(event.depart_date).getTime() < todayStart;
+  return rollupPayment(event, hasEnded ? lines : lines.filter(line => line.payment_status !== 'upcoming'));
+}
+
 // ---------- Sort helpers ----------
 
 type SortDir = 'asc' | 'desc';
@@ -294,13 +299,13 @@ const CommissionList: React.FC = () => {
         case 'start': return compareDates(ea.arrival_date, eb.arrival_date, dir);
         case 'end': return compareDates(ea.depart_date, eb.depart_date, dir);
         case 'lineCount': cmp = a.lines.length - b.lines.length; break;
-        case 'payment': cmp = rollupPayment(ea, a.lines).rank - rollupPayment(eb, b.lines).rank; break;
+        case 'payment': cmp = bookingTablePayment(ea, a.lines, todayStart).rank - bookingTablePayment(eb, b.lines, todayStart).rank; break;
         case 'total': cmp = totalA - totalB; break;
       }
       return dir === 'asc' ? cmp : -cmp;
     });
     return arr;
-  }, [visibleEvents, eventSort]);
+  }, [visibleEvents, eventSort, todayStart]);
 
   const sortedLines = useMemo(() => {
     const arr = [...visibleLines];
@@ -469,6 +474,7 @@ const CommissionList: React.FC = () => {
             onToggleEvent={toggleEvent}
             onNavigateEvent={(id) => navigate(`/commissions/${id}`)}
             totalsAreFiltered={hasLineScopedFilters}
+            todayStart={todayStart}
           />
         ) : view === 'lines' ? (
           <LinesView
@@ -519,7 +525,8 @@ const EventsView: React.FC<{
   onToggleEvent: (id: string) => void;
   onNavigateEvent: (id: string) => void;
   totalsAreFiltered: boolean;
-}> = ({ sortedEvents, sort, onSort, openEvents, onToggleEvent, onNavigateEvent, totalsAreFiltered }) => {
+  todayStart: number;
+}> = ({ sortedEvents, sort, onSort, openEvents, onToggleEvent, onNavigateEvent, totalsAreFiltered, todayStart }) => {
   if (sortedEvents.length === 0) {
     return <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-500">No bookings match these filters.</div>;
   }
@@ -554,7 +561,7 @@ const EventsView: React.FC<{
               const toggle = () => onToggleEvent(ev.id);
               const types = Array.from(new Set(lines.map((l) => l.line_type)));
               const total = sumCommission(lines);
-              const r = rollupPayment(ev, lines);
+              const r = bookingTablePayment(ev, lines, todayStart);
               return (
                 <React.Fragment key={ev.id}>
                   <tr role="row" className={hasLines ? 'ta-expandable-row' : undefined}

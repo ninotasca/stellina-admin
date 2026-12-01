@@ -146,6 +146,13 @@ async function run() {
     ],
   }, data[1], {
     ...data[1], id: 'soon', meeting_name: 'Upcoming retreat', arrival_date: dateInDays(14), depart_date: dateInDays(15),
+    line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }],
+  }, {
+    ...data[1], id: 'running', meeting_name: 'Ends today', arrival_date: dateInDays(-2), depart_date: todayDate,
+    line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }, { ...data[0].line_items[0], payment_status: 'invoiced' }],
+  }, {
+    ...data[1], id: 'ended', meeting_name: 'Recently ended', arrival_date: dateInDays(-3), depart_date: dateInDays(-1),
+    line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }],
   }, {
     ...data[1], id: 'later', meeting_name: 'Later retreat', arrival_date: dateInDays(45), depart_date: dateInDays(46),
   }, {
@@ -158,6 +165,9 @@ async function run() {
   const springRow = findButton('Spring summit')!.closest('tr')!
   const linesCell = springRow.querySelector('[data-label="Lines"]')
   const paymentCell = springRow.querySelector('[data-label="Payment"]')
+  const displayedPayment = (name: string) => findButton(name)?.closest('tr')?.querySelector('[data-label="Payment"]')?.textContent?.trim()
+  check(displayedPayment('Upcoming retreat') === '—' && displayedPayment('Ends today') === 'Invoiced' &&
+    displayedPayment('Recently ended') === 'Upcoming', 'Hide only the Upcoming badge until the meeting end date passes')
   const hotelBadge = linesCell?.querySelector('[data-line-type="hotel"]')
   const dmcBadge = linesCell?.querySelector('[data-line-type="dmc"]')
   check(hotelBadge && dmcBadge && linesCell?.textContent?.trim() === 'hoteldmc' &&

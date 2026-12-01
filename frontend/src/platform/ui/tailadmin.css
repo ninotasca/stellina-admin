@@ -33,6 +33,9 @@
 .ta-auth :where(a, button, input):focus-visible { outline: 2px solid #37626d; outline-offset: 2px; }
 .ta-filter-bar { @apply relative flex min-w-0 items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 p-2; }
 .ta-filter-bar[data-wrap] { align-items: flex-start; }
+@media (max-width: 380px) {
+  .ta-filter-bar[data-wrap] .ta-chip { padding-inline: 0.5rem; font-size: 0.8125rem; }
+}
 .ta-ruler { position: absolute; visibility: hidden; display: flex; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .ta-chip { @apply inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700; }
 .ta-chip[aria-pressed=true] { @apply border-brand-700 bg-brand-700 text-white; }
