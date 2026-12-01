@@ -6,12 +6,27 @@ import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableF
 import { parseLocalDate } from '../../platform/ui/date';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
 import { NotesButton, NotesDialog } from './TrackerNotes';
+import { STAGE_COLOR } from './status-colors';
 import type { CommissionPointsRow } from './types';
 
-type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'received';
+type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'status';
 type SortDir = 'asc' | 'desc';
-type ReceivedFilter = 'received' | 'pending';
+const statuses = {
+  received: { label: 'Received', color: STAGE_COLOR.paid, badge: 'bg-green-800 text-white', priority: 0 },
+  pending: { label: 'Pending', color: STAGE_COLOR.tentative, badge: 'bg-yellow-200 text-yellow-950', priority: 1 },
+  outstanding: { label: 'Outstanding', color: STAGE_COLOR.cancelled, badge: 'bg-red-700 text-white', priority: 2 },
+} as const;
+type PointsStatus = keyof typeof statuses;
+const statusOrder: PointsStatus[] = ['received', 'pending', 'outstanding'];
+const defaultStatuses: PointsStatus[] = ['pending', 'outstanding'];
 const pointTypeOptions = POINT_TYPE_OPTIONS.map(value => ({ value, label: value }));
+
+function pointsStatus(row: CommissionPointsRow, todayStart: number): PointsStatus {
+  if (row.received) return 'received';
+  return row.event_depart_date && parseLocalDate(row.event_depart_date).getTime() < todayStart
+    ? 'outstanding'
+    : 'pending';
+}
 
 const fmtDate = (v: string | null | undefined): string => {
   if (!v) return '—';
@@ -31,7 +46,7 @@ const PointsTracker: React.FC = () => {
   const [selected, setSelected] = useState<CommissionPointsRow | null>(null);
 
   const [typeFilter, setTypeFilter] = useState<Set<PointTypeOption> | null>(null);
-  const [receivedFilter, setReceivedFilter] = useState<Set<ReceivedFilter>>(new Set(['pending']));
+  const [statusFilter, setStatusFilter] = useState(() => new Set(defaultStatuses));
   const [sortKey, setSortKey] = useState<SortKey>('end');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
@@ -50,13 +65,14 @@ const PointsTracker: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
+  const todayStart = new Date().setHours(0, 0, 0, 0);
   const filtered = useMemo(() => {
-    return rows.filter((r) => {
-      if (!receivedFilter.has(r.received ? 'received' : 'pending')) return false;
+    return rows.map(row => ({ ...row, status: pointsStatus(row, todayStart) })).filter((r) => {
+      if (!statusFilter.has(r.status)) return false;
       const { selection } = pointTypeDraft(r.point_type);
       return typeFilter === null || (selection !== '' && typeFilter.has(selection));
     });
-  }, [rows, typeFilter, receivedFilter]);
+  }, [rows, typeFilter, statusFilter, todayStart]);
 
   const sorted = useMemo(() => {
     const out = filtered.slice();
@@ -68,7 +84,7 @@ const PointsTracker: React.FC = () => {
         case 'end':     return compareDates(a.event_depart_date, b.event_depart_date, sortDir);
         case 'type':    cmp = (a.point_type || '').localeCompare(b.point_type || ''); break;
         case 'points':  cmp = (a.points ?? -1) - (b.points ?? -1); break;
-        case 'received':cmp = Number(a.received) - Number(b.received); break;
+        case 'status':  cmp = statuses[a.status].priority - statuses[b.status].priority; break;
       }
       return cmp * dir;
     });
@@ -80,7 +96,7 @@ const PointsTracker: React.FC = () => {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortKey(key);
-      setSortDir(key === 'points' || key === 'received' ? 'desc' : 'asc');
+      setSortDir(key === 'points' || key === 'status' ? 'desc' : 'asc');
     }
   };
 
@@ -93,16 +109,17 @@ const PointsTracker: React.FC = () => {
 
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         <section className="ta-panel space-y-3" aria-label="Points filters">
-          <CollectionFilterBar filters={([{ key: 'pending', label: 'Not Yet Received' }, { key: 'received', label: 'Received' }] as const).map(({ key, label }) => ({
-            label, active: receivedFilter.has(key), changed: receivedFilter.has(key) !== (key === 'pending'),
-            onClick: () => setReceivedFilter(previous => {
+          <CollectionFilterBar filters={statusOrder.map(key => ({
+            label: statuses[key].label, colors: [statuses[key].color],
+            active: statusFilter.has(key), changed: statusFilter.has(key) !== defaultStatuses.includes(key),
+            onClick: () => setStatusFilter(previous => {
               const next = new Set(previous);
               if (next.has(key)) next.delete(key); else next.add(key);
               return next;
             }),
           }))} advancedActive={typeFilter !== null}
             advanced={<CollectionFilter label="Point Type" options={pointTypeOptions} selected={typeFilter} onChange={setTypeFilter} />}
-            onClear={() => { setTypeFilter(null); setReceivedFilter(new Set(['pending'])); }} />
+            onClear={() => { setTypeFilter(null); setStatusFilter(new Set(defaultStatuses)); }} />
         </section>
 
         {error && <div className="p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
@@ -124,7 +141,7 @@ const PointsTracker: React.FC = () => {
                     <SortHeader active={sortKey === 'end'}      dir={sortDir} onClick={() => onSort('end')}>Meeting End</SortHeader>
                     <SortHeader active={sortKey === 'type'}     dir={sortDir} onClick={() => onSort('type')}>Point Type</SortHeader>
                     <SortHeader right active={sortKey === 'points'}   dir={sortDir} onClick={() => onSort('points')}>Number of Points</SortHeader>
-                    <SortHeader active={sortKey === 'received'} dir={sortDir} onClick={() => onSort('received')}>Received</SortHeader>
+                    <SortHeader active={sortKey === 'status'} dir={sortDir} onClick={() => onSort('status')}>Status</SortHeader>
                     <th scope="col" role="columnheader">Notes</th>
                   </tr>
                 </thead>
@@ -142,9 +159,9 @@ const PointsTracker: React.FC = () => {
                       <td role="cell" data-label="Meeting End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(r.event_depart_date)}</td>
                       <td role="cell" data-label="Point Type" className="px-3 py-2 text-gray-700">{r.point_type || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{fmtPoints(r.points)}</td>
-                      <td role="cell" data-label="Received" className="px-3 py-2">
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${r.received ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'}`}>
-                          {r.received ? 'Yes' : 'No'}
+                      <td role="cell" data-label="Status" className="px-3 py-2">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${statuses[r.status].badge}`}>
+                          {statuses[r.status].label}
                         </span>
                       </td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">

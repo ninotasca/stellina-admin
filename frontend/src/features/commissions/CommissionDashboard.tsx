@@ -8,6 +8,7 @@ import { CollectionFilter, CollectionFilterBar, SortHeader, TableFrame, type Sor
 import { commissionApi } from './api';
 import { GroupingFooter } from './GroupingControls';
 import { LineTypeBadge } from './LineTypeBadge';
+import { STAGE_COLOR } from './status-colors';
 import { DATE_BASIS_LABEL, defaultCommissionYears, periodKey, periodLabel, type DateBasis, type Grouping } from './grouping';
 import { formatWholeDollars, formatWholeDollarsCompact } from '../../platform/ui/currency';
 import type {
@@ -43,17 +44,6 @@ const STAGE_LABEL: Record<Stage, string> = {
   lost: 'Lost',
 };
 
-// Tailwind-derived colors so chart matches UI
-const STAGE_COLOR: Record<Stage, string> = {
-  paid: '#16a34a',       // green-600
-  invoiced: '#3b82f6',   // blue-500
-  booked: '#6366f1',     // indigo-500
-  tentative: '#eab308',  // yellow-500
-  prospect: '#9ca3af',   // gray-400
-  on_hold: '#f97316',    // orange-500
-  cancelled: '#ef4444',  // red-500
-  lost: '#1f2937',       // gray-800
-};
 const amountColumns = [
   { key: 'paid', label: 'Paid', color: STAGE_COLOR.paid },
   { key: 'invoiced', label: 'Invoiced', color: STAGE_COLOR.invoiced },

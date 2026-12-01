@@ -52,11 +52,19 @@ commissionApi.projections = async ({ grouping = 'quarter', statuses = [] } = {})
     { ...totals, period: `${year}-Q1`, commission_total: '100' },
   ] : [{ ...totals, period: String(year) }],
 })
-commissionApi.listAllPoints = async () => data.map((row, index) => ({
+const todayDate = [year, String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-')
+const trackedPoints = data.map((row, index) => ({
   id: row.id, event_id: row.id, event_meeting_name: row.meeting_name, received: index === 1,
-  event_arrival_date: row.arrival_date, event_depart_date: row.depart_date, point_type: index === 0 ? 'Marriot Bonvoy' : 'Hotel loyalty',
+  event_arrival_date: row.arrival_date, event_depart_date: '2000-01-01', point_type: index === 0 ? 'Marriot Bonvoy' : 'Hotel loyalty',
   notes: index === 0 ? 'Double rewards offered' : '', points: 900,
 })) as CommissionPointsRow[]
+commissionApi.listAllPoints = async () => [...trackedPoints, {
+  ...trackedPoints[0], id: 'same-day-points', event_meeting_name: 'Meeting ends today',
+  event_depart_date: todayDate, point_type: 'Hilton', notes: '',
+}, {
+  ...trackedPoints[0], id: 'undated-points', event_meeting_name: 'Undated meeting',
+  event_depart_date: null, point_type: 'Hilton', notes: '',
+}]
 const requests: string[] = []
 nimbleApi.listContacts = async ({ record_type, page, q }) => {
   requests.push(`${record_type}:${page}:${q ?? ''}`)
@@ -217,6 +225,7 @@ async function run() {
   for (let i = 0; i < 20 && legend().length === 0; i++) await tick()
   check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Paid',
     'Chart legend includes a stage with no plotted data')
+  const paidColor = findButton('Paid', filterArea)?.style.getPropertyValue('--ta-chip-color')
   for (const item of legend()) {
     const swatch = findButton(item.textContent || '', filterArea)?.querySelector<HTMLElement>('.ta-chip-swatches > span')
     check(swatch?.style.backgroundColor === item.style.color, 'Quick-filter and chart colors do not match')
@@ -306,10 +315,19 @@ async function run() {
   await checkNotesDialog('Double rewards offered')
   check(document.querySelector('[data-label="Point Type"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
+  const statusFor = (booking: string) => [...document.querySelectorAll('tbody tr')]
+    .find(row => findButton(booking, row))?.querySelector('[data-label="Status"]')?.textContent
+  check(statusFor('Spring summit') === 'Outstanding' && statusFor('Meeting ends today') === 'Pending' &&
+    statusFor('Undated meeting') === 'Pending', 'Unreceived points were not classified by their meeting end date')
   const pointsFilters = document.querySelector('[aria-label="Quick filters"]')!
-  if (!findButton('Received', pointsFilters)) click('Advanced filters', pointsFilters)
+  if (!findButton('Outstanding', pointsFilters)) click('Advanced filters', pointsFilters)
+  click('Outstanding', pointsFilters)
+  check(!statusFor('Spring summit') && statusFor('Meeting ends today') === 'Pending', 'Outstanding did not filter independently from Pending')
+  click('Outstanding', pointsFilters)
+  check(paidColor && findButton('Received', pointsFilters)?.style.getPropertyValue('--ta-chip-color') === paidColor,
+    'The Received chip must match the Commission Tracker Paid color')
   click('Received', pointsFilters)
-  check(document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Received points toggle failed')
+  check(statusFor('Fall summit') === 'Received', 'Received should take precedence over the end date')
   check(noteCells().some(cell => cell.textContent === '—' && !cell.querySelector('button')),
     'Points entries without notes must show a dash')
   if (!pointsFilters.querySelector('[aria-label="Advanced filter options"]')) click('Advanced filters', pointsFilters)
