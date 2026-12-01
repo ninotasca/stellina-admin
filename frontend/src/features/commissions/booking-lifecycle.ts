@@ -1,4 +1,5 @@
 import { STAGE_COLOR } from './status-colors'
+import type { CommissionEventWithLineItems } from './types'
 
 export const BOOKING_LIFECYCLE_STAGES = [
   {
@@ -62,3 +63,38 @@ export const BOOKING_LIFECYCLE_STAGES = [
     rule: 'The booking cannot be classified reliably. Examples include missing or conflicting dates, a Prospect or Tentative meeting whose start date has passed, or an ended meeting with no commission lines and no confirmation that invoices are unnecessary.',
   },
 ] as const
+
+export type BookingLifecycleStage = typeof BOOKING_LIFECYCLE_STAGES[number]['key']
+type LifecycleBooking = Pick<CommissionEventWithLineItems, 'booking_status' | 'arrival_date' | 'depart_date' | 'line_items'>
+const DAY_MS = 86_400_000
+
+function calendarDay(value: string | null): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const timestamp = Date.parse(value)
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return null
+  return timestamp
+}
+
+export function bookingLifecycleStage(booking: LifecycleBooking, today: Date): BookingLifecycleStage {
+  const { booking_status: status, arrival_date, depart_date, line_items } = booking
+  if (status === 'cancelled' || status === 'lost') return 'lost'
+  if (status === 'on_hold') return 'on_hold'
+
+  const start = calendarDay(arrival_date)
+  const end = calendarDay(depart_date)
+  const currentDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  if (start === null || (depart_date && end === null) || (end !== null && end < start)) return 'needs_review'
+  if (status === 'prospect' || status === 'tentative') return start > currentDay ? 'in_pipeline' : 'needs_review'
+  if (end === null) return 'needs_review'
+
+  if (start > currentDay) return start - currentDay <= 30 * DAY_MS ? 'coming_soon' : 'booked'
+  if (end >= currentDay) return 'running'
+
+  const requiredLines = line_items.filter(line => line.payment_status !== 'cancelled')
+  if (!requiredLines.length) return 'needs_review'
+  const unpaid = requiredLines.filter(line => line.payment_status !== 'paid')
+  if (!unpaid.length) return 'completed'
+  return unpaid.some(line => line.payment_status !== 'invoiced' && !line.invoice_sent_date)
+    ? 'needs_invoice'
+    : 'awaiting_payment'
+}

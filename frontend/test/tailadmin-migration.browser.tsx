@@ -139,11 +139,18 @@ async function run() {
   check(!document.querySelector('.ta-shell'), 'Protected shell must not mount while checking access')
   await render('/commissions/list', 'Access denied', 'authenticated', false)
   await render('/commissions/list', 'Sign in with Google', 'anonymous')
+  const dateInDays = (days: number) => new Date(Date.UTC(year, today.getMonth(), today.getDate() + days)).toISOString().slice(0, 10)
   commissionApi.listEvents = async () => [{
     ...data[0], client_company_name: 'Zenith Group', line_items: [
       ...data[0].line_items, { ...data[0].line_items[0], id: 'spring-dmc', line_type: 'dmc', payment_status: 'paid' },
     ],
-  }, data[1]]
+  }, data[1], {
+    ...data[1], id: 'soon', meeting_name: 'Upcoming retreat', arrival_date: dateInDays(14), depart_date: dateInDays(15),
+  }, {
+    ...data[1], id: 'later', meeting_name: 'Later retreat', arrival_date: dateInDays(45), depart_date: dateInDays(46),
+  }, {
+    ...data[1], id: 'review', meeting_name: 'Undated booking', arrival_date: null, depart_date: null, line_items: [],
+  }]
   await render('/commissions/list', 'Spring summit')
   commissionApi.listEvents = async () => data
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
@@ -190,6 +197,18 @@ async function run() {
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
   check(!springRow.nextElementSibling?.matches('.ta-expanded-detail'), 'The trailing booking chevron did not collapse the row')
+  const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
+  check(lifecycleFilters.querySelectorAll('button[data-chart-color]').length === 10 &&
+    [...lifecycleFilters.querySelectorAll('button')].every(button => button.checkVisibility()),
+    'All ten color-coded lifecycle filters must be visible on mobile')
+  const hasBooking = (name: string) => Boolean(findButton(name, document.querySelector('tbody')!))
+  click('Coming Soon', lifecycleFilters)
+  check(hasBooking('Upcoming retreat') && !hasBooking('Later retreat'), 'Coming Soon should include only the next 30 days')
+  click('Coming Soon', lifecycleFilters)
+  click('Booked', lifecycleFilters)
+  check(hasBooking('Upcoming retreat') && hasBooking('Later retreat'), 'Booked must include Coming Soon')
+  click('Needs Review', lifecycleFilters)
+  check(hasBooking('Upcoming retreat') && hasBooking('Undated booking'), 'Lifecycle filters should combine and show bookings without lines')
   check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')
   click('Open navigation')
   check(document.querySelector('dialog[open]'), 'Drawer did not open')

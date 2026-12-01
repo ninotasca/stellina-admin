@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { bookingLifecycleStage } from '../src/features/commissions/booking-lifecycle.ts'
+
+const today = new Date(2026, 11, 1)
+const ended = { booking_status: 'definite', arrival_date: '2026-11-15', depart_date: '2026-11-30' }
+const line = (payment_status, invoice_sent_date = null) => ({ payment_status, invoice_sent_date })
+const stage = (booking = {}, ...line_items) => bookingLifecycleStage({ ...ended, ...booking, line_items }, today)
+
+test('ended bookings use all active invoice lines and prioritize unsent invoices', () => {
+  assert.equal(stage({}, line('paid'), line('cancelled')), 'completed')
+  assert.equal(stage({}, line('paid'), line('invoiced')), 'awaiting_payment')
+  assert.equal(stage({}, line('on_hold', '2026-11-20')), 'awaiting_payment')
+  assert.equal(stage({}, line('paid'), line('invoiced'), line('upcoming')), 'needs_invoice')
+  assert.equal(stage({}, line('cancelled')), 'needs_review')
+  assert.equal(stage(), 'needs_review')
+})
+
+test('booking stages use calendar dates with inclusive running and 30-day boundaries', () => {
+  assert.equal(stage({ depart_date: '2026-12-01' }), 'running')
+  assert.equal(stage({ arrival_date: '2026-12-01', depart_date: '2026-12-01' }), 'running')
+  assert.equal(stage({ arrival_date: '2026-12-31', depart_date: '2027-01-01' }), 'coming_soon')
+  assert.equal(stage({ arrival_date: '2027-01-01', depart_date: '2027-01-01' }), 'booked')
+  assert.equal(stage({ arrival_date: '2026-02-30' }), 'needs_review')
+  assert.equal(stage({ arrival_date: '2026-12-02' }), 'needs_review')
+  assert.equal(stage({ depart_date: null }), 'needs_review')
+})
+
+test('hold and loss take precedence and only future prospects or tentative meetings are in pipeline', () => {
+  assert.equal(stage({ booking_status: 'on_hold', arrival_date: null }), 'on_hold')
+  for (const status of ['lost', 'cancelled']) {
+    assert.equal(stage({ booking_status: status, arrival_date: null }), 'lost')
+  }
+  assert.equal(stage({ booking_status: 'prospect', arrival_date: '2026-12-02', depart_date: null }), 'in_pipeline')
+  assert.equal(stage({ booking_status: 'tentative' }, line('paid')), 'needs_review')
+})

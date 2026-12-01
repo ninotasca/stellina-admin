@@ -3,6 +3,7 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
+import { BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, type BookingLifecycleStage } from './booking-lifecycle';
 import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, ViewSelect } from '../../platform/ui/TailAdmin';
 import { downloadCSV, timestampedFilename } from './csv';
 import { formatWholeDollars } from '../../platform/ui/currency';
@@ -171,14 +172,6 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
 // ---------- Component ----------
 
 type ViewMode = 'events' | 'lines' | 'expanded';
-type PresetKey = 'in_pipeline' | 'awaiting_payment' | 'needs_invoice' | 'coming_soon';
-
-const PRESETS: { key: PresetKey; label: string; description: string }[] = [
-  { key: 'in_pipeline', label: 'In Pipeline', description: 'Prospect + Tentative' },
-  { key: 'awaiting_payment', label: 'Awaiting Payment', description: 'Definite & invoiced, not yet paid' },
-  { key: 'needs_invoice', label: 'Needs Invoice', description: 'Trip done, no invoice sent yet' },
-  { key: 'coming_soon', label: 'Coming Soon', description: 'Arriving in the next 30 days' },
-];
 
 
 // Sort keys per view
@@ -205,7 +198,7 @@ const CommissionList: React.FC = () => {
     const y = searchParams.get('year');
     return y ? new Set([y]) : null;
   });
-  const [preset, setPreset] = useState<PresetKey | null>(null);
+  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage>>(() => new Set());
 
   // Years available across the loaded data (line item arrival dates)
   const yearOptions = useMemo(() => {
@@ -242,61 +235,33 @@ const CommissionList: React.FC = () => {
 
   // ---------- Filtering ----------
 
-  // ISO date strings for preset comparisons (string compare on YYYY-MM-DD works)
-  const today = new Date().toISOString().slice(0, 10);
-  const in30 = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-
-  const eventMatchesPreset = (ev: CommissionEventWithLineItems): boolean => {
-    if (!preset) return true;
-    if (preset === 'in_pipeline') return ev.booking_status === 'prospect' || ev.booking_status === 'tentative';
-    if (preset === 'awaiting_payment' || preset === 'needs_invoice') return ev.booking_status === 'definite';
-    return true; // coming_soon — delegate to line check
-  };
-
-  const lineMatchesPreset = (li: CommissionLineItem): boolean => {
-    if (!preset) return true;
-    if (preset === 'awaiting_payment') return li.payment_status === 'invoiced';
-    if (preset === 'needs_invoice') {
-      if (!li.depart_date || li.depart_date >= today) return false;
-      return li.payment_status === 'pending_booking' || li.payment_status === 'upcoming';
-    }
-    if (preset === 'coming_soon') {
-      if (!li.arrival_date) return false;
-      return li.arrival_date >= today && li.arrival_date <= in30;
-    }
-    return true;
-  };
-
-  const lineMatchesFilters = (li: CommissionLineItem, ev: CommissionEventWithLineItems): boolean => {
-    if (!lineMatchesPreset(li)) return false;
-    if (typeSel !== null && !typeSel.has(li.line_type)) return false;
-    if (paymentSel !== null && !paymentSel.has(li.payment_status)) return false;
-    if (yearSel !== null) {
-      if (!li.arrival_date) return false;
-      const y = String(new Date(li.arrival_date).getUTCFullYear());
-      if (!yearSel.has(y)) return false;
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      const hay = [
-        ev.meeting_name, li.company_name, li.resort_hotel || '',
-        eventLocation(ev), ev.client_company_name || '',
-      ].join(' ').toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  };
-
   type EventVisible = { event: CommissionEventWithLineItems; lines: CommissionLineItem[] };
+  const todayStart = new Date().setHours(0, 0, 0, 0);
+  const query = search.trim().toLowerCase();
+  const hasLineFilters = typeSel !== null || paymentSel !== null || yearSel !== null;
 
   const visibleEvents: EventVisible[] = useMemo(() => {
-    return events
-      .filter((ev) => eventMatchesPreset(ev))
-      .filter((ev) => statusSel === null || statusSel.has(ev.booking_status))
-      .map((ev) => ({ event: ev, lines: ev.line_items.filter((li) => lineMatchesFilters(li, ev)) }))
-      .filter(({ lines }) => lines.length > 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, statusSel, typeSel, paymentSel, yearSel, search, preset]);
+    const today = new Date(todayStart);
+    return events.flatMap(event => {
+      if (statusSel !== null && !statusSel.has(event.booking_status)) return [];
+      if (lifecycle.size) {
+        const stage = bookingLifecycleStage(event, today);
+        if (!lifecycle.has(stage) && !(stage === 'coming_soon' && lifecycle.has('booked'))) return [];
+      }
+
+      const location = eventLocation(event);
+      const lines = event.line_items.filter(line => {
+        if (typeSel !== null && !typeSel.has(line.line_type)) return false;
+        if (paymentSel !== null && !paymentSel.has(line.payment_status)) return false;
+        if (yearSel !== null && (!line.arrival_date || !yearSel.has(String(new Date(line.arrival_date).getUTCFullYear())))) return false;
+        return !query || [event.meeting_name, line.company_name, line.resort_hotel, location, event.client_company_name]
+          .join(' ').toLowerCase().includes(query);
+      });
+      const matchesBookingWithoutLines = !event.line_items.length && !hasLineFilters &&
+        [event.meeting_name, location, event.client_company_name].join(' ').toLowerCase().includes(query);
+      return lines.length || matchesBookingWithoutLines ? [{ event, lines }] : [];
+    });
+  }, [events, statusSel, typeSel, paymentSel, yearSel, query, lifecycle, todayStart, hasLineFilters]);
 
   const visibleLines = useMemo(() => {
     const out: { event: CommissionEventWithLineItems; line: CommissionLineItem }[] = [];
@@ -306,15 +271,7 @@ const CommissionList: React.FC = () => {
     return out;
   }, [visibleEvents]);
 
-  const hasLineScopedFilters = (
-    typeSel !== null ||
-    paymentSel !== null ||
-    yearSel !== null ||
-    search.trim().length > 0 ||
-    preset === 'awaiting_payment' ||
-    preset === 'needs_invoice' ||
-    preset === 'coming_soon'
-  );
+  const hasLineScopedFilters = hasLineFilters || Boolean(query);
 
   // ---------- Sort wrappers ----------
 
@@ -476,8 +433,13 @@ const CommissionList: React.FC = () => {
               { value: 'events', label: 'Bookings' }, { value: 'lines', label: 'Lines' }, { value: 'expanded', label: 'Expanded' },
             ]} />
           </div>
-          <CollectionFilterBar filters={PRESETS.map(({ key, label, description }) => ({
-            label, description, active: preset === key, onClick: () => setPreset(preset === key ? null : key),
+          <CollectionFilterBar wrap filters={BOOKING_LIFECYCLE_STAGES.map(({ key, label, color, rule }) => ({
+            label, colors: [color], description: rule, active: lifecycle.has(key),
+            onClick: () => setLifecycle(previous => {
+              const next = new Set(previous);
+              if (next.has(key)) next.delete(key); else next.add(key);
+              return next;
+            }),
           }))} advancedActive={yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
             advanced={<>
               <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
@@ -485,7 +447,7 @@ const CommissionList: React.FC = () => {
               <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
               <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
             </>} onClear={() => {
-              setSearch(''); setPreset(null); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
+              setSearch(''); setLifecycle(new Set()); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
             }} />
         </section>
 
