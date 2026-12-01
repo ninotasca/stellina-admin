@@ -561,6 +561,11 @@ const EventsView: React.FC<{
   return (
     <TableFrame label="Booking results">
         <table className="ta-table ta-expandable-table" role="table">
+          <colgroup>
+            <col span={2} />
+            <col span={3} className="ta-bookings-fixed-column" />
+            <col span={5} />
+          </colgroup>
           <thead role="rowgroup" className="bg-gray-50">
             <tr role="row">
               <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting Name</SortHeader>
@@ -595,16 +600,19 @@ const EventsView: React.FC<{
                     </th>
                     <td role="cell" data-label="Company Name" className="px-3 py-2 text-gray-700">{ev.client_company_name || '—'}</td>
                     <td role="cell" data-label="Status" className="px-3 py-2">
-                      <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${BOOKING_STATUS_BADGE[ev.booking_status]}`}>
+                      <span className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${BOOKING_STATUS_BADGE[ev.booking_status]}`}>
                         {ev.booking_status.replace('_', ' ')}
                       </span>
                     </td>
-                    <td role="cell" data-label="Start" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.arrival_date) || '—'}</td>
-                    <td role="cell" data-label="End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.depart_date) || '—'}</td>
+                    <td role="cell" data-label="Start" className="px-3 py-2 text-gray-700">
+                      <span className="whitespace-nowrap">{fmtDate(ev.arrival_date) || '—'}</span>
+                    </td>
+                    <td role="cell" data-label="End" className="px-3 py-2 text-gray-700">
+                      <span className="whitespace-nowrap">{fmtDate(ev.depart_date) || '—'}</span>
+                    </td>
                     <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{eventLocation(ev) || '—'}</td>
                     <td role="cell" data-label="Lines" className="px-3 py-2">
-                      <span className="mb-1 block tabular-nums">{lines.length}</span>
-                      <div className="flex gap-1 flex-wrap">
+                      <div className="flex flex-col items-start gap-1">
                         {types.map((t) => (
                           <LineTypeBadge key={t} type={t} />
                         ))}

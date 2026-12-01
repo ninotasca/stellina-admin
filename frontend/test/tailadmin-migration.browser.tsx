@@ -151,10 +151,16 @@ async function run() {
   const springRow = findButton('Spring summit')!.closest('tr')!
   const linesCell = springRow.querySelector('[data-label="Lines"]')
   const paymentCell = springRow.querySelector('[data-label="Payment"]')
-  check(linesCell?.querySelector('.tabular-nums')?.textContent === '2' &&
-    linesCell.querySelector('[data-line-type="hotel"]') && linesCell.querySelector('[data-line-type="dmc"]') &&
-    paymentCell?.textContent?.includes('1Paid') && paymentCell.textContent.includes('1Invoiced'),
-    'Booking lines and payment must retain their count and status rollups')
+  const hotelBadge = linesCell?.querySelector('[data-line-type="hotel"]')
+  const dmcBadge = linesCell?.querySelector('[data-line-type="dmc"]')
+  check(hotelBadge && dmcBadge && linesCell?.textContent?.trim() === 'hoteldmc' &&
+    dmcBadge.getBoundingClientRect().top >= hotelBadge.getBoundingClientRect().bottom,
+    'Lines should stack the hotel and DMC badges with no count')
+  check(paymentCell?.textContent?.includes('1Paid') && paymentCell.textContent.includes('1Invoiced'),
+    'Booking payment must retain its status counts')
+  const singleLineCells = ['Status', 'Start', 'End'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
+  check(singleLineCells.every(cell => cell.getBoundingClientRect().width === 112 &&
+    getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'), 'Booking status and date columns must have fixed widths and stay on one line')
   click('Company Name')
   check(document.querySelector('tbody tr [data-label="Company Name"]')?.textContent === 'Northstar Labs', 'Company Name did not sort')
   const bookingDisclosure = findButton('Expand lines for Spring summit', springRow)
@@ -168,6 +174,8 @@ async function run() {
     getComputedStyle(firstDetail).backgroundColor !== getComputedStyle(secondDetail).backgroundColor,
     'Clicking a booking row must highlight it and show alternating detail stripes')
   await fit(320)
+  check(singleLineCells.every(cell => getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'),
+    'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
   check(!springRow.nextElementSibling?.matches('.ta-expanded-detail'), 'The trailing booking chevron did not collapse the row')
   check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')

@@ -76,6 +76,9 @@
   .ta-table > :is(tbody, tfoot) > tr > [colspan] { grid-column: 1 / -1; }
 }
 .ta-table-wide .ta-table { table-layout: fixed; }
+@container ta-collection (width > 900px) {
+  .ta-bookings-fixed-column { width: 7rem; }
+}
 .ta-projection-weighted { color: #6d28d9; }
 .ta-projection-paid { color: #166534; }
 .ta-projection-outstanding { color: #9a3412; }
