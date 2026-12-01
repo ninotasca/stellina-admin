@@ -1,6 +1,7 @@
+import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { commissionApi } from './api';
 import { getApiErrorMessage } from '../../platform/http/index';
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote } from './types';
@@ -9,7 +10,7 @@ import { compareDates, SortHeader, TableFrame, type SortDirection } from '../../
 import { parseLocalDate } from '../../platform/ui/date';
 
 const invoiceColumns = [
-  ['party', 'Who owes you'], ['meeting', 'Meeting'], ['end', 'Meeting end date'],
+  ['party', 'Who owes you'], ['type', 'Invoice type'], ['meeting', 'Meeting'], ['end', 'Meeting end date'],
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
@@ -48,7 +49,6 @@ const responsibleParty = (line: CommissionLineItem): { name: string; context: st
 };
 
 const InvoiceTracker: React.FC = () => {
-  const navigate = useNavigate();
   const [events, setEvents] = useState<CommissionEventWithLineItems[]>([]);
   const [notesByLine, setNotesByLine] = useState<Record<string, CommissionNote[]>>({});
   const [loading, setLoading] = useState(true);
@@ -103,6 +103,7 @@ const InvoiceTracker: React.FC = () => {
           case 'amount': return (Number(a.line.commission_amount || 0) - Number(b.line.commission_amount || 0)) * direction;
           case 'meeting': return a.event.meeting_name.localeCompare(b.event.meeting_name) * direction;
           case 'party': return responsibleParty(a.line).name.localeCompare(responsibleParty(b.line).name) * direction;
+          case 'type': return a.line.line_type.localeCompare(b.line.line_type) * direction;
         }
       });
   }, [events, notesByLine, search, sort]);
@@ -171,10 +172,14 @@ const InvoiceTracker: React.FC = () => {
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
                         <div className="font-semibold text-gray-900">{party.name}</div>
                       </td>
+                      <td role="cell" data-label="Invoice type" className="px-4 py-3">
+                        <LineTypeBadge type={row.line.line_type} />
+                      </td>
                       <td role="cell" data-label="Meeting" className="px-4 py-3">
-                        <button onClick={() => navigate(`/commissions/${row.event.id}`)} className="font-medium text-blue-700 hover:underline text-left">
+                        <Link to={`/commissions/${row.event.id}`} target="_blank" rel="noopener"
+                          aria-label={`${row.event.meeting_name} (opens in a new tab)`} className="font-medium text-blue-700 hover:underline">
                           {row.event.meeting_name}
-                        </button>
+                        </Link>
                       </td>
                       <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
                       <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date)}</td>
