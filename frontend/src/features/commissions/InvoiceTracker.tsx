@@ -1,4 +1,5 @@
 import { LineTypeBadge } from './LineTypeBadge';
+import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { commissionApi } from './api';
@@ -80,15 +81,6 @@ const InvoiceTracker: React.FC = () => {
     })();
     return () => { cancelled = true; };
   }, []);
-
-  useEffect(() => {
-    if (!selected) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelected(null);
-    };
-    document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
-  }, [selected]);
 
   const rows = useMemo<InvoiceRow[]>(() => {
     const query = search.trim().toLowerCase();
@@ -203,13 +195,7 @@ const InvoiceTracker: React.FC = () => {
                       <td role="cell" data-label="Amount" className="px-4 py-3 text-right font-semibold tabular-nums text-gray-900">{formatWholeDollars(Number(row.line.commission_amount || 0))}</td>
                       <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
                       <td role="cell" data-label="Notes" className="px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => setSelected(row)}
-                          className={`inline-flex items-center rounded-md border px-2.5 py-1.5 text-xs font-medium ${noteCount ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100' : 'border-gray-200 text-gray-500 hover:bg-gray-50'}`}
-                        >
-                          {noteCount ? `View ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}` : 'No notes'}
-                        </button>
+                        <NotesButton count={noteCount} onOpen={() => setSelected(row)} />
                       </td>
                     </tr>
                   );
@@ -241,39 +227,21 @@ const NotesOverlay: React.FC<{ row: InvoiceRow; onClose: () => void }> = ({ row,
   ].sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="invoice-notes-title" className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
-        <header className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">Invoice notes</p>
-            <h2 id="invoice-notes-title" className="mt-1 text-xl font-semibold text-gray-900">{party.name}</h2>
-            <p className="mt-1 text-sm text-gray-500">{row.event.meeting_name} · {formatWholeDollars(Number(row.line.commission_amount || 0))}</p>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close notes" className="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700">✕</button>
-        </header>
-        <div className="overflow-y-auto px-6 py-5">
-          {notes.length === 0 ? (
-            <p className="rounded-lg bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">There are no notes on this invoice or meeting.</p>
-          ) : (
-            <div className="space-y-3">
-              {notes.map((note) => (
-                <article key={`${note.source}-${note.id}`} className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className={`rounded px-1.5 py-0.5 font-semibold ${note.source === 'Invoice' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>{note.source}</span>
-                    <span className="font-medium text-gray-700">{note.author_name || 'Stellina team'}</span>
-                    <span className="text-gray-400">{new Date(note.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
-                  </div>
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-gray-800">{note.body}</p>
-                </article>
-              ))}
+    <NotesDialog label="Invoice notes" title={party.name} onClose={onClose}
+      details={`${row.event.meeting_name} · ${formatWholeDollars(Number(row.line.commission_amount || 0))}`}>
+      <div className="space-y-3">
+        {notes.map((note) => (
+          <article key={`${note.source}-${note.id}`} className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className={`rounded px-1.5 py-0.5 font-semibold ${note.source === 'Invoice' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>{note.source}</span>
+              <span className="font-medium text-gray-700">{note.author_name || 'Stellina team'}</span>
+              <span className="text-gray-400">{new Date(note.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
             </div>
-          )}
-        </div>
-        <footer className="flex justify-end border-t border-gray-200 bg-gray-50 px-6 py-3">
-          <button type="button" onClick={onClose} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Close</button>
-        </footer>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-gray-800">{note.body}</p>
+          </article>
+        ))}
       </div>
-    </div>
+    </NotesDialog>
   );
 };
 

@@ -272,22 +272,46 @@ async function run() {
   const firstPeriod = document.querySelector('tbody th')?.textContent
   check(firstPeriod?.includes('Q4'), 'Commission periods are not in calendar order')
   await fit(1440)
+  commissionApi.listEvents = async () => [data[0], {
+    ...data[1], line_items: [{ ...data[1].line_items[0], payment_status: 'invoiced' }],
+  }]
+  commissionApi.listLineItemNotes = async id => id === 'spring-line' ? [{
+    id: 'invoice-note', parent_type: 'line_item', parent_id: id, body: 'Invoice follow-up',
+    author_id: null, author_name: null, created_at: `${year}-03-08T12:00:00Z`,
+  }] : []
   await render('/invoices', 'Fixture hotel')
+  commissionApi.listEvents = async () => data
+  commissionApi.listLineItemNotes = async () => []
   await fit(320)
   click('Amount')
   check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount', 'Invoice sorting is missing')
+  const noteCells = () => [...document.querySelectorAll('tbody [data-label="Notes"]')]
+  check(noteCells().some(cell => cell.textContent === '—' && !cell.querySelector('button')),
+    'Invoices without notes must show a dash')
+  async function checkNotesDialog(text: string) {
+    check(!document.querySelector('tbody')?.textContent?.includes(text), 'The full note must stay out of the table')
+    click('View 1 note')
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
+    check(dialog?.textContent?.includes(text), 'The notes dialog did not show the full note')
+    click('Close notes', dialog!)
+    await tick()
+    check(!document.querySelector('dialog[open]'), 'The notes dialog did not close')
+  }
+  await checkNotesDialog('Invoice follow-up')
 
   await render('/points', 'Spring summit')
   check(!document.querySelector('[aria-label="Points filters"] input[type="search"]'), 'Points still has a search field')
   check(document.querySelector('thead')?.textContent?.includes('Meeting End') &&
-    !document.querySelector('thead')?.textContent?.includes('Start Date') &&
-    document.querySelector('[data-label="Notes"]')?.textContent === 'Double rewards offered', 'Points must show Meeting End and the separate note')
+    !document.querySelector('thead')?.textContent?.includes('Start Date'), 'Points must show only Meeting End')
+  await checkNotesDialog('Double rewards offered')
   check(document.querySelector('[data-label="Point Type"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
   const pointsFilters = document.querySelector('[aria-label="Quick filters"]')!
   if (!findButton('Received', pointsFilters)) click('Advanced filters', pointsFilters)
   click('Received', pointsFilters)
   check(document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Received points toggle failed')
+  check(noteCells().some(cell => cell.textContent === '—' && !cell.querySelector('button')),
+    'Points entries without notes must show a dash')
   if (!pointsFilters.querySelector('[aria-label="Advanced filter options"]')) click('Advanced filters', pointsFilters)
   const typeFilter = pointsFilters.querySelector('[aria-label="Advanced filter options"] .ta-multi')!
   typeFilter.querySelector('summary')?.click()

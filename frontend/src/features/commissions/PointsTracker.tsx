@@ -5,6 +5,7 @@ import { commissionApi } from './api';
 import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
+import { NotesButton, NotesDialog } from './TrackerNotes';
 import type { CommissionPointsRow } from './types';
 
 type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'received';
@@ -27,6 +28,7 @@ const PointsTracker: React.FC = () => {
   const [rows, setRows] = useState<CommissionPointsRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<CommissionPointsRow | null>(null);
 
   const [typeFilter, setTypeFilter] = useState<Set<PointTypeOption> | null>(null);
   const [receivedFilter, setReceivedFilter] = useState<Set<ReceivedFilter>>(new Set(['pending']));
@@ -146,7 +148,7 @@ const PointsTracker: React.FC = () => {
                         </span>
                       </td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
-                        <span className="whitespace-pre-wrap">{r.notes || '—'}</span>
+                        <NotesButton count={r.notes?.trim() ? 1 : 0} onOpen={() => setSelected(r)} />
                       </td>
                     </tr>
                   ))}
@@ -155,6 +157,14 @@ const PointsTracker: React.FC = () => {
           </TableFrame>
         )}
       </div>
+      {selected && (
+        <NotesDialog label="Points notes" title={selected.event_meeting_name} details={selected.point_type}
+          onClose={() => setSelected(null)}>
+          <p className="whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-gray-50/60 p-4 text-sm leading-6 text-gray-800">
+            {selected.notes}
+          </p>
+        </NotesDialog>
+      )}
     </div>
   );
 };
