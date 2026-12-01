@@ -205,36 +205,42 @@ async function run() {
   check(bookingDisclosure && bookingDisclosure.closest('td') === springRow.lastElementChild, 'The disclosure must be after Total')
   const singleLineRow = findButton('Fall summit')!.closest('tr')!
   flushSync(() => singleLineRow.querySelector<HTMLElement>('[data-label="Company Name"]')!.click())
-  check(!singleLineRow.querySelector('[aria-expanded]') && !singleLineRow.nextElementSibling?.matches('.ta-expanded-detail'),
+  check(!singleLineRow.querySelector('[aria-expanded]') && !singleLineRow.nextElementSibling?.matches('.ta-booking-detail'),
     'A booking with one line must not expand')
   const closedBackground = getComputedStyle(springRow).backgroundColor
   flushSync(() => springRow.querySelector<HTMLElement>('[data-label="Company Name"]')!.click())
-  const firstDetail = springRow.nextElementSibling
-  const secondDetail = firstDetail?.nextElementSibling
+  const details = springRow.nextElementSibling?.querySelector('table')
+  const [firstDetail, secondDetail] = Array.from(details?.tBodies[0]?.rows ?? [])
   check(bookingDisclosure.getAttribute('aria-expanded') === 'true' && firstDetail?.matches('.ta-expanded-detail[data-stripe="a"]') &&
     secondDetail?.matches('.ta-expanded-detail[data-stripe="b"]') && getComputedStyle(springRow).backgroundColor !== closedBackground &&
     getComputedStyle(firstDetail).backgroundColor !== getComputedStyle(secondDetail).backgroundColor,
     'Clicking a booking row must highlight it and show alternating detail stripes')
-  const detailLabels = (row: Element) => [...row.querySelectorAll('dt')].map(label => label.textContent).join(',')
-  check(detailLabels(firstDetail!) === 'Vendor,Line Type,Revenue,Commission Rate,Commission,Payment',
-    'Expanded booking details must use the requested fields and order')
-  const detailOffsets = (row: Element) => [...row.querySelectorAll('dt')].map(label => label.getBoundingClientRect().left).join(',')
-  check(detailOffsets(firstDetail!) === detailOffsets(secondDetail!), 'Expanded booking detail columns must align')
+  check(details?.tHead?.rows.length === 1 && !details.tHead.querySelector('button') &&
+    [...details.tHead.querySelectorAll('th')].map(label => label.textContent).join(',') ===
+      'Vendor,Line Type,Revenue,Commission Rate,Commission,Payment',
+    'Expanded booking details must have one unsortable header row')
+  const detailOffsets = (row: HTMLTableRowElement) => [...row.cells].map(cell => cell.getBoundingClientRect().left).join(',')
+  check(detailOffsets(details.tHead.rows[0]) === detailOffsets(firstDetail) &&
+    detailOffsets(firstDetail) === detailOffsets(secondDetail), 'Expanded booking detail columns must align')
   check(getComputedStyle(firstDetail!.querySelector('[data-line-type="hotel"]')!).fontSize === getComputedStyle(hotelBadge!).fontSize &&
-    firstDetail!.querySelector('dd:last-child span.bg-blue-100')?.textContent === 'Invoiced',
+    firstDetail!.querySelector('td:last-child span.bg-blue-100')?.textContent === 'Invoiced',
     'Expanded booking lines must reuse the compact type and payment badges')
   const runningRow = findButton('Ends today')!.closest('tr')!
   click('Expand lines for Ends today', runningRow)
-  check(runningRow.nextElementSibling?.querySelector('dl > div:last-child dd')?.textContent === '—',
+  check(runningRow.nextElementSibling?.querySelector('table')?.tBodies[0]?.rows[0]?.cells[5]?.textContent === '—',
     'Expanded rows must hide Upcoming payments through the meeting end date')
   click('Collapse lines for Ends today', runningRow)
   await fit(320)
+  const detailsScroll = details.parentElement!
+  check(detailsScroll.scrollWidth > detailsScroll.clientWidth && getComputedStyle(detailsScroll).overflowX === 'auto' &&
+    getComputedStyle(details.tHead).display === 'table-header-group',
+    'The narrow booking detail table must scroll within the row and keep its header')
   checkCompactBadges()
   checkBookingTotals()
   check(singleLineCells.every(cell => getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'),
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
-  check(!springRow.nextElementSibling?.matches('.ta-expanded-detail'), 'The trailing booking chevron did not collapse the row')
+  check(!springRow.nextElementSibling?.matches('.ta-booking-detail'), 'The trailing booking chevron did not collapse the row')
   const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
   check(lifecycleFilters.querySelectorAll('button[data-chart-color]').length === 7 &&
     ['On Hold', 'Lost', 'Needs Review'].every(label => !findButton(label, lifecycleFilters)) &&

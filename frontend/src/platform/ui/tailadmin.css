@@ -72,7 +72,7 @@
 .ta-sort-arrows i.active { border-bottom-color: #30535e; }
 .ta-table .ta-empty { text-align: center; padding: 1.5rem; }
 @container ta-collection (max-width: 900px) {
-  .ta-table :is(thead, tbody, tfoot) { display: block; }
+  .ta-table > :is(thead, tbody, tfoot) { display: block; }
   .ta-table > thead > tr { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.375rem; }
   .ta-table > thead > tr > th { padding: 0 0.375rem; }
   .ta-table > thead > tr > th:not(:has(button)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -84,7 +84,6 @@
 .ta-table-wide .ta-table { table-layout: fixed; }
 @container ta-collection (width > 900px) {
   .ta-bookings-fixed-column { width: 7rem; }
-  .ta-booking-line-details { grid-template-columns: minmax(0, 2fr) repeat(5, minmax(0, 1fr)); }
 }
 .ta-projection-weighted { color: #6d28d9; }
 .ta-projection-paid { color: #166534; }

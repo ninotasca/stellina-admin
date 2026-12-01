@@ -604,27 +604,40 @@ const EventsView: React.FC<{
                       {canExpand && <RowDisclosureButton label={`lines for ${ev.meeting_name}`} expanded={open} onToggle={toggle} />}
                     </td>
                   </tr>
-                  {open && lines.map((line, index) => (
-                    <tr key={line.id} role="row" className="ta-expanded-detail" data-stripe={index % 2 === 0 ? 'a' : 'b'}>
+                  {open && (
+                    <tr role="row" className="ta-booking-detail">
                       <td role="cell" colSpan={10}>
-                        <dl className="ta-booking-line-details grid grid-cols-2 items-start gap-x-4 gap-y-2 ps-5 text-xs tabular-nums sm:grid-cols-3 sm:ps-8">
-                          {([
-                            ['Vendor', (line.line_type === 'hotel' ? line.resort_hotel || line.company_name : line.company_name) || 'Unnamed vendor'],
-                            ['Line Type', <LineTypeBadge type={line.line_type} compact />],
-                            ['Revenue', <span className="whitespace-nowrap">{fmtMoney(line.revenue) || '—'}</span>],
-                            ['Commission Rate', <span className="whitespace-nowrap">{fmtPercent(line.commission_pct) || '—'}</span>],
-                            ['Commission', <span className="whitespace-nowrap">{fmtMoney(line.commission_amount) || '—'}</span>],
-                            ['Payment', <PaymentRollupCell rollup={bookingTablePayment(ev, [line], todayStart)} />],
-                          ] as const).map(([label, value]) => (
-                            <div key={label} className="min-w-0">
-                              <dt className="font-semibold text-gray-600">{label}</dt>
-                              <dd className="mt-1">{value}</dd>
-                            </div>
-                          ))}
-                        </dl>
+                        <div className="overflow-x-auto ps-5 sm:ps-8" role="region" aria-label={`Commission lines for ${ev.meeting_name}`} tabIndex={0}>
+                          <table className="ta-expandable-table w-full min-w-[40rem] table-fixed text-left text-xs">
+                            <thead className="bg-gray-50 text-gray-600">
+                              <tr>
+                                <th scope="col" className="w-1/4 px-2 py-2">Vendor</th>
+                                <th scope="col" className="px-2 py-2">Line Type</th>
+                                <th scope="col" className="px-2 py-2 text-right">Revenue</th>
+                                <th scope="col" className="px-2 py-2 text-right">Commission Rate</th>
+                                <th scope="col" className="px-2 py-2 text-right">Commission</th>
+                                <th scope="col" className="w-32 px-2 py-2">Payment</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {lines.map((line, index) => (
+                                <tr key={line.id} className="ta-expanded-detail" data-stripe={index % 2 === 0 ? 'a' : 'b'}>
+                                  <th scope="row" className="break-words px-2 py-2 font-medium">
+                                    {(line.line_type === 'hotel' ? line.resort_hotel || line.company_name : line.company_name) || 'Unnamed vendor'}
+                                  </th>
+                                  <td className="px-2 py-2"><LineTypeBadge type={line.line_type} compact /></td>
+                                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{fmtMoney(line.revenue) || '—'}</td>
+                                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{fmtPercent(line.commission_pct) || '—'}</td>
+                                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{fmtMoney(line.commission_amount) || '—'}</td>
+                                  <td className="px-2 py-2"><PaymentRollupCell rollup={bookingTablePayment(ev, [line], todayStart)} /></td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                  )}
                 </React.Fragment>
               );
             })}
