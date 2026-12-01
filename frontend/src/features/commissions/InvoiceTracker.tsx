@@ -38,9 +38,7 @@ const daysSince = (value: string | null): number | null => {
 
 const responsibleParty = (line: CommissionLineItem): { name: string; context: string | null } => {
   if (line.line_type === 'hotel') {
-    const name = line.resort_hotel || line.company_name || 'Unnamed hotel';
-    const context = line.company_name && line.company_name !== name ? line.company_name : null;
-    return { name, context };
+    return { name: line.resort_hotel || line.company_name || 'Unnamed hotel', context: null };
   }
   const name = line.company_name || line.resort_hotel || `Unnamed ${line.line_type.toUpperCase()}`;
   const property = line.resort_hotel?.trim();
@@ -53,7 +51,6 @@ const InvoiceTracker: React.FC = () => {
   const [notesByLine, setNotesByLine] = useState<Record<string, CommissionNote[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
   const [sort, setSort] = useState<{ key: InvoiceSort; dir: SortDirection }>({ key: 'sent', dir: 'asc' });
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
 
@@ -82,18 +79,10 @@ const InvoiceTracker: React.FC = () => {
   }, []);
 
   const rows = useMemo<InvoiceRow[]>(() => {
-    const query = search.trim().toLowerCase();
     return events
       .flatMap((event) => event.line_items
         .filter((line) => line.payment_status === 'invoiced')
         .map((line) => ({ event, line, lineNotes: notesByLine[line.id] || [] })))
-      .filter(({ event, line }) => {
-        if (!query) return true;
-        const party = responsibleParty(line);
-        return [party.name, party.context, event.meeting_name, event.client_company_name, line.line_type]
-          .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(query));
-      })
       .sort((a, b) => {
         const direction = sort.dir === 'asc' ? 1 : -1;
         switch (sort.key) {
@@ -106,7 +95,7 @@ const InvoiceTracker: React.FC = () => {
           case 'type': return a.line.line_type.localeCompare(b.line.line_type) * direction;
         }
       });
-  }, [events, notesByLine, search, sort]);
+  }, [events, notesByLine, sort]);
 
   const totalOutstanding = useMemo(
     () => rows.reduce((sum, row) => sum + Number(row.line.commission_amount || 0), 0),
@@ -119,21 +108,9 @@ const InvoiceTracker: React.FC = () => {
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Invoice Tracker</h1>
-          <p className="mt-1 text-sm text-gray-600">Outstanding commissions that have been invoiced and are awaiting payment.</p>
-        </div>
-        <label className="block w-full sm:w-80">
-          <span className="sr-only">Search invoices</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search hotel, DMC, or meeting…"
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-          />
-        </label>
+      <div>
+        <h1 className="text-3xl font-bold text-gray-900">Invoice Tracker</h1>
+        <p className="mt-1 text-sm text-gray-600">Outstanding commissions that have been invoiced and are awaiting payment.</p>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -150,7 +127,7 @@ const InvoiceTracker: React.FC = () => {
         ) : rows.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-base font-medium text-gray-900">No outstanding invoices</p>
-            <p className="mt-1 text-sm text-gray-500">{search ? 'No invoices match this search.' : 'Everything invoiced has been paid.'}</p>
+            <p className="mt-1 text-sm text-gray-500">Everything invoiced has been paid.</p>
           </div>
         ) : (
           <TableFrame label="Outstanding invoices">
@@ -171,7 +148,7 @@ const InvoiceTracker: React.FC = () => {
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
                         <span className="font-semibold text-gray-900">{party.name}</span>
-                        {row.line.line_type !== 'hotel' && party.context && (
+                        {party.context && (
                           <> <span className="text-xs text-gray-600">({party.context})</span></>
                         )}
                       </td>

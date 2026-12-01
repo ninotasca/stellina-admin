@@ -294,6 +294,7 @@ async function run() {
     author_id: null, author_name: null, created_at: `${year}-03-08T12:00:00Z`,
   }] : []
   await render('/invoices', 'Fixture hotel')
+  check(!document.querySelector('main input[type="search"]'), 'Invoice Tracker still has a search field')
   commissionApi.listEvents = async () => data
   commissionApi.listLineItemNotes = async () => []
   check([...document.querySelectorAll('thead th')].map(cell => cell.textContent?.trim()).join(',') ===
