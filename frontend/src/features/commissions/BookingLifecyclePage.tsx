@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { BOOKING_LIFECYCLE_STAGES } from './booking-lifecycle'
 
 export default function BookingLifecyclePage() {
@@ -13,7 +14,8 @@ export default function BookingLifecyclePage() {
       <ul className="space-y-3" aria-label="Booking lifecycle stages">
         {BOOKING_LIFECYCLE_STAGES.map(stage => (
           <li key={stage.key}>
-            <article className="ta-panel" style={{ borderInlineStart: `4px solid ${stage.color}` }}>
+            <article className="ta-panel ta-lifecycle-card"
+              style={{ '--ta-lifecycle-accent': stage.color, borderInlineStart: '4px solid var(--ta-lifecycle-accent)' } as CSSProperties}>
               <h2 className="text-base font-semibold text-gray-900">{stage.label}</h2>
               <p className="mt-1 text-sm leading-6 text-gray-700">{stage.rule}</p>
             </article>

@@ -27,6 +27,8 @@
 }
 .ta-primary { @apply inline-flex min-h-10 items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50; }
 .ta-panel { @apply min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5; }
+.ta-panel.ta-lifecycle-card { background-color: color-mix(in srgb, var(--ta-lifecycle-accent) 10%, white); }
+.dark .ta-shell .ta-lifecycle-card { background-color: color-mix(in srgb, var(--ta-lifecycle-accent) 20%, #101828); }
 .ta-shell :where(a, button, input, select, textarea, summary):focus-visible,
 .ta-auth :where(a, button, input):focus-visible { outline: 2px solid #37626d; outline-offset: 2px; }
 .ta-filter-bar { @apply relative flex min-w-0 items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 p-2; }

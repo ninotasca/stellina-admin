@@ -36,10 +36,10 @@ const navigation = [
   ['/dashboard', 'Home', 'home'],
   ['/commissions', 'Commissions', 'commission'],
   ['/commissions/list', 'Bookings', 'hotel'],
-  ['/commissions/lifecycle', 'Booking Lifecycle', 'lifecycle'],
   ['/invoices', 'Invoices', 'invoice'],
   ['/points', 'Points', 'abacus'],
   ['/nimble', 'CRM', 'people'],
+  ['/commissions/lifecycle', 'Booking Lifecycle', 'lifecycle'],
 ] as const
 
 const experimental = [

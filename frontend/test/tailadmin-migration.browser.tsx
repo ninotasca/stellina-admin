@@ -535,6 +535,8 @@ async function run() {
   click('Open navigation')
   const lifecycleLink = document.querySelector<HTMLAnchorElement>('dialog[open] a[href="/commissions/lifecycle"]')
   check(lifecycleLink?.getAttribute('aria-label') === 'Booking Lifecycle', 'Booking Lifecycle is missing from primary navigation')
+  check(lifecycleLink.closest('li')?.nextElementSibling?.querySelector('button[aria-label="Experimental"]'),
+    'Booking Lifecycle must sit directly above Experimental')
   flushSync(() => lifecycleLink!.click())
   await tick()
   check(document.querySelector('main h1')?.textContent === 'Booking Lifecycle' &&
@@ -547,8 +549,13 @@ async function run() {
   check(cards.every(card => getComputedStyle(card).borderInlineStartWidth === '4px' && card.querySelector('p')?.textContent?.trim()) &&
     new Set(accents()).size === cards.length, 'Every stage must have a rule and a distinct color')
   const lightAccents = accents().join(',')
+  const backgrounds = () => cards.map(card => getComputedStyle(card).backgroundColor)
+  const lightBackgrounds = backgrounds()
+  check(new Set(lightBackgrounds).size === cards.length, 'Each lifecycle card must have its own background tint')
   click('Use dark theme')
   check(accents().join(',') === lightAccents, 'Lifecycle stage colors must stay consistent in dark mode')
+  check(new Set(backgrounds()).size === cards.length && backgrounds().every((color, index) => color !== lightBackgrounds[index]),
+    'Lifecycle card tints must adapt to dark mode')
   await fit(320)
   click('Use light theme')
   await fit(1440)
