@@ -284,7 +284,10 @@ async function run() {
   commissionApi.listEvents = async () => [{
     ...data[0], line_items: [{ ...data[0].line_items[0], resort_hotel: 'Fixture hotel', company_name: 'Fixture hotel vendor' }],
   }, {
-    ...data[1], line_items: [{ ...data[1].line_items[0], payment_status: 'invoiced', line_type: 'dmc' }],
+    ...data[1], line_items: [{
+      ...data[1].line_items[0], payment_status: 'invoiced', line_type: 'dmc',
+      company_name: 'Fixture DMC', resort_hotel: 'Fixture property',
+    }],
   }]
   commissionApi.listLineItemNotes = async id => id === 'spring-line' ? [{
     id: 'invoice-note', parent_type: 'line_item', parent_id: id, body: 'Invoice follow-up',
@@ -297,12 +300,16 @@ async function run() {
     'Who owes you,Invoice type,Meeting,Meeting end date,Date invoiced,Age,Amount,Notes', 'Invoice columns are out of order')
   check(document.querySelector('tbody [data-label="Who owes you"]')?.textContent?.trim() === 'Fixture hotel' &&
     document.querySelector('tbody [data-label="Meeting"]')?.textContent?.trim() === 'Spring summit',
-    'The payer and meeting cells must contain only the primary names')
+    'The hotel payer and meeting cells must contain only the primary names')
   const meetingLink = document.querySelector('tbody [data-label="Meeting"] a[href="/commissions/spring"]')
   check(meetingLink?.getAttribute('target') === '_blank', 'Invoice meeting links must open in a new tab')
   click('Invoice type')
   check(document.querySelector('tbody [data-label="Invoice type"] [data-line-type="dmc"]')?.closest('tr') ===
     document.querySelector('tbody tr'), 'Invoice type must sort the rows by the type shown')
+  const [payerName, payerProperty] = document.querySelector('tbody [data-label="Who owes you"]')!.children
+  check(payerName?.textContent === 'Fixture DMC' && payerProperty?.textContent === '(Fixture property)' &&
+    Number.parseFloat(getComputedStyle(payerProperty).fontSize) < Number.parseFloat(getComputedStyle(payerName).fontSize),
+    'A distinct property must appear next to its payer in smaller type')
   await fit(320)
   click('Amount')
   check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount', 'Invoice sorting is missing')

@@ -42,10 +42,10 @@ const responsibleParty = (line: CommissionLineItem): { name: string; context: st
     const context = line.company_name && line.company_name !== name ? line.company_name : null;
     return { name, context };
   }
-  return {
-    name: line.company_name || line.resort_hotel || `Unnamed ${line.line_type.toUpperCase()}`,
-    context: line.resort_hotel && line.resort_hotel !== line.company_name ? line.resort_hotel : null,
-  };
+  const name = line.company_name || line.resort_hotel || `Unnamed ${line.line_type.toUpperCase()}`;
+  const property = line.resort_hotel?.trim();
+  const context = property && property.toLowerCase() !== name.trim().toLowerCase() ? property : null;
+  return { name, context };
 };
 
 const InvoiceTracker: React.FC = () => {
@@ -170,7 +170,10 @@ const InvoiceTracker: React.FC = () => {
                   return (
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
-                        <div className="font-semibold text-gray-900">{party.name}</div>
+                        <span className="font-semibold text-gray-900">{party.name}</span>
+                        {row.line.line_type !== 'hotel' && party.context && (
+                          <> <span className="text-xs text-gray-600">({party.context})</span></>
+                        )}
                       </td>
                       <td role="cell" data-label="Invoice type" className="px-4 py-3">
                         <LineTypeBadge type={row.line.line_type} />
