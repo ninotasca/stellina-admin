@@ -113,6 +113,7 @@ export interface CommissionPoints {
   id: string;
   event_id: string;
   point_type: string;
+  notes: string;
   points: number | null;
   received: boolean;
   created_at: string;
@@ -121,12 +122,14 @@ export interface CommissionPoints {
 
 export interface CommissionPointsCreate {
   point_type?: string;
+  notes?: string;
   points?: number | null;
   received?: boolean;
 }
 
 export interface CommissionPointsUpdate {
   point_type?: string;
+  notes?: string;
   points?: number | null;
   received?: boolean;
 }

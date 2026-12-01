@@ -3,6 +3,8 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { commissionApi } from './api';
+import { PointTypeField } from './PointTypeField';
+import { pointTypeDraft } from './point-types';
 import { nimbleApi, type NimbleCompanyLite, type NimblePersonLite } from '../nimble';
 import { rfpApi } from '../rfp';
 import { siteSelectionApi } from '../site-selection';
@@ -621,7 +623,11 @@ const CommissionView: React.FC = () => {
               const updated = await commissionApi.updatePoint(pointId, patch);
               setEvent((prev) => prev ? {
                 ...prev,
-                points: (prev.points || []).map((p) => p.id === pointId ? updated : p),
+                points: (prev.points || []).map((p) => p.id === pointId ? {
+                  ...p,
+                  ...patch,
+                  updated_at: updated.updated_at,
+                } : p),
               } : prev);
             }}
             onRemove={async (pointId) => {
@@ -2013,12 +2019,6 @@ const PointsModule: React.FC<PointsModuleProps> = ({ points, onAdd, onUpdate, on
         <p className="text-xs text-gray-500 italic">No points entries yet. Click "Add Points Entry" to track rewards earned from this booking.</p>
       ) : (
         <div className="space-y-2">
-          <div className="grid grid-cols-12 gap-2 text-[10px] uppercase tracking-wider text-gray-500 font-semibold px-1">
-            <div className="col-span-5">Type of Points</div>
-            <div className="col-span-3">Number of Points</div>
-            <div className="col-span-3">Received</div>
-            <div className="col-span-1" />
-          </div>
           {points.map((p) => (
             <PointRow key={p.id} point={p} onUpdate={onUpdate} onRemove={onRemove} />
           ))}
@@ -2033,66 +2033,57 @@ const PointRow: React.FC<{
   onUpdate: (pointId: string, patch: CommissionPointsUpdate) => Promise<void>;
   onRemove: (pointId: string) => Promise<void>;
 }> = ({ point, onUpdate, onRemove }) => {
-  const [typeDraft, setTypeDraft] = useState(point.point_type || '');
+  const [typeDraft, setTypeDraft] = useState(() => pointTypeDraft(point.point_type));
+  const [notesDraft, setNotesDraft] = useState(point.notes || '');
   const [pointsDraft, setPointsDraft] = useState<number | null>(point.points);
 
-  useEffect(() => { setTypeDraft(point.point_type || ''); }, [point.point_type]);
+  useEffect(() => { setTypeDraft(pointTypeDraft(point.point_type)); }, [point.point_type]);
+  useEffect(() => { setNotesDraft(point.notes || ''); }, [point.notes]);
   useEffect(() => { setPointsDraft(point.points); }, [point.points]);
 
-  const commitType = () => {
-    const next = typeDraft.trim();
-    if (next === (point.point_type || '')) return;
-    onUpdate(point.id, { point_type: next }).catch((err: any) => {
-      alert(getApiErrorMessage(err, 'Failed to save'));
-      setTypeDraft(point.point_type || '');
-    });
-  };
-
-  const commitPoints = () => {
-    if (pointsDraft === point.points) return;
-    onUpdate(point.id, { points: pointsDraft }).catch((err: any) => {
-      alert(getApiErrorMessage(err, 'Failed to save'));
-      setPointsDraft(point.points);
+  const save = (patch: CommissionPointsUpdate, onFailure?: () => void) => {
+    onUpdate(point.id, patch).catch((err: unknown) => {
+      alert(getApiErrorMessage(err, 'Failed to save points'));
+      onFailure?.();
     });
   };
 
   return (
-    <div className="grid grid-cols-12 gap-2 items-center">
-      <input
-        type="text"
-        value={typeDraft}
-        onChange={(e) => setTypeDraft(e.target.value)}
-        onBlur={commitType}
-        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        placeholder="e.g. Marriott Bonvoy"
-        className="col-span-5 px-3 py-2 border border-gray-300 rounded-md text-sm"
-      />
-      <input
-        type="number"
-        min={0}
-        value={pointsDraft ?? ''}
-        onChange={(e) => setPointsDraft(e.target.value === '' ? null : Number(e.target.value))}
-        onBlur={commitPoints}
-        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        placeholder="0"
-        className="col-span-3 px-3 py-2 border border-gray-300 rounded-md text-sm tabular-nums"
-      />
-      <select
-        value={point.received ? 'yes' : 'no'}
-        onChange={(e) => onUpdate(point.id, { received: e.target.value === 'yes' })}
-        className="col-span-3 px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
-      >
-        <option value="no">No</option>
-        <option value="yes">Yes</option>
-      </select>
-      <button
-        type="button"
-        onClick={() => onRemove(point.id)}
-        className="col-span-1 text-gray-400 hover:text-red-600 text-xs justify-self-center"
-        title="Remove"
-      >
-        ✕
-      </button>
+    <div className="rounded-lg border border-gray-200 p-3">
+      <div className="grid items-start gap-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
+        <PointTypeField value={typeDraft} onChange={setTypeDraft} onCommit={pointType => {
+          if (pointType !== point.point_type) {
+            save({ point_type: pointType }, () => setTypeDraft(pointTypeDraft(point.point_type)));
+          }
+        }} />
+        <label className="ta-field">
+          <span>Number of Points</span>
+          <input type="number" min={0} value={pointsDraft ?? ''} className="ta-control tabular-nums"
+            onChange={e => setPointsDraft(e.target.value === '' ? null : Number(e.target.value))}
+            onBlur={() => {
+              if (pointsDraft !== point.points) save({ points: pointsDraft }, () => setPointsDraft(point.points));
+            }}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        </label>
+        <label className="ta-field">
+          <span>Received</span>
+          <select className="ta-control" value={point.received ? 'yes' : 'no'}
+            onChange={e => save({ received: e.target.value === 'yes' })}>
+            <option value="no">No</option>
+            <option value="yes">Yes</option>
+          </select>
+        </label>
+        <button type="button" onClick={() => onRemove(point.id)}
+          className="justify-self-start text-sm text-gray-600 hover:text-red-600 sm:mt-8">Remove</button>
+      </div>
+      <label className="ta-field mt-3">
+        <span>Notes</span>
+        <textarea className="ta-control" rows={2} value={notesDraft} onChange={e => setNotesDraft(e.target.value)}
+          onBlur={() => {
+            const notes = notesDraft.trim();
+            if (notes !== (point.notes || '')) save({ notes }, () => setNotesDraft(point.notes || ''));
+          }} />
+      </label>
     </div>
   );
 };

@@ -26,6 +26,16 @@ const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].
     paid_date: null, commission_amount: '1250.00', commission_pct: '10', revenue: '12500',
   }],
 })) as CommissionEventWithLineItems[]
+data[0].can_earn_points = true
+data[0].points = [{
+  id: 'spring-points', event_id: 'spring', point_type: 'Marriott', notes: 'Double rewards offered', points: 900,
+  received: false, created_at: '', updated_at: '',
+}]
+let lastPointPatch: Parameters<typeof commissionApi.updatePoint>[1] | undefined
+commissionApi.updatePoint = async (_id, patch) => {
+  lastPointPatch = patch
+  return { ...data[0].points[0], ...patch }
+}
 commissionApi.listEvents = async () => data
 commissionApi.getEvent = async id => data.find(event => event.id === id) ?? data[0]
 commissionApi.listLineItemNotes = async () => []
@@ -44,7 +54,8 @@ commissionApi.projections = async ({ grouping = 'quarter', statuses = [] } = {})
 })
 commissionApi.listAllPoints = async () => data.map((row, index) => ({
   id: row.id, event_id: row.id, event_meeting_name: row.meeting_name, received: index === 1,
-  event_arrival_date: row.arrival_date, event_depart_date: row.depart_date, point_type: 'Hotel loyalty', points: 900,
+  event_arrival_date: row.arrival_date, event_depart_date: row.depart_date, point_type: index === 0 ? 'Marriott' : 'Hotel loyalty',
+  notes: index === 0 ? 'Double rewards offered' : '', points: 900,
 })) as CommissionPointsRow[]
 const requests: string[] = []
 nimbleApi.listContacts = async ({ record_type, page, q }) => {
@@ -267,11 +278,26 @@ async function run() {
   check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount', 'Invoice sorting is missing')
 
   await render('/points', 'Spring summit')
+  check(!document.querySelector('[aria-label="Points filters"] input[type="search"]'), 'Points still has a search field')
+  check(document.querySelector('thead')?.textContent?.includes('Meeting End') &&
+    !document.querySelector('thead')?.textContent?.includes('Start Date') &&
+    document.querySelector('[data-label="Notes"]')?.textContent === 'Double rewards offered', 'Points must show Meeting End and the separate note')
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
   const pointsFilters = document.querySelector('[aria-label="Quick filters"]')!
   if (!findButton('Received', pointsFilters)) click('Advanced filters', pointsFilters)
   click('Received', pointsFilters)
   check(document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Received points toggle failed')
+  if (!pointsFilters.querySelector('[aria-label="Advanced filter options"]')) click('Advanced filters', pointsFilters)
+  const typeFilter = pointsFilters.querySelector('[aria-label="Advanced filter options"] .ta-multi')!
+  typeFilter.querySelector('summary')?.click()
+  click('Select no Point Type', typeFilter)
+  const setTypeFilter = (name: string) => flushSync(() =>
+    [...typeFilter.querySelectorAll('label')].find(label => label.textContent === name)?.querySelector('input')?.click())
+  setTypeFilter('Other')
+  check(document.querySelector('tbody')?.textContent?.includes('Fall summit') &&
+    !document.querySelector('tbody')?.textContent?.includes('Spring summit'), 'Other did not isolate custom point types')
+  setTypeFilter('Marriott')
+  check(document.querySelector('tbody')?.textContent?.includes('Spring summit'), 'Point type multi-select did not add Marriott')
   await fit(320)
 
   await render('/commissions/projections', 'Weighted Commission')
@@ -288,10 +314,27 @@ async function run() {
   await render('/commissions/spring', 'Spring summit')
   check(document.querySelectorAll('main').length === 1, 'The booking detail has competing main landmarks')
   await fit(320)
+  select('Point Type', 'Other')
+  const customType = [...document.querySelectorAll('label')].find(label => label.textContent === 'Other point type name')?.querySelector('input')
+  check(customType, 'Other did not display a field for a custom name')
+  const setText = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
+    field.focus()
+    flushSync(() => { setter.call(field, text); field.dispatchEvent(new Event('input', { bubbles: true })) })
+    flushSync(() => field.blur())
+  }
+  setText(customType, 'Custom loyalty club')
+  await tick()
+  check(lastPointPatch?.point_type === 'Custom loyalty club', 'Inline edit did not save the custom point type')
+  const pointsNotes = [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent === 'Notes')?.querySelector('textarea')
+  check(pointsNotes?.value === 'Double rewards offered', 'Existing points notes did not populate the editor')
+  setText(pointsNotes, 'Confirmed the offer')
+  await tick()
+  check(lastPointPatch?.notes === 'Confirmed the offer', 'Inline edit did not save points notes')
   click('Use dark theme')
   await fit(320)
   click('Use light theme')
-  await render('/commissions/spring/edit', 'Edit Booking')
+  await render('/commissions/spring/edit', 'Double rewards offered')
   await fit(320)
   check(document.querySelectorAll('main').length === 1 && findButton('Save Changes'), 'Booking edit lost its landmark or save action')
   await render('/commissions/new', 'New Booking')

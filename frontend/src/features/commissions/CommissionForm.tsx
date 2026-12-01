@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { publicConfig } from '../../platform/config/index';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
+import { PointTypeField } from './PointTypeField';
+import { pointTypeDraft, pointTypeValue, type PointTypeDraft } from './point-types';
 import { nimbleApi, type NimbleCompanyLite, type NimblePersonLite } from '../nimble';
 import { NimbleTypeahead, type NimbleSelection, type PickerItem } from '../nimble';
 import NoteFeed from './NoteFeed';
@@ -101,13 +103,15 @@ const blankLineItem = (lineType: LineType = 'hotel'): DraftLineItem => ({
 interface DraftPoint {
   _id?: string;
   _persisted?: boolean;
-  point_type: string;
+  type: PointTypeDraft;
+  notes: string;
   points: number | null;
   received: boolean;
 }
 
 const blankPoint = (): DraftPoint => ({
-  point_type: '',
+  type: pointTypeDraft(''),
+  notes: '',
   points: null,
   received: false,
 });
@@ -249,7 +253,8 @@ const CommissionForm: React.FC = () => {
         initialIsTestBookingRef.current = !!ev.is_test_booking;
         setPointsList((ev.points || []).map((p) => ({
           _id: p.id, _persisted: true,
-          point_type: p.point_type || '',
+          type: pointTypeDraft(p.point_type),
+          notes: p.notes || '',
           points: p.points,
           received: p.received,
         })));
@@ -538,6 +543,9 @@ const CommissionForm: React.FC = () => {
 
   const hardValidate = (): string | null => {
     if (!meetingName.trim()) return 'Meeting Name is required';
+    if (canEarnPoints && pointsList.some(p => p.type.selection === 'Other' && !pointTypeValue(p.type))) {
+      return 'Enter a name for each Other point type.';
+    }
     return null;
   };
 
@@ -609,13 +617,11 @@ const CommissionForm: React.FC = () => {
         eventBody.is_test_booking = isTestBooking;
       }
 
-      // Build points payload (only non-empty rows when can_earn_points is on)
-      const pointPayloads = canEarnPoints
-        ? pointsList.filter((p) => p.point_type.trim() || p.points != null || p.received).map((p) => ({
-            point_type: p.point_type.trim(),
-            points: p.points,
-            received: p.received,
-          }))
+      const pointEntries = canEarnPoints
+        ? pointsList.map(p => ({
+            id: p._id,
+            payload: { point_type: pointTypeValue(p.type), notes: p.notes.trim(), points: p.points, received: p.received },
+          })).filter(({ id, payload }) => id || payload.point_type || payload.notes || payload.points != null || payload.received)
         : [];
 
       const liPayloads: CommissionLineItemCreate[] = lineItems.map((li) => {
@@ -660,8 +666,8 @@ const CommissionForm: React.FC = () => {
           await commissionApi.addEventNote(created.id, n.body);
         }
         // Flush pending points
-        for (const p of pointPayloads) {
-          await commissionApi.addPoint(created.id, p);
+        for (const { payload } of pointEntries) {
+          await commissionApi.addPoint(created.id, payload);
         }
         targetId = created.id;
       } else if (id) {
@@ -672,14 +678,9 @@ const CommissionForm: React.FC = () => {
           else await commissionApi.addLineItem(id, payload);
         }
         // Sync points: update persisted, create new ones (deletes already happened inline)
-        if (canEarnPoints) {
-          for (const p of pointsList) {
-            const hasContent = p.point_type.trim() || p.points != null || p.received;
-            if (!hasContent) continue;
-            const payload = { point_type: p.point_type.trim(), points: p.points, received: p.received };
-            if (p._persisted && p._id) await commissionApi.updatePoint(p._id, payload);
-            else await commissionApi.addPoint(id, payload);
-          }
+        for (const entry of pointEntries) {
+          if (entry.id) await commissionApi.updatePoint(entry.id, entry.payload);
+          else await commissionApi.addPoint(id, entry.payload);
         }
         targetId = id;
       }
@@ -1054,45 +1055,31 @@ const CommissionForm: React.FC = () => {
                 <p className="text-xs text-gray-500 italic">No points entries yet. Click "Add Points Entry" to track rewards earned from this booking.</p>
               ) : (
                 <div className="space-y-2">
-                  <div className="grid grid-cols-12 gap-2 text-[10px] uppercase tracking-wider text-gray-500 font-semibold px-1">
-                    <div className="col-span-5">Type of Points</div>
-                    <div className="col-span-3">Number of Points</div>
-                    <div className="col-span-3">Received</div>
-                    <div className="col-span-1" />
-                  </div>
                   {pointsList.map((p, i) => (
-                    <div key={p._id ?? `new-${i}`} className="grid grid-cols-12 gap-2 items-center">
-                      <input
-                        type="text"
-                        value={p.point_type}
-                        onChange={(e) => updatePoint(i, { point_type: e.target.value })}
-                        placeholder="e.g. Marriott Bonvoy"
-                        className="col-span-5 px-3 py-2 border border-gray-300 rounded-md text-sm"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        value={p.points ?? ''}
-                        onChange={(e) => updatePoint(i, { points: e.target.value === '' ? null : Number(e.target.value) })}
-                        placeholder="0"
-                        className="col-span-3 px-3 py-2 border border-gray-300 rounded-md text-sm tabular-nums"
-                      />
-                      <select
-                        value={p.received ? 'yes' : 'no'}
-                        onChange={(e) => updatePoint(i, { received: e.target.value === 'yes' })}
-                        className="col-span-3 px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
-                      >
-                        <option value="no">No</option>
-                        <option value="yes">Yes</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => removePointRow(i)}
-                        className="col-span-1 text-gray-400 hover:text-red-600 text-xs justify-self-center"
-                        title="Remove"
-                      >
-                        ✕
-                      </button>
+                    <div key={p._id ?? `new-${i}`} className="rounded-lg border border-gray-200 p-3">
+                      <div className="grid items-start gap-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
+                        <PointTypeField value={p.type} onChange={type => updatePoint(i, { type })} />
+                        <label className="ta-field">
+                          <span>Number of Points</span>
+                          <input type="number" min={0} value={p.points ?? ''} className="ta-control tabular-nums"
+                            onChange={e => updatePoint(i, { points: e.target.value === '' ? null : Number(e.target.value) })} />
+                        </label>
+                        <label className="ta-field">
+                          <span>Received</span>
+                          <select className="ta-control" value={p.received ? 'yes' : 'no'}
+                            onChange={e => updatePoint(i, { received: e.target.value === 'yes' })}>
+                            <option value="no">No</option>
+                            <option value="yes">Yes</option>
+                          </select>
+                        </label>
+                        <button type="button" onClick={() => removePointRow(i)}
+                          className="justify-self-start text-sm text-gray-600 hover:text-red-600 sm:mt-8">Remove</button>
+                      </div>
+                      <label className="ta-field mt-3">
+                        <span>Notes</span>
+                        <textarea className="ta-control" rows={2} value={p.notes}
+                          onChange={e => updatePoint(i, { notes: e.target.value })} />
+                      </label>
                     </div>
                   ))}
                 </div>

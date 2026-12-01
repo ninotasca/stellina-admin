@@ -2,13 +2,15 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { commissionApi } from './api';
-import { CollectionFilterBar, compareDates, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
+import { POINT_TYPE_OPTIONS, pointTypeDraft, type PointTypeOption } from './point-types';
 import type { CommissionPointsRow } from './types';
 
-type SortKey = 'meeting' | 'start' | 'end' | 'type' | 'points' | 'received';
+type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'received';
 type SortDir = 'asc' | 'desc';
 type ReceivedFilter = 'received' | 'pending';
+const pointTypeOptions = POINT_TYPE_OPTIONS.map(value => ({ value, label: value }));
 
 const fmtDate = (v: string | null | undefined): string => {
   if (!v) return '—';
@@ -26,9 +28,9 @@ const PointsTracker: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<Set<PointTypeOption> | null>(null);
   const [receivedFilter, setReceivedFilter] = useState<Set<ReceivedFilter>>(new Set(['pending']));
-  const [sortKey, setSortKey] = useState<SortKey>('start');
+  const [sortKey, setSortKey] = useState<SortKey>('end');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
   useEffect(() => {
@@ -47,13 +49,12 @@ const PointsTracker: React.FC = () => {
   }, []);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return rows.filter((r) => {
       if (!receivedFilter.has(r.received ? 'received' : 'pending')) return false;
-      if (q && !`${r.event_meeting_name} ${r.point_type}`.toLowerCase().includes(q)) return false;
-      return true;
+      const { selection } = pointTypeDraft(r.point_type);
+      return typeFilter === null || (selection !== '' && typeFilter.has(selection));
     });
-  }, [rows, search, receivedFilter]);
+  }, [rows, typeFilter, receivedFilter]);
 
   const sorted = useMemo(() => {
     const out = filtered.slice();
@@ -62,7 +63,6 @@ const PointsTracker: React.FC = () => {
       let cmp = 0;
       switch (sortKey) {
         case 'meeting': cmp = a.event_meeting_name.localeCompare(b.event_meeting_name); break;
-        case 'start':   return compareDates(a.event_arrival_date, b.event_arrival_date, sortDir);
         case 'end':     return compareDates(a.event_depart_date, b.event_depart_date, sortDir);
         case 'type':    cmp = (a.point_type || '').localeCompare(b.point_type || ''); break;
         case 'points':  cmp = (a.points ?? -1) - (b.points ?? -1); break;
@@ -91,8 +91,6 @@ const PointsTracker: React.FC = () => {
 
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         <section className="ta-panel space-y-3" aria-label="Points filters">
-          <label className="ta-field"><span>Search</span><input type="search" className="ta-control"
-            value={search} onChange={event => setSearch(event.target.value)} placeholder="Booking name or points type" /></label>
           <CollectionFilterBar filters={([{ key: 'pending', label: 'Not Yet Received' }, { key: 'received', label: 'Received' }] as const).map(({ key, label }) => ({
             label, active: receivedFilter.has(key), changed: receivedFilter.has(key) !== (key === 'pending'),
             onClick: () => setReceivedFilter(previous => {
@@ -100,7 +98,9 @@ const PointsTracker: React.FC = () => {
               if (next.has(key)) next.delete(key); else next.add(key);
               return next;
             }),
-          }))} onClear={() => { setSearch(''); setReceivedFilter(new Set(['pending'])); }} />
+          }))} advancedActive={typeFilter !== null}
+            advanced={<CollectionFilter label="Point Type" options={pointTypeOptions} selected={typeFilter} onChange={setTypeFilter} />}
+            onClear={() => { setTypeFilter(null); setReceivedFilter(new Set(['pending'])); }} />
         </section>
 
         {error && <div className="p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
@@ -119,11 +119,11 @@ const PointsTracker: React.FC = () => {
                 <thead role="rowgroup" className="bg-gray-50">
                   <tr role="row">
                     <SortHeader active={sortKey === 'meeting'}  dir={sortDir} onClick={() => onSort('meeting')}>Booking Name</SortHeader>
-                    <SortHeader active={sortKey === 'start'}    dir={sortDir} onClick={() => onSort('start')}>Start Date</SortHeader>
-                    <SortHeader active={sortKey === 'end'}      dir={sortDir} onClick={() => onSort('end')}>End Date</SortHeader>
-                    <SortHeader active={sortKey === 'type'}     dir={sortDir} onClick={() => onSort('type')}>Type of Points</SortHeader>
+                    <SortHeader active={sortKey === 'end'}      dir={sortDir} onClick={() => onSort('end')}>Meeting End</SortHeader>
+                    <SortHeader active={sortKey === 'type'}     dir={sortDir} onClick={() => onSort('type')}>Point Type</SortHeader>
                     <SortHeader right active={sortKey === 'points'}   dir={sortDir} onClick={() => onSort('points')}>Number of Points</SortHeader>
                     <SortHeader active={sortKey === 'received'} dir={sortDir} onClick={() => onSort('received')}>Received</SortHeader>
+                    <th scope="col" role="columnheader">Notes</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup" className="divide-y divide-gray-200">
@@ -137,14 +137,16 @@ const PointsTracker: React.FC = () => {
                           {r.event_meeting_name}
                         </button>
                       </td>
-                      <td role="cell" data-label="Start Date" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(r.event_arrival_date)}</td>
-                      <td role="cell" data-label="End Date" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(r.event_depart_date)}</td>
-                      <td role="cell" data-label="Type of Points" className="px-3 py-2 text-gray-700">{r.point_type || <em className="text-gray-400">—</em>}</td>
+                      <td role="cell" data-label="Meeting End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(r.event_depart_date)}</td>
+                      <td role="cell" data-label="Point Type" className="px-3 py-2 text-gray-700">{r.point_type || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{fmtPoints(r.points)}</td>
                       <td role="cell" data-label="Received" className="px-3 py-2">
                         <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${r.received ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'}`}>
                           {r.received ? 'Yes' : 'No'}
                         </span>
+                      </td>
+                      <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
+                        <span className="whitespace-pre-wrap">{r.notes || '—'}</span>
                       </td>
                     </tr>
                   ))}
