@@ -550,7 +550,9 @@ const EventsView: React.FC<{
               <SortHeader active={sort.key === 'location'} dir={sort.dir} onClick={() => onSort('location')}>Location</SortHeader>
               <SortHeader active={sort.key === 'lineCount'} dir={sort.dir} onClick={() => onSort('lineCount')}>Lines</SortHeader>
               <SortHeader active={sort.key === 'payment'} dir={sort.dir} onClick={() => onSort('payment')}>Payment</SortHeader>
-              <SortHeader right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>{totalLabel}</SortHeader>
+              <SortHeader right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>
+                <span className="whitespace-nowrap">{totalLabel}</span>
+              </SortHeader>
               <th scope="col" role="columnheader" className="ta-row-toggle-cell"><span className="sr-only">Details</span></th>
             </tr>
           </thead>
@@ -595,7 +597,9 @@ const EventsView: React.FC<{
                     <td role="cell" data-label="Payment" className="px-3 py-2">
                       <PaymentRollupCell rollup={r} />
                     </td>
-                    <td role="cell" data-label="Total" className="px-3 py-2 text-right font-medium tabular-nums">{fmtMoney(total) || '—'}</td>
+                    <td role="cell" data-label="Total" className="px-3 py-2 text-right font-medium tabular-nums">
+                      <span className="whitespace-nowrap">{fmtMoney(total) || '—'}</span>
+                    </td>
                     <td role="cell" className="ta-row-toggle-cell">
                       {hasLines && <RowDisclosureButton label={`lines for ${ev.meeting_name}`} expanded={open} onToggle={toggle} />}
                     </td>
@@ -629,7 +633,7 @@ const EventsView: React.FC<{
                 {totalLabel} ({sortedEvents.length} {sortedEvents.length === 1 ? 'booking' : 'bookings'})
               </td>
               <td role="cell" data-label="Total" className="px-3 py-2 text-right font-bold tabular-nums text-gray-900">
-                {fmtMoney(grandTotal) || '—'}
+                <span className="whitespace-nowrap">{fmtMoney(grandTotal) || '—'}</span>
               </td>
               <td role="cell" className="ta-row-toggle-cell" />
             </tr>

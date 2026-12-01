@@ -142,7 +142,9 @@ async function run() {
   const dateInDays = (days: number) => new Date(Date.UTC(year, today.getMonth(), today.getDate() + days)).toISOString().slice(0, 10)
   commissionApi.listEvents = async () => [{
     ...data[0], client_company_name: 'Zenith Group', line_items: [
-      ...data[0].line_items, { ...data[0].line_items[0], id: 'spring-dmc', line_type: 'dmc', payment_status: 'paid' },
+      ...data[0].line_items, {
+        ...data[0].line_items[0], id: 'spring-dmc', line_type: 'dmc', payment_status: 'paid', commission_amount: '9876543',
+      },
     ],
   }, data[1], {
     ...data[1], id: 'soon', meeting_name: 'Upcoming retreat', arrival_date: dateInDays(14), depart_date: dateInDays(15),
@@ -163,6 +165,14 @@ async function run() {
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
     'Meeting Name,Company Name,Status,Start,End,Location,Lines,Payment,Total', 'Bookings columns are out of order')
   const springRow = findButton('Spring summit')!.closest('tr')!
+  const bookingTotal = springRow.querySelector('[data-label="Total"] span')
+  const grandTotal = document.querySelector('tfoot [data-label="Total"] span')
+  function checkBookingTotals() {
+    check(bookingTotal?.textContent === '$9,877,793' && grandTotal &&
+      [bookingTotal, grandTotal].every(amount => getComputedStyle(amount).whiteSpace === 'nowrap'),
+      'Large booking totals and the grand total must stay on one line')
+  }
+  checkBookingTotals()
   const linesCell = springRow.querySelector('[data-label="Lines"]')
   const paymentCell = springRow.querySelector('[data-label="Payment"]')
   const displayedPayment = (name: string) => findButton(name)?.closest('tr')?.querySelector('[data-label="Payment"]')?.textContent?.trim()
@@ -203,6 +213,7 @@ async function run() {
     'Clicking a booking row must highlight it and show alternating detail stripes')
   await fit(320)
   checkCompactBadges()
+  checkBookingTotals()
   check(singleLineCells.every(cell => getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'),
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
