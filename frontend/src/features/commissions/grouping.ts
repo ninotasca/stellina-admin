@@ -8,6 +8,11 @@ export const DATE_BASIS_LABEL: Record<DateBasis, string> = {
   paid_date: 'Date Commission Paid',
 };
 
+export function defaultCommissionYears(today: Date): Set<string> {
+  const year = today.getFullYear();
+  return new Set(today.getMonth() >= 9 ? [String(year), String(year + 1)] : [String(year)]);
+}
+
 export function periodKey(d: string | null, g: Grouping): string {
   if (!d) return 'Unscheduled';
   const dt = new Date(d);

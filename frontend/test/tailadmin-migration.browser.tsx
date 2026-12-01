@@ -12,7 +12,10 @@ import { siteSelectionApi } from '../src/features/site-selection/api'
 import '../src/index.css'
 import '../src/platform/ui/tailadmin.css'
 
-const year = new Date().getUTCFullYear()
+const today = new Date()
+const year = today.getFullYear()
+const expectedYears = (today.getMonth() >= 9 ? [year, year + 1] : [year]).join(',')
+const checkedOptions = (control: ParentNode) => [...control.querySelectorAll('label:has(input:checked)')].map(label => label.textContent?.trim()).join(',')
 const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].map(([id, meeting_name, month]) => ({
   id, meeting_name, booking_status: 'definite', destinations: ['Austin, TX'], destination: 'Austin, TX',
   client_company_name: 'Northstar Labs', arrival_date: `${year}-${month}-08`, depart_date: `${year}-${month}-10`,
@@ -178,7 +181,7 @@ async function run() {
   const icon = filterArea.querySelector('[data-quick-filter-icon]')
   check(icon?.getAttribute('aria-hidden') === 'true' && !icon.hasAttribute('tabindex'), 'FUX-FLT-003: the leading funnel must be decorative')
   const yearControl = filterArea.querySelector('.ta-multi-quick')!
-  check(yearControl.querySelector('summary strong')?.textContent === String(year), 'The year dropdown did not default to the current year')
+  check(checkedOptions(yearControl) === expectedYears, 'The year dropdown did not select the seasonal defaults')
   check(yearControl.previousElementSibling?.textContent === '|' &&
     Boolean(yearControl.parentElement?.previousElementSibling?.querySelector('button')), 'Status chips must precede the year separator and dropdown')
   check([...yearControl.querySelectorAll('label')].map(node => node.textContent?.trim()).join(',') === `Future,${year},${year + 1},${year + 2}`,
@@ -197,7 +200,7 @@ async function run() {
     'The wide layout should not duplicate Year in Advanced')
   check(advanced.textContent?.includes('On Hold'), 'Deal Stage omitted individual statuses')
   click('Clear filters', advanced)
-  check(yearControl.querySelector('summary strong')?.textContent === String(year), 'Clear did not restore the default year')
+  check(checkedOptions(yearControl) === expectedYears, 'Clear did not restore the seasonal defaults')
   click('Advanced filters', filterArea)
   const legend = () => [...document.querySelectorAll<HTMLElement>('.recharts-legend-item-text')]
   for (let i = 0; i < 20 && legend().length === 0; i++) await tick()
@@ -245,7 +248,8 @@ async function run() {
     'The trailing chevron did not collapse the period')
   await fit(320)
   click('Advanced filters', filterArea)
-  check(filterArea.querySelector('[aria-label="Advanced filter options"] summary strong')?.textContent === String(year) &&
+  const mobileYearControl = filterArea.querySelector('[aria-label="Advanced filter options"] .ta-multi')
+  check(mobileYearControl && checkedOptions(mobileYearControl) === expectedYears &&
     Boolean(filterArea.querySelector('[data-quick-filter-icon]')?.checkVisibility()), 'Narrow layout did not preserve Year in Advanced and keep the funnel visible')
   click('Advanced filters', filterArea)
   const footer = document.querySelector('[aria-label="Chart grouping controls"]')
