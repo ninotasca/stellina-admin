@@ -2,7 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AccountProfilePage, AppShell, Dashboard } from '../features/administration';
 import { Login, ProtectedRoute, SignOutPage } from '../features/authentication';
 import {
-  BookingDesignLab, CommissionDashboard, CommissionForm, CommissionGroupingLab, CommissionList, CommissionProjections,
+  BookingDesignLab, BookingLifecyclePage, CommissionDashboard, CommissionForm, CommissionGroupingLab, CommissionList, CommissionProjections,
   CommissionView, HotelComparisons, InvoiceTracker, PointsTracker,
 } from '../features/commissions';
 import { CventMergePage, CventUploadView, HotelComparisonSummaryPage } from '../features/cvent';
@@ -76,6 +76,7 @@ export function ApplicationRoutes() {
             <Route path="/experimental/commission-grouping" element={<CommissionGroupingLab />} />
             <Route path="/commissions" element={<CommissionDashboard />} />
             <Route path="/commissions/list" element={<CommissionList />} />
+            <Route path="/commissions/lifecycle" element={<BookingLifecyclePage />} />
             <Route path="/commissions/new" element={<CommissionForm />} />
             <Route path="/commissions/:id/hotel-comparison" element={<HotelComparisonSummaryPage />} />
             <Route path="/commissions/:id/edit" element={<CommissionForm />} />

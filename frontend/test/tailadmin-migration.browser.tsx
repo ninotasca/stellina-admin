@@ -531,6 +531,29 @@ async function run() {
   await radio('Month')
   click('Done', grouping)
   check(!grouping.querySelector('dialog[open]') && summary().includes('month buckets'), 'The settings drawer did not apply the period')
+
+  click('Open navigation')
+  const lifecycleLink = document.querySelector<HTMLAnchorElement>('dialog[open] a[href="/commissions/lifecycle"]')
+  check(lifecycleLink?.getAttribute('aria-label') === 'Booking Lifecycle', 'Booking Lifecycle is missing from primary navigation')
+  flushSync(() => lifecycleLink!.click())
+  await tick()
+  check(document.querySelector('main h1')?.textContent === 'Booking Lifecycle' &&
+    !document.querySelector('dialog[open]'), 'The Booking Lifecycle link did not navigate and close the drawer')
+  const cards = [...document.querySelectorAll('[aria-label="Booking lifecycle stages"] article')]
+  check(cards.map(card => card.querySelector('h2')?.textContent).join(',') ===
+    'Completed,Awaiting Payment,Needs Invoice,Running,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Review',
+    'The reference page is missing lifecycle stages')
+  const accents = () => cards.map(card => getComputedStyle(card).borderInlineStartColor)
+  check(cards.every(card => getComputedStyle(card).borderInlineStartWidth === '4px' && card.querySelector('p')?.textContent?.trim()) &&
+    new Set(accents()).size === cards.length, 'Every stage must have a rule and a distinct color')
+  const lightAccents = accents().join(',')
+  click('Use dark theme')
+  check(accents().join(',') === lightAccents, 'Lifecycle stage colors must stay consistent in dark mode')
+  await fit(320)
+  click('Use light theme')
+  await fit(1440)
+  check(document.querySelector('aside a[aria-label="Booking Lifecycle"]')?.getAttribute('aria-current') === 'page',
+    'The lifecycle route must be marked active in desktop navigation')
   document.getElementById('result')!.textContent = 'PASS: TailAdmin shell, filters, tables, CRM pagination, five booking concepts'
 }
 void run().catch(error => { document.getElementById('result')!.textContent = `FAIL: ${error instanceof Error ? error.message : String(error)}` })
