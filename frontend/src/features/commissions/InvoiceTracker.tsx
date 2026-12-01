@@ -1,4 +1,3 @@
-import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -10,8 +9,8 @@ import { compareDates, SortHeader, TableFrame, type SortDirection } from '../../
 import { parseLocalDate } from '../../platform/ui/date';
 
 const invoiceColumns = [
-  ['party', 'Who owes you'], ['sent', 'Date invoiced'], ['age', 'Age'], ['meeting', 'Meeting'],
-  ['amount', 'Amount'], ['end', 'Meeting end date'],
+  ['party', 'Who owes you'], ['meeting', 'Meeting'], ['end', 'Meeting end date'],
+  ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
 
@@ -171,11 +170,13 @@ const InvoiceTracker: React.FC = () => {
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
                         <div className="font-semibold text-gray-900">{party.name}</div>
-                        <div className="mt-0.5 flex items-center gap-2 text-xs text-gray-500">
-                          <LineTypeBadge type={row.line.line_type} />
-                          {party.context && <span className="truncate" title={party.context}>{party.context}</span>}
-                        </div>
                       </td>
+                      <td role="cell" data-label="Meeting" className="px-4 py-3">
+                        <button onClick={() => navigate(`/commissions/${row.event.id}`)} className="font-medium text-blue-700 hover:underline text-left">
+                          {row.event.meeting_name}
+                        </button>
+                      </td>
+                      <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
                       <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date)}</td>
                       <td role="cell" data-label="Age" className="px-4 py-3 whitespace-nowrap">
                         {age == null ? (
@@ -186,14 +187,7 @@ const InvoiceTracker: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td role="cell" data-label="Meeting" className="px-4 py-3">
-                        <button onClick={() => navigate(`/commissions/${row.event.id}`)} className="font-medium text-blue-700 hover:underline text-left">
-                          {row.event.meeting_name}
-                        </button>
-                        {row.event.client_company_name && <div className="mt-0.5 text-xs text-gray-500">{row.event.client_company_name}</div>}
-                      </td>
                       <td role="cell" data-label="Amount" className="px-4 py-3 text-right font-semibold tabular-nums text-gray-900">{formatWholeDollars(Number(row.line.commission_amount || 0))}</td>
-                      <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
                       <td role="cell" data-label="Notes" className="px-4 py-3">
                         <NotesButton count={noteCount} onOpen={() => setSelected(row)} />
                       </td>

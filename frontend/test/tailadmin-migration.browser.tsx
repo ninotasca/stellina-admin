@@ -281,7 +281,9 @@ async function run() {
   const firstPeriod = document.querySelector('tbody th')?.textContent
   check(firstPeriod?.includes('Q4'), 'Commission periods are not in calendar order')
   await fit(1440)
-  commissionApi.listEvents = async () => [data[0], {
+  commissionApi.listEvents = async () => [{
+    ...data[0], line_items: [{ ...data[0].line_items[0], resort_hotel: 'Fixture hotel', company_name: 'Fixture hotel vendor' }],
+  }, {
     ...data[1], line_items: [{ ...data[1].line_items[0], payment_status: 'invoiced' }],
   }]
   commissionApi.listLineItemNotes = async id => id === 'spring-line' ? [{
@@ -291,6 +293,11 @@ async function run() {
   await render('/invoices', 'Fixture hotel')
   commissionApi.listEvents = async () => data
   commissionApi.listLineItemNotes = async () => []
+  check([...document.querySelectorAll('thead th')].map(cell => cell.textContent?.trim()).join(',') ===
+    'Who owes you,Meeting,Meeting end date,Date invoiced,Age,Amount,Notes', 'Invoice columns are out of order')
+  check(document.querySelector('tbody [data-label="Who owes you"]')?.textContent?.trim() === 'Fixture hotel' &&
+    document.querySelector('tbody [data-label="Meeting"]')?.textContent?.trim() === 'Spring summit',
+    'The payer and meeting cells must contain only the primary names')
   await fit(320)
   click('Amount')
   check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount', 'Invoice sorting is missing')
