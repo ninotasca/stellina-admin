@@ -156,6 +156,13 @@ async function run() {
   check(hotelBadge && dmcBadge && linesCell?.textContent?.trim() === 'hoteldmc' &&
     dmcBadge.getBoundingClientRect().top >= hotelBadge.getBoundingClientRect().bottom,
     'Lines should stack the hotel and DMC badges with no count')
+  function checkCompactBadges() {
+    check([hotelBadge!, dmcBadge!].every(badge => {
+      const style = getComputedStyle(badge)
+      return style.whiteSpace === 'nowrap' && Number.parseFloat(style.fontSize) <= 10
+    }), 'Booking line badges must use compact text on a single line')
+  }
+  checkCompactBadges()
   check(paymentCell?.textContent?.includes('1Paid') && paymentCell.textContent.includes('1Invoiced'),
     'Booking payment must retain its status counts')
   const singleLineCells = ['Status', 'Start', 'End'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
@@ -174,6 +181,7 @@ async function run() {
     getComputedStyle(firstDetail).backgroundColor !== getComputedStyle(secondDetail).backgroundColor,
     'Clicking a booking row must highlight it and show alternating detail stripes')
   await fit(320)
+  checkCompactBadges()
   check(singleLineCells.every(cell => getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'),
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)

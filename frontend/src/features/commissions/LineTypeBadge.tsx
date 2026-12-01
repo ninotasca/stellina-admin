@@ -7,7 +7,8 @@ export const LINE_TYPE_COLOR: Record<LineType, string> = {
   other: '#475569',
 }
 
-export function LineTypeBadge({ type, label }: { type: LineType; label?: string }) {
-  return <span className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-white"
+export function LineTypeBadge({ type, label, compact }: { type: LineType; label?: string; compact?: boolean }) {
+  const size = compact ? 'px-1.5 text-[0.625rem] leading-3' : 'px-2 text-xs'
+  return <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full py-0.5 font-semibold uppercase tracking-wide text-white ${size}`}
     style={{ backgroundColor: LINE_TYPE_COLOR[type] }} data-line-type={type}>{label ?? type}</span>
 }

@@ -614,7 +614,7 @@ const EventsView: React.FC<{
                     <td role="cell" data-label="Lines" className="px-3 py-2">
                       <div className="flex flex-col items-start gap-1">
                         {types.map((t) => (
-                          <LineTypeBadge key={t} type={t} />
+                          <LineTypeBadge key={t} type={t} compact />
                         ))}
                       </div>
                     </td>
