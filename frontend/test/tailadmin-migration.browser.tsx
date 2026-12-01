@@ -165,6 +165,10 @@ async function run() {
   checkCompactBadges()
   check(paymentCell?.textContent?.includes('1Paid') && paymentCell.textContent.includes('1Invoiced'),
     'Booking payment must retain its status counts')
+  const [firstPayment, secondPayment] = paymentCell!.firstElementChild!.children
+  check(firstPayment && secondPayment &&
+    secondPayment.getBoundingClientRect().top >= firstPayment.getBoundingClientRect().bottom,
+    'Mixed booking payment badges must stack vertically')
   const singleLineCells = ['Status', 'Start', 'End'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
   check(singleLineCells.every(cell => cell.getBoundingClientRect().width === 112 &&
     getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'), 'Booking status and date columns must have fixed widths and stay on one line')

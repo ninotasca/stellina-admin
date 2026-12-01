@@ -677,9 +677,9 @@ const PaymentRollupCell: React.FC<{ rollup: PaymentRollup }> = ({ rollup }) => {
     );
   }
   return (
-    <div className="flex gap-1 flex-wrap">
+    <div className="flex flex-col items-start gap-1">
       {rollup.detail.map((d) => (
-        <span key={d.status} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${PAYMENT_STATUS_BADGE[d.status]}`}>
+        <span key={d.status} className={`inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-medium ${PAYMENT_STATUS_BADGE[d.status]}`}>
           <span className="font-semibold">{d.count}</span>
           <span>{PAYMENT_STATUS_LABEL[d.status]}</span>
         </span>
