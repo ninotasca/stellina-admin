@@ -429,7 +429,7 @@ const CommissionDashboard: React.FC = () => {
                         {expanded && expandLines(period.lines).map((line, index) => <tr key={line.id} role="row" className="ta-period-detail"
                           data-stripe={index % 2 === 0 ? 'a' : 'b'}>
                           <th scope="row" role="rowheader" data-label="Booking">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2 ps-5 sm:ps-8">
                               <button type="button" onClick={() => navigate(`/commissions/${line.event.id}`)}
                                 className="text-left font-medium text-brand-700 hover:underline">{line.event.meeting_name}</button>
                               <LineTypeBadge type={line.line_type} />
