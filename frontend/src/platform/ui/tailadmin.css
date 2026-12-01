@@ -94,6 +94,9 @@
 .ta-expandable-row { cursor: pointer; }
 .ta-expandable-table { --ta-row-stripe-a: #f3f8ff; --ta-row-stripe-b: #e6f0ff; }
 .ta-expandable-table > tbody > .ta-expandable-row[data-expanded=true] { background: #cfe2ff; box-shadow: inset 0.25rem 0 #2563eb; font-weight: 700; }
+.ta-bookings-table > tbody > .ta-expandable-row[data-expanded=true] { font-weight: inherit; }
+.ta-booking-detail thead { background-color: #dbeafe; }
+.dark .ta-shell .ta-booking-detail thead { background-color: #253b59; }
 .ta-expandable-table > tbody > .ta-expanded-detail[data-stripe=a] { background: var(--ta-row-stripe-a); }
 .ta-expandable-table > tbody > .ta-expanded-detail[data-stripe=b] { background: var(--ta-row-stripe-b); }
 .ta-row-toggle-cell { width: 2.75rem; text-align: right; }

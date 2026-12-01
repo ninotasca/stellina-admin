@@ -208,7 +208,13 @@ async function run() {
   check(!singleLineRow.querySelector('[aria-expanded]') && !singleLineRow.nextElementSibling?.matches('.ta-booking-detail'),
     'A booking with one line must not expand')
   const closedBackground = getComputedStyle(springRow).backgroundColor
+  const bookingColumns = () => [...springRow.cells].map(cell => {
+    const { left, width } = cell.getBoundingClientRect()
+    return [left, width].join(':')
+  }).join(',')
+  const closedColumns = bookingColumns()
   flushSync(() => springRow.querySelector<HTMLElement>('[data-label="Company Name"]')!.click())
+  check(bookingColumns() === closedColumns, `Opening booking lines shifted columns from ${closedColumns} to ${bookingColumns()}`)
   const details = springRow.nextElementSibling?.querySelector('table')
   const [firstDetail, secondDetail] = Array.from(details?.tBodies[0]?.rows ?? [])
   check(bookingDisclosure.getAttribute('aria-expanded') === 'true' && firstDetail?.matches('.ta-expanded-detail[data-stripe="a"]') &&
@@ -219,6 +225,14 @@ async function run() {
     [...details.tHead.querySelectorAll('th')].map(label => label.textContent).join(',') ===
       'Vendor,Line Type,Revenue,Commission Rate,Commission,Payment',
     'Expanded booking details must have one unsortable header row')
+  const lightDetailHeader = getComputedStyle(details.tHead).backgroundColor
+  check(lightDetailHeader === 'rgb(219, 234, 254)' && lightDetailHeader !== getComputedStyle(firstDetail).backgroundColor,
+    'The detail header must have a distinct tint')
+  click('Use dark theme')
+  check(getComputedStyle(details.tHead).backgroundColor !== lightDetailHeader &&
+    getComputedStyle(details.tHead).backgroundColor !== getComputedStyle(firstDetail).backgroundColor,
+    'The detail header tint must stand out in dark mode')
+  click('Use light theme')
   const detailOffsets = (row: HTMLTableRowElement) => [...row.cells].map(cell => cell.getBoundingClientRect().left).join(',')
   check(detailOffsets(details.tHead.rows[0]) === detailOffsets(firstDetail) &&
     detailOffsets(firstDetail) === detailOffsets(secondDetail), 'Expanded booking detail columns must align')
@@ -230,10 +244,14 @@ async function run() {
   check(runningRow.nextElementSibling?.querySelector('table')?.tBodies[0]?.rows[0]?.cells[5]?.textContent === '—',
     'Expanded rows must hide Upcoming payments through the meeting end date')
   click('Collapse lines for Ends today', runningRow)
+  click('Collapse lines for Spring summit', springRow)
+  check(bookingColumns() === closedColumns, 'Closing booking lines shifted the parent columns')
+  click('Expand lines for Spring summit', springRow)
+  const reopenedDetails = springRow.nextElementSibling!.querySelector('table')!
   await fit(320)
-  const detailsScroll = details.parentElement!
+  const detailsScroll = reopenedDetails.parentElement!
   check(detailsScroll.scrollWidth > detailsScroll.clientWidth && getComputedStyle(detailsScroll).overflowX === 'auto' &&
-    getComputedStyle(details.tHead).display === 'table-header-group',
+    getComputedStyle(reopenedDetails.tHead!).display === 'table-header-group',
     'The narrow booking detail table must scroll within the row and keep its header')
   checkCompactBadges()
   checkBookingTotals()

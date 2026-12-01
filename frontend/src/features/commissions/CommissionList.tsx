@@ -534,7 +534,7 @@ const EventsView: React.FC<{
   const totalLabel = totalsAreFiltered ? 'Filtered Total' : 'Total';
   return (
     <TableFrame label="Booking results">
-        <table className="ta-table ta-expandable-table" role="table">
+        <table className="ta-table ta-expandable-table ta-bookings-table" role="table">
           <colgroup>
             <col span={2} />
             <col span={3} className="ta-bookings-fixed-column" />
@@ -607,9 +607,10 @@ const EventsView: React.FC<{
                   {open && (
                     <tr role="row" className="ta-booking-detail">
                       <td role="cell" colSpan={10}>
-                        <div className="overflow-x-auto ps-5 sm:ps-8" role="region" aria-label={`Commission lines for ${ev.meeting_name}`} tabIndex={0}>
+                        <div className="overflow-x-auto ps-5 [contain:inline-size] sm:ps-8" role="region"
+                          aria-label={`Commission lines for ${ev.meeting_name}`} tabIndex={0}>
                           <table className="ta-expandable-table w-full min-w-[40rem] table-fixed text-left text-xs">
-                            <thead className="bg-gray-50 text-gray-600">
+                            <thead className="text-gray-900">
                               <tr>
                                 <th scope="col" className="w-1/4 px-2 py-2">Vendor</th>
                                 <th scope="col" className="px-2 py-2">Line Type</th>
