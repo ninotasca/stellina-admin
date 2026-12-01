@@ -84,6 +84,7 @@
 .ta-table-wide .ta-table { table-layout: fixed; }
 @container ta-collection (width > 900px) {
   .ta-bookings-fixed-column { width: 7rem; }
+  .ta-booking-line-details { grid-template-columns: minmax(0, 2fr) repeat(5, minmax(0, 1fr)); }
 }
 .ta-projection-weighted { color: #6d28d9; }
 .ta-projection-paid { color: #166534; }

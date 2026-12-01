@@ -203,6 +203,10 @@ async function run() {
   check(document.querySelector('tbody tr [data-label="Company Name"]')?.textContent === 'Northstar Labs', 'Company Name did not sort')
   const bookingDisclosure = findButton('Expand lines for Spring summit', springRow)
   check(bookingDisclosure && bookingDisclosure.closest('td') === springRow.lastElementChild, 'The disclosure must be after Total')
+  const singleLineRow = findButton('Fall summit')!.closest('tr')!
+  flushSync(() => singleLineRow.querySelector<HTMLElement>('[data-label="Company Name"]')!.click())
+  check(!singleLineRow.querySelector('[aria-expanded]') && !singleLineRow.nextElementSibling?.matches('.ta-expanded-detail'),
+    'A booking with one line must not expand')
   const closedBackground = getComputedStyle(springRow).backgroundColor
   flushSync(() => springRow.querySelector<HTMLElement>('[data-label="Company Name"]')!.click())
   const firstDetail = springRow.nextElementSibling
@@ -211,6 +215,19 @@ async function run() {
     secondDetail?.matches('.ta-expanded-detail[data-stripe="b"]') && getComputedStyle(springRow).backgroundColor !== closedBackground &&
     getComputedStyle(firstDetail).backgroundColor !== getComputedStyle(secondDetail).backgroundColor,
     'Clicking a booking row must highlight it and show alternating detail stripes')
+  const detailLabels = (row: Element) => [...row.querySelectorAll('dt')].map(label => label.textContent).join(',')
+  check(detailLabels(firstDetail!) === 'Vendor,Line Type,Revenue,Commission Rate,Commission,Payment',
+    'Expanded booking details must use the requested fields and order')
+  const detailOffsets = (row: Element) => [...row.querySelectorAll('dt')].map(label => label.getBoundingClientRect().left).join(',')
+  check(detailOffsets(firstDetail!) === detailOffsets(secondDetail!), 'Expanded booking detail columns must align')
+  check(getComputedStyle(firstDetail!.querySelector('[data-line-type="hotel"]')!).fontSize === getComputedStyle(hotelBadge!).fontSize &&
+    firstDetail!.querySelector('dd:last-child span.bg-blue-100')?.textContent === 'Invoiced',
+    'Expanded booking lines must reuse the compact type and payment badges')
+  const runningRow = findButton('Ends today')!.closest('tr')!
+  click('Expand lines for Ends today', runningRow)
+  check(runningRow.nextElementSibling?.querySelector('dl > div:last-child dd')?.textContent === '—',
+    'Expanded rows must hide Upcoming payments through the meeting end date')
+  click('Collapse lines for Ends today', runningRow)
   await fit(320)
   checkCompactBadges()
   checkBookingTotals()

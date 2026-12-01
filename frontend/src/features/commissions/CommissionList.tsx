@@ -558,16 +558,16 @@ const EventsView: React.FC<{
           </thead>
           <tbody role="rowgroup">
             {sortedEvents.map(({ event: ev, lines }) => {
-              const hasLines = lines.length > 0;
-              const open = hasLines && openEvents.has(ev.id);
+              const canExpand = lines.length > 1;
+              const open = canExpand && openEvents.has(ev.id);
               const toggle = () => onToggleEvent(ev.id);
               const types = Array.from(new Set(lines.map((l) => l.line_type)));
               const total = sumCommission(lines);
               const r = bookingTablePayment(ev, lines, todayStart);
               return (
                 <React.Fragment key={ev.id}>
-                  <tr role="row" className={hasLines ? 'ta-expandable-row' : undefined}
-                    data-expanded={open ? 'true' : undefined} onClick={hasLines ? toggle : undefined}>
+                  <tr role="row" className={canExpand ? 'ta-expandable-row' : undefined}
+                    data-expanded={open ? 'true' : undefined} onClick={canExpand ? toggle : undefined}>
                     <th scope="row" role="rowheader" data-label="Meeting Name">
                       <button type="button" onClick={event => { event.stopPropagation(); onNavigateEvent(ev.id); }}
                         className="text-left font-semibold text-brand-700 hover:underline">
@@ -601,25 +601,27 @@ const EventsView: React.FC<{
                       <span className="whitespace-nowrap">{fmtMoney(total) || '—'}</span>
                     </td>
                     <td role="cell" className="ta-row-toggle-cell">
-                      {hasLines && <RowDisclosureButton label={`lines for ${ev.meeting_name}`} expanded={open} onToggle={toggle} />}
+                      {canExpand && <RowDisclosureButton label={`lines for ${ev.meeting_name}`} expanded={open} onToggle={toggle} />}
                     </td>
                   </tr>
                   {open && lines.map((line, index) => (
                     <tr key={line.id} role="row" className="ta-expanded-detail" data-stripe={index % 2 === 0 ? 'a' : 'b'}>
                       <td role="cell" colSpan={10}>
-                        <div className="space-y-2 ps-5 sm:ps-8">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium">{line.company_name || 'Unnamed vendor'}</span>
-                            <LineTypeBadge type={line.line_type} />
-                          </div>
-                          <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
-                            {[
-                              ['Arrival', fmtDate(line.arrival_date)], ['Departure', fmtDate(line.depart_date)],
-                              ['Payment', PAYMENT_STATUS_LABEL[line.payment_status]], ['Revenue', fmtMoney(line.revenue)],
-                              ['Commission rate', fmtPercent(line.commission_pct)], ['Commission', fmtMoney(line.commission_amount)],
-                            ].map(([label, value]) => <div key={label}><dt className="font-semibold text-gray-600">{label}</dt><dd>{value || '—'}</dd></div>)}
-                          </dl>
-                        </div>
+                        <dl className="ta-booking-line-details grid grid-cols-2 items-start gap-x-4 gap-y-2 ps-5 text-xs tabular-nums sm:grid-cols-3 sm:ps-8">
+                          {([
+                            ['Vendor', (line.line_type === 'hotel' ? line.resort_hotel || line.company_name : line.company_name) || 'Unnamed vendor'],
+                            ['Line Type', <LineTypeBadge type={line.line_type} compact />],
+                            ['Revenue', <span className="whitespace-nowrap">{fmtMoney(line.revenue) || '—'}</span>],
+                            ['Commission Rate', <span className="whitespace-nowrap">{fmtPercent(line.commission_pct) || '—'}</span>],
+                            ['Commission', <span className="whitespace-nowrap">{fmtMoney(line.commission_amount) || '—'}</span>],
+                            ['Payment', <PaymentRollupCell rollup={bookingTablePayment(ev, [line], todayStart)} />],
+                          ] as const).map(([label, value]) => (
+                            <div key={label} className="min-w-0">
+                              <dt className="font-semibold text-gray-600">{label}</dt>
+                              <dd className="mt-1">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
                       </td>
                     </tr>
                   ))}
@@ -649,7 +651,7 @@ const PaymentRollupCell: React.FC<{ rollup: PaymentRollup }> = ({ rollup }) => {
   }
   if (rollup.detail.length === 1) {
     return (
-      <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${rollup.primaryClass}`}>
+      <span className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${rollup.primaryClass}`}>
         {rollup.primaryLabel}
       </span>
     );
