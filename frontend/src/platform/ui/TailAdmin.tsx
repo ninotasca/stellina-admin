@@ -13,6 +13,18 @@ export function SortHeader({ active, dir, onClick, right, children }: {
   </th>
 }
 
+export function RowDisclosureButton({ label, expanded, onToggle }: {
+  label: string; expanded: boolean; onToggle: () => void
+}) {
+  return <button type="button" className="ta-row-toggle" aria-expanded={expanded}
+    aria-label={`${expanded ? 'Collapse' : 'Expand'} ${label}`}
+    onClick={event => { event.stopPropagation(); onToggle() }}>
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </button>
+}
+
 export function dateOrder(value: string | null | undefined): number {
   const time = value ? Date.parse(value) : NaN
   return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY

@@ -139,8 +139,37 @@ async function run() {
   check(!document.querySelector('.ta-shell'), 'Protected shell must not mount while checking access')
   await render('/commissions/list', 'Access denied', 'authenticated', false)
   await render('/commissions/list', 'Sign in with Google', 'anonymous')
+  commissionApi.listEvents = async () => [{
+    ...data[0], client_company_name: 'Zenith Group', line_items: [
+      ...data[0].line_items, { ...data[0].line_items[0], id: 'spring-dmc', line_type: 'dmc', payment_status: 'paid' },
+    ],
+  }, data[1]]
   await render('/commissions/list', 'Spring summit')
+  commissionApi.listEvents = async () => data
+  check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
+    'Meeting Name,Company Name,Status,Start,End,Location,Lines,Payment,Total', 'Bookings columns are out of order')
+  const springRow = findButton('Spring summit')!.closest('tr')!
+  const linesCell = springRow.querySelector('[data-label="Lines"]')
+  const paymentCell = springRow.querySelector('[data-label="Payment"]')
+  check(linesCell?.querySelector('.tabular-nums')?.textContent === '2' &&
+    linesCell.querySelector('[data-line-type="hotel"]') && linesCell.querySelector('[data-line-type="dmc"]') &&
+    paymentCell?.textContent?.includes('1Paid') && paymentCell.textContent.includes('1Invoiced'),
+    'Booking lines and payment must retain their count and status rollups')
+  click('Company Name')
+  check(document.querySelector('tbody tr [data-label="Company Name"]')?.textContent === 'Northstar Labs', 'Company Name did not sort')
+  const bookingDisclosure = findButton('Expand lines for Spring summit', springRow)
+  check(bookingDisclosure && bookingDisclosure.closest('td') === springRow.lastElementChild, 'The disclosure must be after Total')
+  const closedBackground = getComputedStyle(springRow).backgroundColor
+  flushSync(() => springRow.querySelector<HTMLElement>('[data-label="Company Name"]')!.click())
+  const firstDetail = springRow.nextElementSibling
+  const secondDetail = firstDetail?.nextElementSibling
+  check(bookingDisclosure.getAttribute('aria-expanded') === 'true' && firstDetail?.matches('.ta-expanded-detail[data-stripe="a"]') &&
+    secondDetail?.matches('.ta-expanded-detail[data-stripe="b"]') && getComputedStyle(springRow).backgroundColor !== closedBackground &&
+    getComputedStyle(firstDetail).backgroundColor !== getComputedStyle(secondDetail).backgroundColor,
+    'Clicking a booking row must highlight it and show alternating detail stripes')
   await fit(320)
+  click('Collapse lines for Spring summit', springRow)
+  check(!springRow.nextElementSibling?.matches('.ta-expanded-detail'), 'The trailing booking chevron did not collapse the row')
   check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')
   click('Open navigation')
   check(document.querySelector('dialog[open]'), 'Drawer did not open')
@@ -235,8 +264,8 @@ async function run() {
   check(legend().map(node => node.textContent).join(',') === 'Invoiced', 'Chart legend did not update with the selected stages')
   click('Paid', filterArea)
   await fit(320)
-  const periodRow = document.querySelector<HTMLTableRowElement>('.ta-period-disclosure')!
-  const expander = periodRow.querySelector<HTMLButtonElement>('.ta-period-chevron')!
+  const periodRow = document.querySelector<HTMLTableRowElement>('.ta-expandable-row')!
+  const expander = periodRow.querySelector<HTMLButtonElement>('.ta-row-toggle')!
   const collapsedColor = getComputedStyle(periodRow).backgroundColor
   flushSync(() => periodRow.querySelector<HTMLElement>('[data-label="Total"]')!.click())
   check(expander.getAttribute('aria-expanded') === 'true' && periodRow.nextElementSibling?.querySelector('[data-line-type="hotel"]') &&
@@ -245,7 +274,7 @@ async function run() {
     const first = periodRow.nextElementSibling
     const second = first?.nextElementSibling
     const third = second?.nextElementSibling
-    check(first?.matches('.ta-period-detail') && second?.matches('.ta-period-detail') && third?.matches('.ta-period-detail'),
+    check(first?.matches('.ta-expanded-detail') && second?.matches('.ta-expanded-detail') && third?.matches('.ta-expanded-detail'),
       'The expanded period should have three detail rows')
     const [headingColor, firstColor, secondColor, thirdColor] = [periodRow, first!, second!, third!].map(row => getComputedStyle(row).backgroundColor)
     check(firstColor === thirdColor && firstColor !== secondColor && headingColor !== firstColor && headingColor !== secondColor,
@@ -264,7 +293,7 @@ async function run() {
   click('Use light theme')
   check(!document.documentElement.classList.contains('dark') && localStorage.getItem(themeKey) === 'light', 'Light theme did not restore')
   flushSync(() => expander.click())
-  check(expander.getAttribute('aria-expanded') === 'false' && !periodRow.nextElementSibling?.matches('.ta-period-detail'),
+  check(expander.getAttribute('aria-expanded') === 'false' && !periodRow.nextElementSibling?.matches('.ta-expanded-detail'),
     'The trailing chevron did not collapse the period')
   await fit(320)
   click('Advanced filters', filterArea)

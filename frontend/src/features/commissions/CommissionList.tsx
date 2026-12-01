@@ -3,7 +3,7 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
-import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame, ViewSelect } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, ViewSelect } from '../../platform/ui/TailAdmin';
 import { downloadCSV, timestampedFilename } from './csv';
 import { formatWholeDollars } from '../../platform/ui/currency';
 import { parseLocalDate } from '../../platform/ui/date';
@@ -97,17 +97,6 @@ const fmtDate = (v: string | null | undefined) => {
   return parseLocalDate(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
 };
 
-const fmtDateTime = (v: string | null | undefined) => {
-  if (!v) return '';
-  return new Date(v).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: '2-digit',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-};
-
 const eventLocation = (ev: CommissionEventWithLineItems): string => {
   if (ev.destinations && ev.destinations.length) return ev.destinations.join(' · ');
   return ev.destination || '';
@@ -193,7 +182,7 @@ const PRESETS: { key: PresetKey; label: string; description: string }[] = [
 
 
 // Sort keys per view
-type EventSortKey = 'meeting' | 'status' | 'bookedAt' | 'location' | 'start' | 'end' | 'lineCount' | 'payment' | 'total';
+type EventSortKey = 'meeting' | 'company' | 'status' | 'location' | 'start' | 'end' | 'lineCount' | 'payment' | 'total';
 type LineSortKey = 'meeting' | 'type' | 'vendor' | 'arrival' | 'depart' | 'payment' | 'commission';
 type ExpandedSortKey = 'meeting' | 'type' | 'vendor' | 'resort' | 'booking' | 'arrival' | 'depart' | 'revenue' | 'pct' | 'commission' | 'paymentStatus' | 'invoiceSent' | 'paidDate';
 
@@ -339,8 +328,8 @@ const CommissionList: React.FC = () => {
       const totalB = sumCommission(b.lines);
       switch (key) {
         case 'meeting': cmp = ea.meeting_name.localeCompare(eb.meeting_name); break;
+        case 'company': cmp = (ea.client_company_name || '').localeCompare(eb.client_company_name || ''); break;
         case 'status': cmp = (BOOKING_STATUS_RANK[ea.booking_status] || 0) - (BOOKING_STATUS_RANK[eb.booking_status] || 0); break;
-        case 'bookedAt': return compareDates(ea.booked_at, eb.booked_at, dir);
         case 'location': cmp = eventLocation(ea).localeCompare(eventLocation(eb)); break;
         case 'start': return compareDates(ea.arrival_date, eb.arrival_date, dir);
         case 'end': return compareDates(ea.depart_date, eb.depart_date, dir);
@@ -462,7 +451,7 @@ const CommissionList: React.FC = () => {
     });
   };
 
-  const onEventSort = (key: EventSortKey) => setEventSort((prev) => flipDir(key, prev.key, prev.dir, { total: 'desc', start: 'asc', end: 'asc', bookedAt: 'desc', lineCount: 'desc' }));
+  const onEventSort = (key: EventSortKey) => setEventSort((prev) => flipDir(key, prev.key, prev.dir, { total: 'desc', start: 'asc', end: 'asc', lineCount: 'desc' }));
   const onLineSort = (key: LineSortKey) => setLineSort((prev) => flipDir(key, prev.key, prev.dir, { commission: 'desc', arrival: 'asc', depart: 'asc' }));
   const onExpandedSort = (key: ExpandedSortKey) => setExpandedSort((prev) => flipDir(key, prev.key, prev.dir, { commission: 'desc', revenue: 'desc', arrival: 'asc', depart: 'asc' }));
 
@@ -570,51 +559,46 @@ const EventsView: React.FC<{
   const grandTotal = sortedEvents.reduce((sum, { lines }) => sum + sumCommission(lines), 0);
   const totalLabel = totalsAreFiltered ? 'Filtered Total' : 'Total';
   return (
-    <TableFrame label="Booking results" wide>
-        <table className="ta-table" role="table">
+    <TableFrame label="Booking results">
+        <table className="ta-table ta-expandable-table" role="table">
           <thead role="rowgroup" className="bg-gray-50">
             <tr role="row">
-              <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting</SortHeader>
+              <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting Name</SortHeader>
+              <SortHeader active={sort.key === 'company'} dir={sort.dir} onClick={() => onSort('company')}>Company Name</SortHeader>
               <SortHeader active={sort.key === 'status'} dir={sort.dir} onClick={() => onSort('status')}>Status</SortHeader>
-              <SortHeader active={sort.key === 'bookedAt'} dir={sort.dir} onClick={() => onSort('bookedAt')}>Booked At</SortHeader>
               <SortHeader active={sort.key === 'start'} dir={sort.dir} onClick={() => onSort('start')}>Start</SortHeader>
               <SortHeader active={sort.key === 'end'} dir={sort.dir} onClick={() => onSort('end')}>End</SortHeader>
               <SortHeader active={sort.key === 'location'} dir={sort.dir} onClick={() => onSort('location')}>Location</SortHeader>
               <SortHeader active={sort.key === 'lineCount'} dir={sort.dir} onClick={() => onSort('lineCount')}>Lines</SortHeader>
               <SortHeader active={sort.key === 'payment'} dir={sort.dir} onClick={() => onSort('payment')}>Payment</SortHeader>
               <SortHeader right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>{totalLabel}</SortHeader>
+              <th scope="col" role="columnheader" className="ta-row-toggle-cell"><span className="sr-only">Details</span></th>
             </tr>
           </thead>
-          <tbody role="rowgroup" className="divide-y divide-gray-200">
+          <tbody role="rowgroup">
             {sortedEvents.map(({ event: ev, lines }) => {
-              const open = openEvents.has(ev.id);
+              const hasLines = lines.length > 0;
+              const open = hasLines && openEvents.has(ev.id);
+              const toggle = () => onToggleEvent(ev.id);
               const types = Array.from(new Set(lines.map((l) => l.line_type)));
               const total = sumCommission(lines);
               const r = rollupPayment(ev, lines);
               return (
                 <React.Fragment key={ev.id}>
-                  <tr role="row"
-                    className={open ? 'bg-brand-50' : ''}
-                  >
-                    <td role="cell" data-label="Meeting" className="px-3 py-2">
-                      <div className="flex items-center gap-2">
-                        <button type="button" className="ta-icon-button" aria-label={`${open ? 'Hide' : 'Show'} lines for ${ev.meeting_name}`} aria-expanded={open}
-                          onClick={() => onToggleEvent(ev.id)}>{open ? '−' : '+'}</button>
-                        <button
-                          onClick={() => onNavigateEvent(ev.id)}
-                          className="text-blue-700 hover:underline font-medium text-left"
-                        >
-                          {ev.meeting_name}
-                        </button>
-                      </div>
-                      {ev.client_company_name && <div className="ml-5 text-xs text-gray-500">{ev.client_company_name}</div>}
-                    </td>
+                  <tr role="row" className={hasLines ? 'ta-expandable-row' : undefined}
+                    data-expanded={open ? 'true' : undefined} onClick={hasLines ? toggle : undefined}>
+                    <th scope="row" role="rowheader" data-label="Meeting Name">
+                      <button type="button" onClick={event => { event.stopPropagation(); onNavigateEvent(ev.id); }}
+                        className="text-left font-semibold text-brand-700 hover:underline">
+                        {ev.meeting_name}
+                      </button>
+                    </th>
+                    <td role="cell" data-label="Company Name" className="px-3 py-2 text-gray-700">{ev.client_company_name || '—'}</td>
                     <td role="cell" data-label="Status" className="px-3 py-2">
                       <span className={`inline-flex px-2 py-0.5 rounded text-xs font-medium ${BOOKING_STATUS_BADGE[ev.booking_status]}`}>
                         {ev.booking_status.replace('_', ' ')}
                       </span>
                     </td>
-                    <td role="cell" data-label="Booked At" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDateTime(ev.booked_at) || '—'}</td>
                     <td role="cell" data-label="Start" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.arrival_date) || '—'}</td>
                     <td role="cell" data-label="End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(ev.depart_date) || '—'}</td>
                     <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{eventLocation(ev) || '—'}</td>
@@ -630,25 +614,29 @@ const EventsView: React.FC<{
                       <PaymentRollupCell rollup={r} />
                     </td>
                     <td role="cell" data-label="Total" className="px-3 py-2 text-right font-medium tabular-nums">{fmtMoney(total) || '—'}</td>
+                    <td role="cell" className="ta-row-toggle-cell">
+                      {hasLines && <RowDisclosureButton label={`lines for ${ev.meeting_name}`} expanded={open} onToggle={toggle} />}
+                    </td>
                   </tr>
-                  {open && (
-                    <tr role="row" className="bg-gray-50/60">
-                      <td role="cell" colSpan={9} className="px-0 py-0">
-                        <ul className="grid gap-2 p-2 sm:grid-cols-2" aria-label="Booking lines">
-                          {lines.map(line => <li key={line.id} className="rounded-lg border border-gray-200 bg-white p-3">
-                            <p className="mb-2 font-semibold">{line.company_name || 'Unnamed vendor'} <LineTypeBadge type={line.line_type} /></p>
-                            <dl className="grid grid-cols-2 gap-2 text-xs">
-                              {[
-                                ['Arrival', fmtDate(line.arrival_date)], ['Departure', fmtDate(line.depart_date)],
-                                ['Payment', PAYMENT_STATUS_LABEL[line.payment_status]], ['Revenue', fmtMoney(line.revenue)],
-                                ['Commission rate', fmtPercent(line.commission_pct)], ['Commission', fmtMoney(line.commission_amount)],
-                              ].map(([label, value]) => <div key={label}><dt className="font-semibold text-gray-600">{label}</dt><dd>{value || '—'}</dd></div>)}
-                            </dl>
-                          </li>)}
-                        </ul>
+                  {open && lines.map((line, index) => (
+                    <tr key={line.id} role="row" className="ta-expanded-detail" data-stripe={index % 2 === 0 ? 'a' : 'b'}>
+                      <td role="cell" colSpan={10}>
+                        <div className="space-y-2 ps-5 sm:ps-8">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">{line.company_name || 'Unnamed vendor'}</span>
+                            <LineTypeBadge type={line.line_type} />
+                          </div>
+                          <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
+                            {[
+                              ['Arrival', fmtDate(line.arrival_date)], ['Departure', fmtDate(line.depart_date)],
+                              ['Payment', PAYMENT_STATUS_LABEL[line.payment_status]], ['Revenue', fmtMoney(line.revenue)],
+                              ['Commission rate', fmtPercent(line.commission_pct)], ['Commission', fmtMoney(line.commission_amount)],
+                            ].map(([label, value]) => <div key={label}><dt className="font-semibold text-gray-600">{label}</dt><dd>{value || '—'}</dd></div>)}
+                          </dl>
+                        </div>
                       </td>
                     </tr>
-                  )}
+                  ))}
                 </React.Fragment>
               );
             })}
@@ -661,6 +649,7 @@ const EventsView: React.FC<{
               <td role="cell" data-label="Total" className="px-3 py-2 text-right font-bold tabular-nums text-gray-900">
                 {fmtMoney(grandTotal) || '—'}
               </td>
+              <td role="cell" className="ta-row-toggle-cell" />
             </tr>
           </tfoot>
         </table>

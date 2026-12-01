@@ -82,17 +82,17 @@
 .dark .ta-projection-weighted { color: #c4b5fd; }
 .dark .ta-projection-paid { color: #86efac; }
 .dark .ta-projection-outstanding { color: #fdba74; }
-.ta-period-disclosure { cursor: pointer; }
-.ta-period-table { --ta-period-stripe-a: #f3f8ff; --ta-period-stripe-b: #e6f0ff; }
-.ta-period-table > tbody > .ta-period-disclosure[data-expanded=true] { background: #cfe2ff; box-shadow: inset 0.25rem 0 #2563eb; font-weight: 700; }
-.ta-period-table > tbody > .ta-period-detail[data-stripe=a] { background: var(--ta-period-stripe-a); }
-.ta-period-table > tbody > .ta-period-detail[data-stripe=b] { background: var(--ta-period-stripe-b); }
-.ta-period-action { width: 2.75rem; text-align: right; }
-.ta-period-chevron { @apply inline-grid h-8 w-8 place-items-center rounded-md text-brand-700 hover:bg-white/70; }
-.ta-period-chevron[aria-expanded=true] svg { transform: rotate(90deg); }
+.ta-expandable-row { cursor: pointer; }
+.ta-expandable-table { --ta-row-stripe-a: #f3f8ff; --ta-row-stripe-b: #e6f0ff; }
+.ta-expandable-table > tbody > .ta-expandable-row[data-expanded=true] { background: #cfe2ff; box-shadow: inset 0.25rem 0 #2563eb; font-weight: 700; }
+.ta-expandable-table > tbody > .ta-expanded-detail[data-stripe=a] { background: var(--ta-row-stripe-a); }
+.ta-expandable-table > tbody > .ta-expanded-detail[data-stripe=b] { background: var(--ta-row-stripe-b); }
+.ta-row-toggle-cell { width: 2.75rem; text-align: right; }
+.ta-row-toggle { @apply inline-grid h-8 w-8 place-items-center rounded-md text-brand-700 hover:bg-white/70; }
+.ta-row-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
 @container ta-collection (max-width: 900px) {
-  .ta-period-table .ta-period-action:empty { display: none; }
-  .ta-period-table .ta-period-action { grid-column: 1 / -1; width: auto; text-align: right; }
+  .ta-expandable-table .ta-row-toggle-cell:empty { display: none; }
+  .ta-expandable-table .ta-row-toggle-cell { grid-column: 1 / -1; width: auto; text-align: right; }
 }
 
 /* The theme button uses the same TailAdmin tokens and dimensions as Sports. */
@@ -125,10 +125,10 @@
 .dark :is(.ta-shell, .ta-auth) :where(.text-gray-900, .text-gray-800) { color: #f2f4f7; }
 .dark :is(.ta-shell, .ta-auth) :where(.text-gray-700, .text-gray-600, .text-gray-500, .text-gray-400,
   .ta-control, .ta-menu-item, .ta-field, .ta-chip, .ta-account-menu-link, .ta-table, .ta-table > thead, .ta-icon-button) { color: #d0d5dd; }
-.dark .ta-shell :where(.text-brand-700:not(.bg-brand-100):not(.bg-brand-50), .ta-options button, .ta-period-chevron),
+.dark .ta-shell :where(.text-brand-700:not(.bg-brand-100):not(.bg-brand-50), .ta-options button, .ta-row-toggle),
 .dark .ta-shell :where(a, button):is(.text-blue-600, .text-blue-700):not([class*="bg-blue"]) { color: #a0c3ca; }
 .dark .ta-shell .ta-menu-item:hover, .dark .ta-shell .ta-account-menu-link:hover,
-.dark .ta-shell .ta-table > tbody > tr:hover, .dark .ta-shell .ta-period-chevron:hover,
+.dark .ta-shell .ta-table > tbody > tr:hover, .dark .ta-shell .ta-row-toggle:hover,
 .dark .ta-shell .ta-icon-button:hover { background-color: #1d2939; color: #f2f4f7; }
 .dark .ta-shell .ta-menu-item[aria-current=page], .dark .ta-shell .ta-menu-item[data-current=true],
 .dark .ta-shell .ta-chip[aria-pressed=true] { background-color: #243e48; border-color: #487985; color: #e4f2f4; }
@@ -137,10 +137,10 @@
   border-color: var(--ta-chip-color);
   color: #f2f4f7;
 }
-.dark .ta-period-table { --ta-period-stripe-a: #142339; --ta-period-stripe-b: #1b2e49; }
-.dark .ta-shell .ta-table > tbody > .ta-period-disclosure[data-expanded=true] { background-color: #28466f; box-shadow: inset 0.25rem 0 #60a5fa; }
-.dark .ta-shell .ta-table > tbody > .ta-period-detail:hover { background-color: var(--ta-period-stripe-a); }
-.dark .ta-shell .ta-table > tbody > .ta-period-detail[data-stripe=b]:hover { background-color: var(--ta-period-stripe-b); }
+.dark .ta-expandable-table { --ta-row-stripe-a: #142339; --ta-row-stripe-b: #1b2e49; }
+.dark .ta-shell .ta-table > tbody > .ta-expandable-row[data-expanded=true] { background-color: #28466f; box-shadow: inset 0.25rem 0 #60a5fa; }
+.dark .ta-shell .ta-table > tbody > .ta-expanded-detail:hover { background-color: var(--ta-row-stripe-a); }
+.dark .ta-shell .ta-table > tbody > .ta-expanded-detail[data-stripe=b]:hover { background-color: var(--ta-row-stripe-b); }
 .dark .ta-wordmark img { filter: none; }
 .dark .ta-shell .ta-sort-arrows i.active { border-bottom-color: #a0c3ca; }
 .dark .ta-shell .recharts-cartesian-axis-tick-value { fill: #d0d5dd; }

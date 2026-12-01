@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
-import { CollectionFilter, CollectionFilterBar, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, RowDisclosureButton, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { commissionApi } from './api';
 import { GroupingFooter } from './GroupingControls';
 import { LineTypeBadge } from './LineTypeBadge';
@@ -386,12 +386,12 @@ const CommissionDashboard: React.FC = () => {
             <section aria-label="Commission period breakdown" className="space-y-3">
               <h2 className="text-lg font-semibold text-gray-900">Period breakdown</h2>
               <TableFrame label="Commission period breakdown">
-                <table className="ta-table ta-period-table" role="table">
+                <table className="ta-table ta-expandable-table" role="table">
                   <thead role="rowgroup"><tr role="row">
                     <SortHeader active={sort.key === 'period'} dir={sort.dir} onClick={() => sortPeriods('period')}>Period</SortHeader>
                     {amountColumns.map(({ key, label }) => <SortHeader key={key} right active={sort.key === key}
                       dir={sort.dir} onClick={() => sortPeriods(key)}>{label}</SortHeader>)}
-                    <th scope="col" role="columnheader"><span className="sr-only">Details</span></th>
+                    <th scope="col" role="columnheader" className="ta-row-toggle-cell"><span className="sr-only">Details</span></th>
                   </tr></thead>
                   <tbody role="rowgroup">
                     {visibleRows.length === 0 && <tr role="row"><td colSpan={amountColumns.length + 2} className="ta-empty">No data for these filters.</td></tr>}
@@ -400,7 +400,7 @@ const CommissionDashboard: React.FC = () => {
                       const hasLines = period.lines.length > 0;
                       const toggle = () => setExpandedPeriod(previous => previous === period.period ? null : period.period);
                       return <React.Fragment key={period.period}>
-                        <tr role="row" className={hasLines ? 'ta-period-disclosure' : undefined}
+                        <tr role="row" className={hasLines ? 'ta-expandable-row' : undefined}
                           data-expanded={expanded && hasLines ? 'true' : undefined} onClick={hasLines ? toggle : undefined}>
                           <th scope="row" role="rowheader" data-label="Period">
                             {period.label}{hasLines && <span className="ml-2 text-xs font-normal text-gray-600">({period.lines.length})</span>}
@@ -408,17 +408,11 @@ const CommissionDashboard: React.FC = () => {
                           {amountColumns.map(({ key, label, color }) => <td key={key} role="cell" data-label={label} className="text-right tabular-nums">
                             {amountText(period[key], color)}
                           </td>)}
-                          <td role="cell" className="ta-period-action">
-                            {hasLines && <button type="button" className="ta-period-chevron" aria-expanded={expanded}
-                              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${period.label}`}
-                              onClick={event => { event.stopPropagation(); toggle(); }}>
-                              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                                <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>}
+                          <td role="cell" className="ta-row-toggle-cell">
+                            {hasLines && <RowDisclosureButton label={period.label} expanded={expanded} onToggle={toggle} />}
                           </td>
                         </tr>
-                        {expanded && expandLines(period.lines).map((line, index) => <tr key={line.id} role="row" className="ta-period-detail"
+                        {expanded && expandLines(period.lines).map((line, index) => <tr key={line.id} role="row" className="ta-expanded-detail"
                           data-stripe={index % 2 === 0 ? 'a' : 'b'}>
                           <th scope="row" role="rowheader" data-label="Booking">
                             <div className="flex flex-wrap items-center gap-2 ps-5 sm:ps-8">
@@ -431,7 +425,7 @@ const CommissionDashboard: React.FC = () => {
                             {amountText(key === 'total' || key === amountBucket(line.stage) ? line.commission : 0,
                               key === 'total' ? color : STAGE_COLOR[line.stage])}
                           </td>)}
-                          <td role="cell" className="ta-period-action" />
+                          <td role="cell" className="ta-row-toggle-cell" />
                         </tr>)}
                       </React.Fragment>;
                     })}
@@ -439,7 +433,7 @@ const CommissionDashboard: React.FC = () => {
                   {visibleRows.length > 0 && <tfoot role="rowgroup"><tr role="row" className="bg-gray-50 font-semibold">
                     <td role="cell">Total</td>
                     {amountColumns.map(({ key, label, color }) => <td key={key} role="cell" data-label={label} className="text-right tabular-nums">{amountText(grandTotals[key], color)}</td>)}
-                    <td role="cell" className="ta-period-action" />
+                    <td role="cell" className="ta-row-toggle-cell" />
                   </tr></tfoot>}
                 </table>
               </TableFrame>
