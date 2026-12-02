@@ -18,9 +18,8 @@ const invoiceColumns = [
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
-const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) =>
-  ({ value: key, label: key === 'needs_invoice' ? 'Awaiting Invoice' : label }));
-const defaultLifecycleStage: BookingLifecycleStage = 'needs_invoice';
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
+const defaultLifecycleStage: BookingLifecycleStage = 'awaiting_payment';
 const invoiceFilterDescriptions: Partial<Record<BookingLifecycleStage, string>> = {
   completed: 'Commission lines marked Paid.',
   awaiting_payment: 'Sent invoices that are still unpaid, including those sent before the meeting ends.',
@@ -149,7 +148,7 @@ const InvoiceTracker: React.FC = () => {
 
       <section className="ta-panel" aria-label="Invoice filters">
         <CollectionFilterBar wrap filters={QUICK_BOOKING_LIFECYCLE_STAGES.map(({ key, label, color, rule }) => ({
-          label: key === 'needs_invoice' ? 'Awaiting Invoice' : label,
+          label,
           description: invoiceFilterDescriptions[key] ?? rule,
           colors: [color],
           active: lifecycle.has(key),

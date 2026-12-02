@@ -461,21 +461,22 @@ async function run() {
     id: 'invoice-note', parent_type: 'line_item', parent_id: id, body: 'Invoice follow-up',
     author_id: null, author_name: null, created_at: `${year}-03-08T12:00:00Z`,
   }] : []
-  await render('/invoices', 'Fixture hotel')
+  await render('/invoices', 'Future meeting with invoice')
   check(!document.querySelector('main input[type="search"]'), 'Invoice Tracker still has a search field')
   const invoiceFilters = document.querySelector('[aria-label="Invoice filters"]')!
   const invoiceRows = () => [...document.querySelectorAll('tbody > tr')]
-  check([...invoiceFilters.querySelectorAll('.ta-chip[aria-pressed="true"]')].map(chip => chip.textContent).join(',') === 'Awaiting Invoice' &&
-    invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
-    'Awaiting Invoice must be the only default filter and show only unbilled lines')
+  check([...invoiceFilters.querySelectorAll('.ta-chip[aria-pressed="true"]')].map(chip => chip.textContent).join(',') === 'Awaiting Payment' &&
+    invoiceRows().length === 1 && invoiceRows()[0].querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days',
+    'Awaiting Payment must be the only default filter, including invoices sent before the meeting')
+  check(!findButton('Awaiting Invoice', invoiceFilters), 'Invoice Tracker must use the established lifecycle names')
   click('Completed', invoiceFilters)
   check(invoiceRows().some(row => row.textContent?.includes('Paid fixture hotel') &&
     row.querySelector('[data-label="Age"]')?.textContent === 'Paid'), 'Paid invoice lines must show a Paid badge instead of an age')
   click('Completed', invoiceFilters)
   click('Awaiting Payment', invoiceFilters)
-  check(invoiceRows().some(row => row.textContent?.includes('Future meeting with invoice') &&
-    row.querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days'), 'Awaiting Payment must include unpaid invoices sent before the meeting')
-  click('Awaiting Payment', invoiceFilters)
+  click('Needs Invoice', invoiceFilters)
+  check(invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
+    'Needs Invoice must show only unbilled lines')
   await tick()
   commissionApi.listEvents = async () => data
   commissionApi.listLineItemNotes = async () => []
