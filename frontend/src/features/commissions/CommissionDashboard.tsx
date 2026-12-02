@@ -117,7 +117,7 @@ const CommissionDashboard: React.FC = () => {
   const currentYear = today.getFullYear();
   const defaultYears = defaultCommissionYears(today);
 
-  const [grouping, setGrouping] = useState<Grouping>('quarter');
+  const [grouping, setGrouping] = useState<Grouping>('year');
   const [dateBasis, setDateBasis] = useState<DateBasis>('start_date');
   const [stageFilter, setStageFilter] = useState<Set<Stage> | null>(new Set(ACTIVE_STAGES));
   const [typeFilter, setTypeFilter] = useState<Set<LineType> | null>(null);
@@ -172,14 +172,6 @@ const CommissionDashboard: React.FC = () => {
     .sort((a, b) => a - b)
     .map(year => ({ value: String(year), label: String(year) }));
 
-  const axis = useMemo(() => {
-    if (yearFilter === null) return buildPeriodAxis(availableYears, grouping);
-    const periods = buildPeriodAxis([...yearFilter].filter(year => year !== 'future').map(Number), grouping);
-    if (!yearFilter.has('future')) return periods;
-    const futureYears = availableYears.filter(year => year > currentYear);
-    return [...new Set([...periods, ...buildPeriodAxis(futureYears, grouping)])].sort();
-  }, [availableYears, grouping, yearFilter, currentYear]);
-
   const visibleRows: FlatRow[] = useMemo(() => {
     return allRows.filter((r) => {
       if (dateBasis === 'booked_at' && r.event.booking_status !== 'definite') return false;
@@ -192,6 +184,19 @@ const CommissionDashboard: React.FC = () => {
       return yearFilter.has(String(year)) || (yearFilter.has('future') && year > currentYear);
     });
   }, [allRows, dateBasis, stageFilter, typeFilter, yearFilter, currentYear]);
+
+  const axis = useMemo(() => {
+    if (yearFilter === null) return buildPeriodAxis(availableYears, grouping);
+    const years = new Set([...yearFilter].filter(year => year !== 'future').map(Number));
+    if (yearFilter.has('future')) {
+      for (const row of visibleRows) {
+        if (!row.basisDate) continue;
+        const year = new Date(row.basisDate).getUTCFullYear();
+        if (year > currentYear) years.add(year);
+      }
+    }
+    return buildPeriodAxis([...years], grouping);
+  }, [availableYears, visibleRows, grouping, yearFilter, currentYear]);
 
   // KPIs — all derived from visibleRows so they respect every active filter (year included)
   const kpis = useMemo(() => {

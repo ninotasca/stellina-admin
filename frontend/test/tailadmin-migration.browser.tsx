@@ -17,7 +17,7 @@ const year = today.getFullYear()
 const hotel = (name: string, status: HotelConsidered['status'], is_selected = false): HotelConsidered => ({
   id: name, name, status, is_selected, notes: null, created_at: '', updated_at: '',
 })
-const expectedYears = (today.getMonth() >= 9 ? [year, year + 1] : [year]).join(',')
+const expectedYears = `Future,${year}`
 const checkedOptions = (control: ParentNode) => [...control.querySelectorAll('label:has(input:checked)')].map(label => label.textContent?.trim()).join(',')
 const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].map(([id, meeting_name, month]) => ({
   id, meeting_name, booking_status: 'definite', destinations: ['Austin, TX'], destination: 'Austin, TX',
@@ -351,7 +351,15 @@ async function run() {
       ...data[0].line_items[0], id: `spring-${line_type}`, line_type, commission_amount: '0',
     })),
   ] }
-  commissionApi.listEvents = async () => [springWithThreeLines, data[1], future]
+  commissionApi.listEvents = async () => [springWithThreeLines, data[1], future, {
+    ...future, id: 'distant-future', line_items: [{ ...future.line_items[0], id: 'distant-line', arrival_date: `${year + 4}-02-08` }],
+  }, {
+    ...future, id: 'cancelled-future', booking_status: 'cancelled', line_items: [
+      { ...future.line_items[0], id: 'cancelled-line', arrival_date: `${year + 5}-02-08` },
+    ],
+  }, {
+    ...future, id: 'past', line_items: [{ ...future.line_items[0], id: 'past-line', arrival_date: `${year - 1}-02-08` }],
+  }]
   await render('/commissions', 'Period breakdown')
   commissionApi.listEvents = async () => data
   await fit(1440)
@@ -359,16 +367,22 @@ async function run() {
   const icon = filterArea.querySelector('[data-quick-filter-icon]')
   check(icon?.getAttribute('aria-hidden') === 'true' && !icon.hasAttribute('tabindex'), 'FUX-FLT-003: the leading funnel must be decorative')
   const yearControl = filterArea.querySelector('.ta-multi-quick')!
-  check(checkedOptions(yearControl) === expectedYears, 'The year dropdown did not select the seasonal defaults')
+  check(checkedOptions(yearControl) === expectedYears, 'The year dropdown must default to the current year and Future')
   check(yearControl.previousElementSibling?.textContent === '|' &&
     Boolean(yearControl.parentElement?.previousElementSibling?.querySelector('button')), 'Status chips must precede the year separator and dropdown')
-  check([...yearControl.querySelectorAll('label')].map(node => node.textContent?.trim()).join(',') === `Future,${year},${year + 1},${year + 2}`,
+  check([...yearControl.querySelectorAll('label')].map(node => node.textContent?.trim()).join(',') ===
+    `Future,${year - 1},${year},${year + 1},${year + 2},${year + 4},${year + 5}`,
     'Future must precede the chronologically ordered individual years')
+  const periodLabels = () => [...document.querySelectorAll('tbody > tr > [data-label="Period"]')]
+    .map(cell => cell.firstChild?.textContent).join(',')
+  check(document.querySelector<HTMLSelectElement>('[aria-label="Chart grouping controls"] label:last-child select')?.value === 'year' &&
+    periodLabels() === `${year},${year + 2},${year + 4}`, 'Default annual periods must include only the current year and populated future years')
   yearControl.querySelector('summary')?.click()
   flushSync(() => yearControl.querySelector<HTMLInputElement>('label input')?.click())
   await tick()
-  check(document.querySelector('tbody')?.textContent?.includes(`${year + 2}-Q1`), 'Future did not include a booking two years out')
-  const pipelineRow = [...document.querySelectorAll('tbody > tr')].find(row => row.textContent?.includes(`${year + 2}-Q1`))
+  check(periodLabels() === String(year), 'Deselecting Future should leave the current year')
+  flushSync(() => yearControl.querySelector<HTMLInputElement>('label input')?.click())
+  const pipelineRow = [...document.querySelectorAll('tbody > tr')].find(row => row.querySelector('[data-label="Period"]')?.firstChild?.textContent === String(year + 2))
   check(pipelineRow?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,250' &&
     pipelineRow.querySelector('[data-label="Other"]')?.textContent === '—', 'Pipeline and Other double-counted a tentative commission')
   yearControl.querySelector('summary')?.click()
@@ -378,20 +392,21 @@ async function run() {
     'The wide layout should not duplicate Year in Advanced')
   check(advanced.textContent?.includes('On Hold'), 'Deal Stage omitted individual statuses')
   click('Clear filters', advanced)
-  check(checkedOptions(yearControl) === expectedYears, 'Clear did not restore the seasonal defaults')
+  check(checkedOptions(yearControl) === expectedYears, 'Clear did not restore current year and Future')
   click('Advanced filters', filterArea)
   const legend = () => [...document.querySelectorAll<HTMLElement>('.recharts-legend-item-text')]
   for (let i = 0; i < 20 && legend().length === 0; i++) await tick()
-  check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Paid',
+  check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Paid,Tentative',
     'Chart legend includes a stage with no plotted data')
   const paidColor = findButton('Paid', filterArea)?.style.getPropertyValue('--ta-chip-color')
   for (const item of legend()) {
-    const swatch = findButton(item.textContent || '', filterArea)?.querySelector<HTMLElement>('.ta-chip-swatches > span')
-    check(swatch?.style.backgroundColor === item.style.color, 'Quick-filter and chart colors do not match')
+    const chip = findButton(item.textContent === 'Tentative' ? 'Other' : item.textContent || '', filterArea)
+    check([...chip?.querySelectorAll<HTMLElement>('.ta-chip-swatches > span') ?? []]
+      .some(swatch => swatch.style.backgroundColor === item.style.color), 'Quick-filter and chart colors do not match')
   }
   click('Paid', filterArea)
   await tick()
-  check(legend().map(node => node.textContent).join(',') === 'Invoiced', 'Chart legend did not update with the selected stages')
+  check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Tentative', 'Chart legend did not update with the selected stages')
   click('Paid', filterArea)
   await fit(320)
   const periodRow = document.querySelector<HTMLTableRowElement>('.ta-expandable-row')!
@@ -437,8 +452,10 @@ async function run() {
     'Chart grouping controls must follow the chart')
   click('Period', document.querySelector('table')!)
   check(document.querySelector('th[aria-sort=descending]')?.textContent?.trim() === 'Period', 'Commission period did not sort via its header')
+  check(periodLabels() === `${year + 4},${year + 2},${year}`, 'Commission years did not sort chronologically')
+  select('Period', 'quarter')
   const firstPeriod = document.querySelector('tbody th')?.textContent
-  check(firstPeriod?.includes('Q4'), 'Commission periods are not in calendar order')
+  check(firstPeriod?.includes(`${year + 4}-Q4`), 'Manual quarter view did not preserve chronological sorting')
   await fit(1440)
   commissionApi.listEvents = async () => [{
     ...data[0], arrival_date: dateInDays(-40), depart_date: dateInDays(-35), line_items: [{
