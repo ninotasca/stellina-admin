@@ -760,9 +760,18 @@ async function run() {
   const homeAwaitingPayment = {
     ...data[1], id: 'home-payment', meeting_name: 'Meeting with an unpaid invoice', arrival_date: dateInDays(-60), depart_date: dateInDays(-58),
     line_items: [{ ...data[1].line_items[0], id: 'unpaid-dmc', line_type: 'dmc' as const,
-      company_name: 'CONNECT', payment_status: 'invoiced' as const, invoice_sent_date: dateInDays(-28) }],
+      company_name: 'CONNECT', payment_status: 'invoiced' as const, invoice_sent_date: dateInDays(-28) },
+    { ...data[1].line_items[0], id: 'unpaid-hotel', resort_hotel: 'Fixture Resort',
+      payment_status: 'invoiced' as const, invoice_sent_date: todayDate }],
   }
-  commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment]
+  const homeUndatedInvoice = {
+    ...homeAwaitingPayment, id: 'home-missing-invoice-date', meeting_name: 'Meeting with no invoice date',
+    line_items: [
+      { ...homeAwaitingPayment.line_items[0], id: 'undated-dmc', company_name: 'AMSTAR', invoice_sent_date: null },
+      { ...homeAwaitingPayment.line_items[1], id: 'paid-hotel', resort_hotel: 'Already Paid Hotel', payment_status: 'paid' as const },
+    ],
+  }
+  commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment, homeUndatedInvoice]
   await render('/dashboard', 'Meeting with an unpaid invoice')
   const homeSpring = document.querySelector('main a[href="/commissions/spring"]')
   const homeFall = document.querySelector('main a[href="/commissions/fall"]')
@@ -777,6 +786,15 @@ async function run() {
     awaitingPaymentCard.textContent.includes('Northstar Labs') &&
     [...awaitingPaymentCard.querySelectorAll('time')].map(time => time.dateTime).join(',') === `${dateInDays(-58)},${dateInDays(-28)}`,
     'Clickable invoice cards must lead with the payer and show the client, meeting end, and invoiced date')
+  const sameMeetingCards = [...document.querySelectorAll('[aria-label="Awaiting Payment"] li > a[href="/commissions/home-payment"]')]
+  check(sameMeetingCards.length === 2 && sameMeetingCards[1].textContent?.startsWith('Fixture Resort') &&
+    sameMeetingCards[1].lastElementChild?.lastElementChild?.textContent === 'Age0 days',
+    'Home must show a separate Awaiting Payment card for a hotel invoiced today')
+  const undatedCards = [...document.querySelectorAll('[aria-label="Awaiting Payment"] li > a[href="/commissions/home-missing-invoice-date"]')]
+  check(undatedCards.length === 1 && undatedCards[0].textContent?.startsWith('AMSTAR') &&
+    undatedCards[0].querySelectorAll('time')[1]?.textContent === '—' &&
+    undatedCards[0].lastElementChild?.lastElementChild?.textContent === 'Age—',
+    'An invoiced line with no sent date must show a card, with dashes for the date and age')
   check(document.querySelector('[aria-label="Pipeline bookings"] header a')?.textContent === 'See all Bookings' &&
     ['Needs Invoice', 'Awaiting Payment'].every(label =>
       document.querySelector(`[aria-label="${label}"] header a`)?.textContent === 'See all invoices'),

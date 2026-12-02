@@ -54,7 +54,7 @@ export function homeWork(events: CommissionEventWithLineItems[], today: Date): H
     for (const line of event.line_items) {
       const invoiceDate = line.invoice_sent_date
       const needsInvoice = matchesInvoiceLifecycle(event, line, today, awaitingInvoice)
-      const awaitingPayment = invoiceDate && isAwaitingInvoicePayment(line) && ageInDays(invoiceDate, today) >= 7
+      const awaitingPayment = isAwaitingInvoicePayment(line)
       if (!needsInvoice && !awaitingPayment) continue
       const date = needsInvoice ? event.depart_date : invoiceDate
       items.push({
