@@ -111,6 +111,10 @@ export default function HomeBoard({ items, upcoming, inspect }: {
           <HomeCard record={item}><BookingCardDetails item={item} /></HomeCard>
         </li>)}</ul> : <p className="text-sm text-gray-600">No booked meetings are coming up.</p>}
       </QueueSection>}
+      <Link to="/commissions/new"
+        className="flex min-h-14 w-full items-center justify-center rounded-xl bg-emerald-700 px-4 py-3 text-center font-semibold text-white hover:bg-emerald-800">
+        Create New Booking
+      </Link>
     </div>
   </div>
 }

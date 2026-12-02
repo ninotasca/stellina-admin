@@ -808,6 +808,11 @@ async function run() {
       'Both invoice queues must show a right-aligned age field beside the dates')
   }
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
+  const newBookingLink = document.querySelector('[aria-label="Invoice follow-ups"] > a[href="/commissions/new"]')
+  check(newBookingLink?.textContent?.trim() === 'Create New Booking' &&
+    newBookingLink.previousElementSibling?.getAttribute('aria-label') === 'Awaiting Payment' &&
+    newBookingLink.getBoundingClientRect().width === newBookingLink.previousElementSibling.getBoundingClientRect().width,
+    'The Create New Booking link must span the right column below Awaiting Payment')
   await render('/invoices?lifecycle=awaiting_payment&test=missing-sent-date', 'Meeting with an unpaid invoice')
   check(!document.querySelector('tbody')?.textContent?.includes('AMSTAR'), 'Awaiting Payment must require a recorded sent date')
   await render('/invoices?lifecycle=needs_invoice&test=missing-sent-date', 'Meeting with no invoice date')
