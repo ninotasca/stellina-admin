@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BrandMark } from '../authentication'
+import { NEW_BOOKING_PATH } from '../commissions'
 import { AccountMenu } from './AccountMenu'
 import { applyTheme, storedDarkTheme } from '../../platform/ui/theme'
 
@@ -48,6 +49,7 @@ const experimental = [
   ['/site-selection', 'Site Selection'],
   ['/experimental/home-designs', 'Home Design Lab'],
   ['/experimental/booking-designs', 'Booking Design Lab'],
+  ['/experimental/pipeline-booking-designs', 'Pipeline Booking Design Lab'],
   ['/experimental/commission-grouping', 'Commission Grouping Lab'],
 ] as const
 
@@ -92,6 +94,7 @@ export default function AppShell() {
         <ul className="space-y-1">
           {navigation.map(([to, label, icon]) => <li key={to}>
             <NavLink to={to} end aria-label={label} title={showText ? undefined : label} onClick={close}
+              data-current={label === 'Bookings' && pathname === NEW_BOOKING_PATH ? true : undefined}
               className={`ta-menu-item ${showText ? '' : 'justify-center'}`}>
               <Icon name={icon} />{showText && <span>{label}</span>}
             </NavLink>

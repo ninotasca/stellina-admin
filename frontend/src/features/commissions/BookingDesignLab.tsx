@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin'
 import { ViewState } from '../../platform/ui'
+import { BookingLabDialog } from './BookingLabDialog'
 import { useCommissionEvents } from './resources'
 import type { BookingStatus } from './types'
 
@@ -45,24 +46,6 @@ function Details({ booking }: { booking: Booking }) {
     {booking.notes && <p className="whitespace-pre-wrap break-words border-t border-gray-100 pt-3 text-sm text-gray-700">{booking.notes}</p>}
     {booking.source === 'live' && <Link className="inline-block font-semibold text-brand-700 hover:underline" to={`/commissions/${booking.id}`}>Open booking in Stellina</Link>}
   </div>
-}
-
-function LabDialog({ title, side, children, onClose }: { title: string; side?: boolean; children: ReactNode; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
-  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal() }, [])
-  return <dialog ref={ref} aria-labelledby={titleId} onClose={onClose}
-    className={side ? 'ta-crm-drawer' : 'ta-lab-dialog'} onClick={event => {
-      if (event.target === event.currentTarget) event.currentTarget.close()
-    }}>
-    <div className="min-w-0 space-y-4 p-5">
-      <header className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold" id={titleId}>{title}</h2>
-        <button className="ta-control" type="button" onClick={() => ref.current?.close()}>Close</button>
-      </header>
-      {children}
-    </div>
-  </dialog>
 }
 
 function EntryForm({ mode, onSave, onCancel }: { mode: Concept; onSave: (draft: Draft) => void; onCancel: () => void }) {
@@ -243,6 +226,7 @@ export default function BookingDesignLab() {
     <header className="space-y-1">
       <h1 className="text-2xl font-bold">Booking Design Lab</h1>
       <p className="text-sm text-gray-600">Try five ways to enter and review bookings. Demo entries disappear when you leave this page. Live bookings are read-only here.</p>
+      <Link to="/experimental/booking-designs/new" className="mr-4 inline-block text-sm font-semibold text-brand-700 hover:underline">New booking concepts</Link>
       <Link to="/experimental/commission-grouping" className="inline-block text-sm font-medium text-brand-700 hover:underline">Commission Grouping Lab</Link>
     </header>
     <nav aria-label="Booking design concepts" className="flex flex-wrap gap-2">
@@ -255,7 +239,7 @@ export default function BookingDesignLab() {
       <button className="ta-primary" type="button" onClick={() => { setSaved(''); setComposing(true) }}>{headings[mode]}</button>
     </div>
     {saved && <p role="status" className="text-sm font-medium text-brand-700">{saved}</p>}
-    {composing && (mode === 'workbench' || mode === 'pipeline') && <LabDialog title={headings[mode]} side={mode === 'workbench'} onClose={cancel}>{entry}</LabDialog>}
+    {composing && (mode === 'workbench' || mode === 'pipeline') && <BookingLabDialog title={headings[mode]} side={mode === 'workbench'} onClose={cancel}>{entry}</BookingLabDialog>}
     {composing && (mode === 'register' || mode === 'agenda' || mode === 'cards') && <section className="ta-panel space-y-3" aria-label={headings[mode]}>
       <h2 className="text-lg font-semibold">{headings[mode]}</h2>{entry}
     </section>}
@@ -268,6 +252,6 @@ export default function BookingDesignLab() {
       </div>
       {source === 'live' ? <LiveBookings>{collection}</LiveBookings> : collection([...drafts, ...samples])}
     </>}
-    {picked && mode !== 'workbench' && <LabDialog title="Booking details" onClose={() => setPicked(null)}><Details booking={picked} /></LabDialog>}
+    {picked && mode !== 'workbench' && <BookingLabDialog title="Booking details" onClose={() => setPicked(null)}><Details booking={picked} /></BookingLabDialog>}
   </div>
 }

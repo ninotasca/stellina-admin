@@ -17,19 +17,19 @@ export const BOOKING_LIFECYCLE_STAGES = [
   {
     key: 'needs_invoice',
     label: 'Needs Invoice',
-    color: STAGE_COLOR.tentative,
+    color: '#dc2626',
     rule: 'The booking is Definite, the meeting has ended, and at least one unpaid commission line has no recorded invoice sent date. This stage takes precedence even if another invoice is awaiting payment.',
   },
   {
     key: 'operating',
     label: 'Operating',
-    color: '#0d9488',
+    color: '#7c3aed',
     rule: 'The booking is Definite and today falls between the meeting start and end dates, including both dates.',
   },
   {
     key: 'coming_soon',
     label: 'Coming Soon',
-    color: '#0891b2',
+    color: '#0d9488',
     rule: 'The booking is Definite and starts in 1–30 calendar days. It also qualifies for the Booked filter.',
   },
   {
@@ -41,7 +41,7 @@ export const BOOKING_LIFECYCLE_STAGES = [
   {
     key: 'in_pipeline',
     label: 'In Pipeline',
-    color: '#9333ea',
+    color: STAGE_COLOR.tentative,
     rule: 'The booking is a Prospect or Tentative and the meeting start date is in the future.',
   },
   {
@@ -53,13 +53,13 @@ export const BOOKING_LIFECYCLE_STAGES = [
   {
     key: 'lost',
     label: 'Lost',
-    color: STAGE_COLOR.cancelled,
+    color: STAGE_COLOR.lost,
     rule: 'The booking status is Cancelled or Lost, regardless of the meeting dates or invoice activity.',
   },
   {
     key: 'needs_review',
     label: 'Needs Review',
-    color: '#64748b',
+    color: '#7f1538',
     rule: 'The booking cannot be classified reliably. Examples include missing or conflicting dates, a Prospect or Tentative meeting whose start date has passed, or an ended meeting with no commission lines and no confirmation that invoices are unnecessary.',
   },
 ] as const
@@ -84,11 +84,21 @@ export function isAwaitingInvoicePayment(line: CommissionLineItem): boolean {
     calendarDay(line.invoice_sent_date) !== null
 }
 
+function invoicePaymentStage(line: CommissionLineItem): BookingLifecycleStage | null {
+  if (line.payment_status === 'cancelled') return 'lost'
+  if (line.payment_status === 'paid') return 'completed'
+  return isAwaitingInvoicePayment(line) ? 'awaiting_payment' : null
+}
+
+export function invoiceLifecycleStage(booking: LifecycleBooking, line: CommissionLineItem, today: Date): BookingLifecycleStage {
+  return invoicePaymentStage(line) ?? bookingLifecycleStage({ ...booking, line_items: [line] }, today)
+}
+
 export function matchesInvoiceLifecycle(booking: LifecycleBooking, line: CommissionLineItem, today: Date,
   selection: ReadonlySet<BookingLifecycleStage>): boolean {
-  if (line.payment_status === 'cancelled') return selection.has('lost')
-  return (line.payment_status === 'paid' && selection.has('completed')) ||
-    (isAwaitingInvoicePayment(line) && selection.has('awaiting_payment')) ||
+  const paymentStage = invoicePaymentStage(line)
+  if (paymentStage === 'lost') return selection.has(paymentStage)
+  return (paymentStage !== null && selection.has(paymentStage)) ||
     matchesBookingLifecycle(bookingLifecycleStage({ ...booking, line_items: [line] }, today), selection)
 }
 

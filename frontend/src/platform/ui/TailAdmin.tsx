@@ -41,7 +41,7 @@ export function compareDates(left: string | null | undefined, right: string | nu
 
 type Option<T extends string> = { value: T; label: string }
 export function CollectionFilter<T extends string>({ label, options, selected, onChange, compact, selectionSummary }: {
-  label: string; options: readonly Option<T>[]; selected: Set<T> | null; onChange: (value: Set<T> | null) => void; compact?: boolean
+  label: string; options: readonly (Option<T> & { color?: string })[]; selected: Set<T> | null; onChange: (value: Set<T> | null) => void; compact?: boolean
   selectionSummary?: string
 }) {
   const summary = selectionSummary ?? (selected === null || (options.length > 0 && selected.size === options.length) ? 'All'
@@ -68,7 +68,9 @@ export function CollectionFilter<T extends string>({ label, options, selected, o
           if (event.target.checked) next.add(option.value)
           else next.delete(option.value)
           onChange(next)
-        }} />{option.label}
+        }} />
+        {option.color && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full dark:ring-1 dark:ring-white/50" style={{ backgroundColor: option.color }} />}
+        {option.label}
       </label>)}
     </div>
   </details>

@@ -372,7 +372,8 @@ const CommissionDashboard: React.FC = () => {
                     />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
                     {plottedStages.map((s) => (
-                      <Bar key={s} dataKey={s} stackId="a" name={STAGE_LABEL[s]} fill={STAGE_COLOR[s]} />
+                      <Bar key={s} dataKey={s} stackId="a" name={STAGE_LABEL[s]} fill={STAGE_COLOR[s]}
+                        stroke={s === 'paid' || s === 'lost' ? 'var(--ta-chart-stage-outline, transparent)' : undefined} />
                     ))}
                   </BarChart>
                 </ResponsiveContainer>

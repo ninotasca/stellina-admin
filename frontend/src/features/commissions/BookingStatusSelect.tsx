@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from 'react';
+import type { BookingStatus } from './types';
+
+const BOOKING_STATUS_OPTIONS: { value: BookingStatus; label: string; color: string; description: string }[] = [
+  { value: 'prospect', label: 'Prospect', color: '#9ca3af', description: 'Early lead, not yet committed' },
+  { value: 'tentative', label: 'Tentative', color: '#eab308', description: 'Likely but not contracted' },
+  { value: 'definite', label: 'Definite', color: '#16a34a', description: 'Contracted / booked' },
+  { value: 'on_hold', label: 'On Hold', color: '#f97316', description: 'Paused — waiting on client' },
+  { value: 'cancelled', label: 'Cancelled', color: '#ef4444', description: 'Was definite, now killed' },
+  { value: 'lost', label: 'Lost', color: '#1f2937', description: "Didn't go through" },
+];
+
+const badgeTones: Record<BookingStatus, string> = {
+  prospect: 'border-gray-300 bg-gray-100 text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200',
+  tentative: 'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200',
+  definite: 'border-emerald-300 bg-emerald-100 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200',
+  on_hold: 'border-orange-300 bg-orange-100 text-orange-900 dark:border-orange-700 dark:bg-orange-950 dark:text-orange-200',
+  cancelled: 'border-red-300 bg-red-100 text-red-900 dark:border-red-700 dark:bg-red-950 dark:text-red-200',
+  lost: 'border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200',
+};
+
+export function BookingStatusSelect({ value, onChange, variant = 'field' }: {
+  value: BookingStatus;
+  onChange: (value: BookingStatus) => void;
+  variant?: 'field' | 'badge';
+}) {
+  const isBadge = variant === 'badge';
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const current = BOOKING_STATUS_OPTIONS.find((o) => o.value === value) || BOOKING_STATUS_OPTIONS[0];
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  return (
+    <div className="relative" ref={containerRef} onKeyDown={(event) => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }}>
+      <button
+        type="button"
+        ref={triggerRef}
+        aria-label={`Booking Status: ${current.label}`}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={isBadge
+          ? `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${badgeTones[value]}`
+          : 'w-full max-w-xs flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-md bg-white hover:bg-gray-50 text-sm'}
+      >
+        <span className="flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: current.color }} />
+          <span className={isBadge ? 'whitespace-nowrap' : 'font-medium text-gray-900'}>{current.label}</span>
+        </span>
+        <svg aria-hidden="true" className={isBadge ? 'h-3.5 w-3.5' : 'w-4 h-4 text-gray-500'} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+      {open && (
+        <ul className={`absolute z-30 mt-1 overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg ${
+          isBadge ? 'right-0 w-64 max-w-[calc(100vw-2rem)]' : 'w-full max-w-xs'
+        }`}>
+          {BOOKING_STATUS_OPTIONS.map((opt) => (
+            <li key={opt.value}>
+              <button
+                type="button"
+                onClick={() => { setOpen(false); triggerRef.current?.focus(); onChange(opt.value); }}
+                className={`w-full flex items-start gap-2 px-3 py-2 text-left hover:bg-gray-50 ${value === opt.value ? 'bg-gray-50' : ''}`}
+              >
+                <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ background: opt.color }} />
+                <span className="flex-1">
+                  <span className="block text-sm font-medium text-gray-900">{opt.label}</span>
+                  <span className="block text-[11px] text-gray-500">{opt.description}</span>
+                </span>
+                {value === opt.value && (
+                  <svg className="w-4 h-4 text-gray-700 mt-1" fill="currentColor" viewBox="0 0 20 20">
+                    <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                  </svg>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

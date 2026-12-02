@@ -162,7 +162,10 @@ async function run() {
     line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }, { ...data[0].line_items[0], payment_status: 'invoiced' }],
   }, {
     ...data[1], id: 'ended', meeting_name: 'Recently ended', arrival_date: dateInDays(-3), depart_date: dateInDays(-1),
-    line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }],
+    line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming', invoice_sent_date: null }],
+  }, {
+    ...data[0], id: 'awaiting', meeting_name: 'Awaiting invoice payment', arrival_date: dateInDays(-4), depart_date: dateInDays(-2),
+    line_items: [{ ...data[0].line_items[0], invoice_sent_date: dateInDays(-1) }],
   }, {
     ...data[1], id: 'later', meeting_name: 'Later retreat', arrival_date: dateInDays(45), depart_date: dateInDays(46),
   }, {
@@ -173,9 +176,15 @@ async function run() {
   await render('/commissions/list', 'Spring summit')
   commissionApi.listEvents = async () => data
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
-    'Company Name,Meeting Name,Status,Start,End,Location,Lines,Payment,Total', 'Bookings columns are out of order')
+    'Company Name,Meeting Name,Status,Start,Location,Lines,Total', 'Bookings columns are out of order')
   check(document.querySelector('thead th[aria-sort="ascending"]')?.textContent === 'Start', 'Bookings must sort by Start ascending by default')
   const springRow = findButton('Spring summit')!.closest('tr')!
+  const bookingCompanyLink = springRow.querySelector<HTMLAnchorElement>('[data-label="Company Name"] a')
+  const bookingMeetingButton = findButton('Spring summit', springRow)!
+  check(bookingCompanyLink?.getAttribute('href') === '/commissions/spring' &&
+    (['fontFamily', 'fontSize', 'fontWeight'] as const).every(property =>
+      getComputedStyle(bookingCompanyLink)[property] === getComputedStyle(bookingMeetingButton)[property]),
+    'Company name must link to the same booking and match the meeting name typography')
   check(springRow.querySelector('[data-label="Location"]')?.textContent === 'Selected Grand' &&
     findButton('Fall summit')?.closest('tr')?.querySelector('[data-label="Location"]')?.textContent === 'Austin, TX',
     'Bookings must show the selected hotel and fall back to the destination for unselected hotels')
@@ -188,10 +197,22 @@ async function run() {
   }
   checkBookingTotals()
   const linesCell = springRow.querySelector('[data-label="Lines"]')
-  const paymentCell = springRow.querySelector('[data-label="Payment"]')
-  const displayedPayment = (name: string) => findButton(name)?.closest('tr')?.querySelector('[data-label="Payment"]')?.textContent?.trim()
-  check(displayedPayment('Upcoming retreat') === '—' && displayedPayment('Ends today') === 'Invoiced' &&
-    displayedPayment('Recently ended') === 'Upcoming', 'Hide only the Upcoming badge until the meeting end date passes')
+  const dateLifecycleDot = findButton('Upcoming retreat')?.closest('tr')?.querySelector<HTMLElement>('[data-label="Company Name"] [role="img"]')
+  const lifecycleQuickFilter = findButton('Coming Soon', document.querySelector('[aria-label="Filters in bar"]')!)
+    ?.querySelector<HTMLElement>('.ta-chip-swatches span')
+  check(!springRow.querySelector('[data-label="Payment"]') && dateLifecycleDot?.getAttribute('aria-label') === 'Coming Soon' &&
+    dateLifecycleDot.textContent === '' && lifecycleQuickFilter && dateLifecycleDot.style.backgroundColor === lifecycleQuickFilter.style.backgroundColor &&
+    dateLifecycleDot.getBoundingClientRect().right < dateLifecycleDot.nextElementSibling!.getBoundingClientRect().left,
+    'The Booking row should show only a lifecycle-colored dot before the company and omit Payment')
+  const attentionFixtures = [['Recently ended', '#dc2626'], ['Awaiting invoice payment', '#3b82f6'], ['Undated booking', '#7f1538']] as const
+  const attentionRows = attentionFixtures.map(([name, color]) => {
+    const row = findButton(name)?.closest('tr')
+    check(row?.style.getPropertyValue('--ta-booking-attention-color') === color, `Missing lifecycle tint for ${name}`)
+    return row!
+  })
+  const attentionBackgrounds = attentionRows.map(row => getComputedStyle(row).backgroundColor)
+  check(new Set(attentionBackgrounds).size === attentionRows.length && !findButton('Upcoming retreat')?.closest('[data-attention]'),
+    'Only bookings that need attention should get distinct row backgrounds')
   const hotelBadge = linesCell?.querySelector('[data-line-type="hotel"]')
   const dmcBadge = linesCell?.querySelector('[data-line-type="dmc"]')
   check(hotelBadge && dmcBadge && linesCell?.textContent?.trim() === 'hoteldmc' &&
@@ -204,15 +225,17 @@ async function run() {
     }), 'Booking line badges must use compact text on a single line')
   }
   checkCompactBadges()
-  check(paymentCell?.textContent?.includes('1Paid') && paymentCell.textContent.includes('1Invoiced'),
-    'Booking payment must retain its status counts')
-  const [firstPayment, secondPayment] = paymentCell!.firstElementChild!.children
-  check(firstPayment && secondPayment &&
-    secondPayment.getBoundingClientRect().top >= firstPayment.getBoundingClientRect().bottom,
-    'Mixed booking payment badges must stack vertically')
-  const singleLineCells = ['Status', 'Start', 'End'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
+  const singleLineCells = ['Status', 'Start'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
   check(singleLineCells.every(cell => cell.getBoundingClientRect().width === 112 &&
     getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'), 'Booking status and date columns must have fixed widths and stay on one line')
+  const startDates = springRow.querySelectorAll<HTMLTimeElement>('[data-label="Start"] time')
+  check(startDates.length === 1 && startDates[0].dateTime === `${year}-03-08`, 'The Start column must show only the start date')
+  click('Start')
+  const sortedStartDates = [...document.querySelectorAll<HTMLTimeElement>('tbody [data-label="Start"] time')]
+    .map(date => date.dateTime)
+  check(document.querySelector('thead th[aria-sort="descending"]')?.textContent === 'Start' &&
+    sortedStartDates.length > 1 && sortedStartDates.every((date, index) => index === 0 || sortedStartDates[index - 1] >= date),
+    'Start should sort chronologically')
   click('Company Name')
   check(document.querySelector('tbody tr [data-label="Company Name"]')?.textContent === 'Northstar Labs', 'Company Name did not sort')
   const bookingDisclosure = findButton('Expand lines for Spring summit', springRow)
@@ -243,6 +266,8 @@ async function run() {
   check(lightDetailHeader === 'rgb(219, 234, 254)' && lightDetailHeader !== getComputedStyle(firstDetail).backgroundColor,
     'The detail header must have a distinct tint')
   click('Use dark theme')
+  check(attentionRows.every((row, index) => getComputedStyle(row).backgroundColor !== attentionBackgrounds[index]),
+    'Booking attention colors must adapt to dark mode')
   check(getComputedStyle(details.tHead).backgroundColor !== lightDetailHeader &&
     getComputedStyle(details.tHead).backgroundColor !== getComputedStyle(firstDetail).backgroundColor,
     'The detail header tint must stand out in dark mode')
@@ -290,6 +315,8 @@ async function run() {
   check(document.querySelector('dialog[open]'), 'Drawer did not open')
   click('Experimental', document.querySelector('dialog[open]')!)
   check(document.querySelector('dialog[open] a[href="/experimental/booking-designs"]'), 'Booking lab is absent from Experimental')
+  check(document.querySelector('dialog[open] a[href="/experimental/pipeline-booking-designs"]')?.textContent === 'Pipeline Booking Design Lab',
+    'Pipeline booking designs are absent from Experimental')
   click('Close navigation', document.querySelector('dialog[open]')!)
   await tick()
   check(document.activeElement?.getAttribute('aria-label') === 'Open navigation', 'Drawer did not restore focus')
@@ -315,10 +342,16 @@ async function run() {
   check(findButton('Clear filters'), 'Reset is missing from Advanced')
   click('Clear filters')
   check(!hasBooking('Completed booking') && hasBooking('Ends today'), 'Clear filters should restore the default lifecycle selection')
-  select('View', 'expanded')
+  check(!document.querySelector('main select'), 'Bookings should have a single view without a view picker')
   await fit(320)
   await fit(1440)
-  check(document.querySelectorAll('table').length === 1 && document.querySelectorAll('button').length > 0, 'Expanded booking table did not render')
+  const bookingsCreateLink = document.querySelector('main a[href="/bookings/new"]')
+  check(bookingsCreateLink?.textContent?.trim() === 'Create New Booking' &&
+    bookingsCreateLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility(),
+    'The Bookings header must link to the new form with a briefcase icon')
+  const bookingsCreateColor = getComputedStyle(bookingsCreateLink).backgroundColor
+  const bookingsCreateIcon = bookingsCreateLink.querySelector('svg')?.outerHTML
+  check(document.querySelectorAll('table').length === 1 && document.querySelectorAll('button').length > 0, 'The Bookings table did not render')
   check([...document.querySelectorAll('button')].filter(button => button.textContent?.trim() === 'Download CSV').length === 1, 'Bookings duplicated the CSV action')
   check(!findButton('Open navigation')?.checkVisibility(), 'Desktop showed the mobile trigger')
   const account = findButton('Open account menu')
@@ -504,10 +537,20 @@ async function run() {
   check([...invoiceFilters.querySelectorAll('.ta-chip[aria-pressed="true"]')].map(chip => chip.textContent).join(',') === 'Awaiting Payment,Needs Invoice' &&
     invoiceRows().length === 3 && invoiceRows().some(row => row.querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days'),
     'Invoice Tracker must default to Awaiting Payment and Needs Invoice')
+  const invoiceDot = (name: string) => invoiceRows().find(row => row.textContent?.includes(name))
+    ?.querySelector<HTMLElement>('[data-label="Who owes you"] [role="img"]')
+  const awaitingDot = invoiceDot('Future meeting with invoice')
+  const awaitingSwatch = findButton('Awaiting Payment', invoiceFilters)?.querySelector<HTMLElement>('.ta-chip-swatches span')
+  check(awaitingDot?.getAttribute('aria-label') === 'Awaiting Payment' && awaitingSwatch &&
+    awaitingDot.style.backgroundColor === awaitingSwatch.style.backgroundColor &&
+    invoiceDot('Spring summit')?.getAttribute('aria-label') === 'Needs Invoice',
+    'Invoices must show the matching lifecycle colors and distinguish each invoice line')
   check(!findButton('Awaiting Invoice', invoiceFilters), 'Invoice Tracker must use the established lifecycle names')
   click('Completed', invoiceFilters)
   check(invoiceRows().some(row => row.textContent?.includes('Paid fixture hotel') &&
-    row.querySelector('[data-label="Age"]')?.textContent === 'Paid'), 'Paid invoice lines must show a Paid badge instead of an age')
+    row.querySelector('[data-label="Age"]')?.textContent === 'Paid') &&
+    invoiceDot('Paid fixture hotel')?.getAttribute('aria-label') === 'Completed',
+    'Paid invoice lines must show a Paid badge instead of an age and use the Completed dot')
   click('Completed', invoiceFilters)
   click('Awaiting Payment', invoiceFilters)
   check(invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
@@ -527,7 +570,7 @@ async function run() {
   click('Invoice type')
   check(document.querySelector('tbody [data-label="Invoice type"] [data-line-type="dmc"]')?.closest('tr') ===
     document.querySelector('tbody tr'), 'Invoice type must sort the rows by the type shown')
-  const [payerName, payerProperty] = document.querySelector('tbody [data-label="Who owes you"]')!.children
+  const [payerName, payerProperty] = document.querySelector('tbody [data-label="Who owes you"]')!.firstElementChild!.lastElementChild!.children
   check(payerName?.textContent === 'Fixture DMC' && payerProperty?.textContent === '(Fixture property)' &&
     Number.parseFloat(getComputedStyle(payerProperty).fontSize) < Number.parseFloat(getComputedStyle(payerName).fontSize),
     'A distinct property must appear next to its payer in smaller type')
@@ -622,9 +665,84 @@ async function run() {
   await render('/commissions/spring/edit', 'Double rewards offered')
   await fit(320)
   check(document.querySelectorAll('main').length === 1 && findButton('Save Changes'), 'Booking edit lost its landmark or save action')
+  const listCompanies = nimbleApi.listAllCompanies
+  const lookupCompanyContacts = nimbleApi.listContactsByCompany
+  const createEvent = commissionApi.createEvent
+  let contactCompanyId: string | null | undefined
+  const submittedBookings: Parameters<typeof commissionApi.createEvent>[0][] = []
+  nimbleApi.listAllCompanies = async () => [{ id: 'nimble-company', name: 'Fixture Company' }]
+  nimbleApi.listContactsByCompany = async ({ company_id }) => {
+    contactCompanyId = company_id
+    return company_id === 'nimble-company' ? [{
+      id: 'nimble-person', name: 'Fixture Contact', first_name: 'Fixture', last_name: 'Contact',
+      email: 'contact@example.test', phone: '', title: 'Planner', company: 'Fixture Company',
+    }] : []
+  }
+  commissionApi.createEvent = async payload => {
+    submittedBookings.push(payload)
+    if (submittedBookings.length === 1) {
+      throw Object.assign(new Error('Conflict'), { isAxiosError: true, response: { status: 409 } })
+    }
+    return data[0]
+  }
   await render('/commissions/new', 'New Booking')
+  check(document.querySelector('nav a[aria-label="Bookings"][data-current="true"]'), 'The old creation path must redirect to the new Bookings URL')
+  await render('/bookings/new', 'New Booking')
   await fit(320)
-  check(findButton('Create Booking'), 'The create form lost its save action')
+  const newBookingForm = document.querySelector('main form')
+  check(newBookingForm && !newBookingForm.textContent?.includes('Booking Status'), 'The create form should assume Prospect')
+  check(findButton('Create Booking', newBookingForm)?.disabled, 'Creating a booking must require a company and name')
+  const hotelChoice = findButton('Hotel', newBookingForm)
+  const airChoice = findButton('Air', newBookingForm)
+  check(hotelChoice?.getAttribute('aria-pressed') === 'true' && hotelChoice.style.backgroundColor &&
+    airChoice?.getAttribute('aria-pressed') === 'false' && !airChoice.style.backgroundColor, 'Only Hotel should start selected and colored')
+  click('Air', newBookingForm)
+  check(airChoice.getAttribute('aria-pressed') === 'true' && airChoice.style.backgroundColor, 'Selecting Air should color it')
+  const formInput = (selector: string) => {
+    const input = newBookingForm.querySelector<HTMLInputElement>(selector)
+    check(input, `Missing new booking input: ${selector}`)
+    return input
+  }
+  const pickNimbleResult = (field: HTMLInputElement, name: string) => {
+    flushSync(() => field.focus())
+    const result = [...newBookingForm.querySelectorAll('li')].find(node => node.firstElementChild?.textContent === name)
+    check(result, `Missing Nimble result: ${name}`)
+    flushSync(() => result.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+  }
+  pickNimbleResult(formInput('#booking-company'), 'Fixture Company')
+  await tick()
+  pickNimbleResult(formInput('#booking-contact'), 'Fixture Contact')
+  check(contactCompanyId === 'nimble-company', 'Primary Contact is not looking up the selected Nimble company')
+  const newBookingStartDate = formInput('input[aria-label="Meeting start date"]')
+  const endDate = formInput('input[aria-label="Meeting end date"]')
+  const meetingName = formInput('#booking-meeting-name')
+  setText(newBookingStartDate, '2027-09-04')
+  check(meetingName.value === 'Fixture Company 2027', 'The default name must be company plus start year')
+  setText(endDate, '2027-09-01')
+  check(findButton('Create Booking', newBookingForm)?.disabled, 'A reversed date range should block creation')
+  setText(endDate, '2027-09-06')
+  flushSync(() => formInput('fieldset input[type="checkbox"]').click())
+  setText(formInput('input[placeholder="e.g. Cancún, Mexico"]'), 'Cancún, Mexico')
+  click('Create Booking', newBookingForm)
+  await tick()
+  check(newBookingForm.querySelector('#booking-name-error')?.textContent?.includes('already exists') &&
+    findButton('Create Booking', newBookingForm)?.disabled && meetingName.value === 'Fixture Company 2027',
+    'Duplicate names should keep the draft and prompt for a different name')
+  setText(meetingName, 'Fixture Company Sales Meeting')
+  setText(newBookingStartDate, '2027-09-03')
+  check(meetingName.value === 'Fixture Company Sales Meeting', 'Changing dates should preserve a custom name')
+  click('Create Booking', newBookingForm)
+  await tick()
+  const savedBooking = submittedBookings[1]
+  check(savedBooking?.booking_status === 'prospect' && savedBooking.meeting_name === 'Fixture Company Sales Meeting' &&
+    savedBooking.client_company_id === 'nimble-company' && savedBooking.primary_contact_id === 'nimble-person' &&
+    savedBooking.destinations?.join('|') === 'Cancún, Mexico' && savedBooking.destination === 'Cancún, Mexico' &&
+    savedBooking.dates_flexible === true && savedBooking.arrival_date === '2027-09-03' &&
+    savedBooking.line_items?.map(line => line.line_type).join(',') === 'hotel,air',
+    'The creation request lost one or more booking details')
+  nimbleApi.listAllCompanies = listCompanies
+  nimbleApi.listContactsByCompany = lookupCompanyContacts
+  commissionApi.createEvent = createEvent
 
   await render('/nimble', 'First person')
   check(!document.querySelector('table')?.textContent?.includes('Tags'), 'CRM included the unused Tags column')
@@ -672,6 +790,133 @@ async function run() {
   select('Booking source', 'live')
   await tick()
   check(document.getElementById('root')?.textContent?.includes('Spring summit'), 'Live booking preview failed')
+
+  const newBookingLabLink = document.querySelector<HTMLAnchorElement>('a[href="/experimental/booking-designs/new"]')
+  check(newBookingLabLink?.textContent === 'New booking concepts', 'New booking concepts are absent from the Booking Design Lab')
+  await render('/experimental/booking-designs/new', 'New booking concepts')
+  const bookingInputs = (label: string) => [...document.querySelectorAll('form label')]
+    .find(node => node.textContent?.trim().replace(/ \*$/, '') === label)?.control as HTMLInputElement | undefined
+  const fillBookingInput = (label: string, value: string) => {
+    const input = bookingInputs(label)
+    check(input, `Missing booking input: ${label}`)
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    flushSync(() => { setter.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })) })
+  }
+  const chooseBookingContact = (name: string) => {
+    const option = [...document.querySelectorAll('form li')].find(node => node.textContent?.trim() === name)
+    check(option, `Missing sample CRM result: ${name}`)
+    flushSync(() => option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+  }
+  const openBookingSection = (name: string) => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('form button')].find(node => node.firstChild?.textContent === name)
+    check(button, `Missing booking section: ${name}`)
+    flushSync(() => button.click())
+  }
+  const bookingLayouts = [
+    'Single column', 'Compact grid', 'Live summary', 'Accordion', 'Two-step wizard',
+    'Section navigator', 'Side drawer', 'Centered dialog', 'Inline composer', 'One field at a time',
+  ]
+  for (const layout of bookingLayouts) {
+    click(layout)
+    await tick()
+    click('Reset draft')
+    if (['Side drawer', 'Centered dialog', 'Inline composer'].includes(layout)) click('New booking')
+    if (['Side drawer', 'Centered dialog'].includes(layout)) check(document.querySelector('dialog[open]'), `${layout} did not open`)
+    await fit(320)
+
+    click('Booking Status: Prospect')
+    const tentative = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('Likely but not contracted'))
+    check(tentative?.querySelector('span[style]'), `${layout} is missing the original colored dropdown options`)
+    flushSync(() => tentative.click())
+    check(findButton('Booking Status: Tentative'), `${layout} did not change the booking status`)
+    if (layout === 'One field at a time') click('Continue')
+    fillBookingInput('Company', 'Northstar Labs')
+    chooseBookingContact('Northstar Labs')
+    if (layout === 'One field at a time') click('Continue')
+    fillBookingInput('Primary Contact', 'Maya')
+    chooseBookingContact('Maya Chen')
+    if (layout === 'One field at a time') click('Continue')
+    fillBookingInput('Meeting Name', `Demo ${layout}`)
+
+    if (layout === 'Two-step wizard' || layout === 'One field at a time') click('Continue')
+    if (layout === 'Accordion' || layout === 'Section navigator') openBookingSection('Dates & destinations')
+    fillBookingInput('Start', '2027-03-01')
+    fillBookingInput('End', '2027-03-04')
+    if (layout === 'One field at a time') click('Continue')
+    fillBookingInput('Destinations', 'Cancún, Mexico')
+    click('Add')
+    if (layout === 'One field at a time') click('Continue')
+    if (layout === 'Accordion' || layout === 'Section navigator') openBookingSection('Considering')
+    click('hotel')
+    if (layout === 'One field at a time') click('Continue')
+    await fit(1440)
+    click('Create demo booking')
+    const confirmation = document.querySelector('[role="status"]')?.parentElement
+    check(confirmation?.textContent?.includes(`Demo ${layout}`) && confirmation.textContent.includes('Maya Chen') &&
+      confirmation.textContent.includes('Cancún, Mexico') && confirmation.textContent.includes('tentative') && confirmation.querySelector('[data-line-type="hotel"]'),
+    `${layout} did not capture the complete demo booking`)
+  }
+  click('Compact grid')
+  await tick()
+  check(bookingInputs('Meeting Name')?.value === 'Demo One field at a time', 'The draft was lost on switching layouts')
+  click('Reset draft')
+  click('Create demo booking')
+  check(document.querySelector('[role="alert"]')?.textContent?.includes('company'), 'The form did not require a company')
+  check(findButton('Booking Status: Prospect'), 'Reset did not restore Prospect')
+  await fit(320)
+
+  await render('/experimental/pipeline-booking-designs', 'Pipeline Booking Design Lab')
+  const pipelinePreview = document.querySelector<HTMLElement>('[aria-label="Pipeline booking preview"]')
+  const bookingDetails = pipelinePreview?.querySelector<HTMLElement>('[aria-label="Booking details"]')
+  check(pipelinePreview && bookingDetails && !bookingDetails.querySelector('input') && bookingDetails.textContent?.includes('Northstar Labs'),
+    'Pipeline intake should appear as a locked details card')
+  await fit(1440)
+  const bookingWork = pipelinePreview.querySelector('[aria-label="Booking work"]')
+  check(bookingWork && getComputedStyle(bookingDetails.parentElement!).position === 'sticky' &&
+    bookingDetails.getBoundingClientRect().left < bookingWork.getBoundingClientRect().left,
+    'The booking card should stay in the left column on desktop')
+  await fit(320)
+  click('Edit booking details')
+  const editIntakeDialog = document.querySelector('dialog[open]')
+  const intakeCompany = editIntakeDialog?.querySelector<HTMLInputElement>('#booking-company')
+  check(editIntakeDialog && intakeCompany, 'Edit should open intake in a separate dialog')
+  const editLabels = Array.from(editIntakeDialog.querySelector('form')!.children).slice(0, 6)
+    .map(field => field.firstElementChild?.textContent?.trim()).join('|')
+  check(editLabels === 'Company *|Primary Contact|Meeting Dates|Destination|Considering|Meeting Name *',
+    'Workbench edit fields should follow the New Booking field order')
+  setText(intakeCompany, 'Northstar Events')
+  click('Save demo details', editIntakeDialog)
+  check(!document.querySelector('dialog[open]') && bookingDetails.textContent?.includes('Northstar Events'), 'Saving demo details did not update the locked card')
+  click('Booking Status: Tentative', pipelinePreview)
+  const definiteOption = [...pipelinePreview.querySelectorAll('header ul button')].find(option => option.textContent?.includes('Contracted / booked'))
+  check(definiteOption, 'The status badge did not open the shared status dropdown')
+  flushSync(() => (definiteOption as HTMLButtonElement).click())
+  const celebration = document.querySelector('[role="dialog"][aria-label="Definite!"]')
+  check(celebration?.textContent?.includes('confetti-rise'), 'Changing to Definite should play the existing celebration')
+  click('Continue →', celebration)
+  check(findButton('Booking Status: Definite', pipelinePreview), 'Changing status should update the badge')
+  click('Focused tabs')
+  await tick()
+  click('Hotels & RFPs', pipelinePreview)
+  click('Reviewed Desert House Resort', pipelinePreview)
+  check(findButton('Reviewed Desert House Resort', pipelinePreview)?.getAttribute('aria-pressed') === 'true', 'The venue could not be marked reviewed')
+  click('Activity first')
+  await tick()
+  const pipelineNote = pipelinePreview.querySelector('textarea')
+  check(pipelineNote, 'The activity-first layout is missing its note composer')
+  setText(pipelineNote, 'Confirm the updated dates before requesting rates.')
+  click('Add note', pipelinePreview)
+  check(pipelinePreview.textContent?.includes('Confirm the updated dates before requesting rates.'), 'The note did not appear in activity')
+  click('Planning checklist')
+  await tick()
+  check(pipelinePreview.querySelector('details[open] summary')?.textContent?.includes('1/3 done') &&
+    pipelinePreview.textContent?.includes('1/2 reviewed') && pipelinePreview.textContent?.includes('3 notes') &&
+    bookingDetails.textContent?.includes('Northstar Events'), 'Switching concepts should preserve booking details, notes and reviewed venues')
+  const nextAction = pipelinePreview.querySelector<HTMLInputElement>('details[open] input[type="checkbox"]')
+  check(nextAction, 'Planning checklist did not expose the next actions')
+  flushSync(() => nextAction.click())
+  check(pipelinePreview.querySelector('details[open] summary')?.textContent?.includes('2/3 done'), 'Checking off an action did not update the completion count')
+  await fit(320)
 
   await render('/experimental/commission-grouping', 'Commission Grouping Lab')
   await fit(320)
@@ -732,6 +977,9 @@ async function run() {
   check(cards.every(card => getComputedStyle(card).borderInlineStartWidth === '4px' && card.querySelector('p')?.textContent?.trim()) &&
     new Set(accents()).size === cards.length, 'Every stage must have a rule and a distinct color')
   const lightAccents = accents().join(',')
+  check(cards.map(card => getComputedStyle(card).getPropertyValue('--ta-lifecycle-accent').trim()).join(',') ===
+    '#052b1a,#3b82f6,#dc2626,#7c3aed,#0d9488,#16a34a,#eab308,#f97316,#080808,#7f1538',
+    'The lifecycle reference should use the shared booking palettes')
   const backgrounds = () => cards.map(card => getComputedStyle(card).backgroundColor)
   const lightBackgrounds = backgrounds()
   check(new Set(lightBackgrounds).size === cards.length, 'Each lifecycle card must have its own background tint')
@@ -747,7 +995,7 @@ async function run() {
 
   const homePipelineBookings = [{
     ...data[0], booking_status: 'prospect' as const, arrival_date: dateInDays(16), depart_date: dateInDays(18),
-    hotels_considered: [hotel('Legacy Selected Grand', 'considered', true)],
+    primary_contact_name: 'Maya Chen', hotels_considered: [hotel('Legacy Selected Grand', 'considered', true)],
   }, {
     ...data[1], booking_status: 'tentative' as const, arrival_date: dateInDays(24), depart_date: dateInDays(25),
     destinations: [], hotels_considered: [hotel('Candidate Lodge', 'considered')],
@@ -773,6 +1021,10 @@ async function run() {
   }
   commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment, homeUndatedInvoice]
   await render('/dashboard', 'Meeting with an unpaid invoice')
+  check([['Pipeline bookings', '#eab308'], ['Needs Invoice', '#dc2626'], ['Awaiting Payment', '#3b82f6']].every(([label, color]) => {
+    const queue = document.querySelector(`section[aria-label="${label}"]`)
+    return queue && getComputedStyle(queue).getPropertyValue('--ta-lifecycle-accent').trim() === color
+  }), 'Home queue backgrounds should use the shared lifecycle colors')
   const homeSpring = document.querySelector('main a[href="/commissions/spring"]')
   const homeFall = document.querySelector('main a[href="/commissions/fall"]')
   check(homeSpring?.textContent?.includes('Legacy Selected Grand') && homeFall?.textContent?.includes('Austin, TX') &&
@@ -808,12 +1060,50 @@ async function run() {
       'Both invoice queues must show a right-aligned age field beside the dates')
   }
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
-  const newBookingLink = document.querySelector('[aria-label="Invoice follow-ups"] > a[href="/commissions/new"]')
+  const newBookingLink = document.querySelector('[aria-label="Invoice follow-ups"] > a[href="/bookings/new"]')
   check(newBookingLink?.textContent?.trim() === 'Create New Booking' &&
     newBookingLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
     newBookingLink.previousElementSibling?.getAttribute('aria-label') === 'Awaiting Payment' &&
     newBookingLink.getBoundingClientRect().width === newBookingLink.previousElementSibling.getBoundingClientRect().width,
     'The Create New Booking link must span the right column below Awaiting Payment')
+  check(getComputedStyle(newBookingLink).backgroundColor === bookingsCreateColor &&
+    newBookingLink.querySelector('svg')?.outerHTML === bookingsCreateIcon,
+    'Home and Bookings must use the same Create New Booking color and icon')
+  const homeBookingSearch = document.querySelector<HTMLInputElement>('[aria-label="Invoice follow-ups"] input[role="combobox"]')
+  check(homeBookingSearch && homeBookingSearch.closest('.ta-panel') === homeBookingSearch.closest('[role="group"]')?.firstElementChild,
+    'Booking search should be at the top of the Home right column')
+  const searchHome = (value: string) => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    flushSync(() => {
+      homeBookingSearch.focus()
+      setValue.call(homeBookingSearch, value)
+      homeBookingSearch.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    return [...document.querySelectorAll('[role="listbox"][aria-label="Matching bookings"] [role="option"]')]
+  }
+  for (const query of ['spring summit', 'northstar labs', 'legacy selected grand', 'maya chen']) {
+    check(searchHome(query).some(option => option.textContent?.includes('Spring summit')), `Booking search did not match ${query}`)
+  }
+  check(searchHome('Candidate Lodge').some(option => option.textContent?.includes('Fall summit')), 'Home search did not match a hotel under consideration')
+  check(searchHome('Fixture Resort').filter(option => option.textContent?.includes('Meeting with an unpaid invoice')).length === 1,
+    'Home search must include invoice bookings and list each match once')
+  check(searchHome('Maya Chen')[0]?.textContent?.trim().endsWith('In Pipeline') &&
+    searchHome('Meeting with an unpaid invoice')[0]?.textContent?.trim().endsWith('Awaiting Payment'),
+    'Home booking results should display the current lifecycle stage')
+  check(searchHome('no matching booking').length === 0 && document.querySelector('[role="status"]')?.textContent?.includes('No bookings found'),
+    'Home booking search should show an empty state')
+  searchHome('maya chen')
+  await fit(320)
+  const sendSearchKey = (key: string) => flushSync(() => homeBookingSearch.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })))
+  sendSearchKey('Escape')
+  check(homeBookingSearch.getAttribute('aria-expanded') === 'false', 'Escape should close the Home search dropdown')
+  sendSearchKey('ArrowDown')
+  check(Boolean(homeBookingSearch.getAttribute('aria-activedescendant')), 'Arrow keys should highlight a booking')
+  sendSearchKey('Enter')
+  await tick()
+  check(!document.querySelector('[aria-label="Invoice follow-ups"]') && document.querySelector('main')?.textContent?.includes('Spring summit'),
+    'Selecting a Home search result should open the booking')
+  await fit(1440)
   await render('/invoices?lifecycle=awaiting_payment&test=missing-sent-date', 'Meeting with an unpaid invoice')
   check(!document.querySelector('tbody')?.textContent?.includes('AMSTAR'), 'Awaiting Payment must require a recorded sent date')
   await render('/invoices?lifecycle=needs_invoice&test=missing-sent-date', 'Meeting with no invoice date')
@@ -924,6 +1214,6 @@ async function run() {
   await render('/invoices?lifecycle=needs_invoice', 'Live invoice to send')
   check(!document.querySelector('tbody')?.textContent?.includes('Live delayed payment') &&
     findButton('Needs Invoice')?.getAttribute('aria-pressed') === 'true', 'Invoice shortcut did not open only the Needs Invoice queue')
-  document.getElementById('result')!.textContent = 'PASS: TailAdmin shell, filters, tables, CRM pagination, five booking concepts'
+  document.getElementById('result')!.textContent = 'PASS: TailAdmin shell, filters, tables, CRM pagination, booking design labs'
 }
 void run().catch(error => { document.getElementById('result')!.textContent = `FAIL: ${error instanceof Error ? error.message : String(error)}` })

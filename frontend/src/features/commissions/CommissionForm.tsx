@@ -1,13 +1,18 @@
 import { LINE_TYPE_COLOR, LineTypeBadge } from './LineTypeBadge';
+import { isAxiosError } from 'axios';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { publicConfig } from '../../platform/config/index';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
+import { StatusInterstitial, classifyTransition, type InterstitialVariant } from './StatusInterstitial';
+import { BookingStatusSelect } from './BookingStatusSelect';
+import { BookingContactFields, BookingIntakeFields, CONSIDERATION_OPTIONS, bookingIntakeFormClass } from './BookingIntakeFields';
+import { CreateBookingAction } from './CreateBookingAction';
 import { PointTypeField } from './PointTypeField';
 import { pointTypeDraft, pointTypeValue, type PointTypeDraft } from './point-types';
 import { nimbleApi, type NimbleCompanyLite, type NimblePersonLite } from '../nimble';
-import { NimbleTypeahead, type NimbleSelection, type PickerItem } from '../nimble';
+import { type NimbleSelection, type PickerItem } from '../nimble';
 import NoteFeed from './NoteFeed';
 import HotelsConsidered from './HotelsConsidered';
 import CurrencyInput from '../../platform/ui/CurrencyInput';
@@ -25,25 +30,7 @@ import type {
 
 const TEST_BOOKINGS_ENABLED = publicConfig.switches.includeTestBookings;
 
-// ---------- Booking status ----------
-
-const BOOKING_STATUS_OPTIONS: { value: BookingStatus; label: string; color: string; description: string }[] = [
-  { value: 'prospect', label: 'Prospect', color: '#9ca3af', description: 'Early lead, not yet committed' },
-  { value: 'tentative', label: 'Tentative', color: '#eab308', description: 'Likely but not contracted' },
-  { value: 'definite', label: 'Definite', color: '#16a34a', description: 'Contracted / booked' },
-  { value: 'on_hold', label: 'On Hold', color: '#f97316', description: 'Paused — waiting on client' },
-  { value: 'cancelled', label: 'Cancelled', color: '#ef4444', description: 'Was definite, now killed' },
-  { value: 'lost', label: 'Lost', color: '#1f2937', description: "Didn't go through" },
-];
-
 // ---------- Considerations & line types ----------
-
-const CONSIDERATION_OPTIONS: { value: ConsiderationType; label: string }[] = [
-  { value: 'hotel', label: 'Hotel' },
-  { value: 'dmc', label: 'DMC' },
-  { value: 'air', label: 'Air' },
-  { value: 'other', label: 'Other' },
-];
 
 // One palette shared across consideration chips, line item bubble, and card accent
 // Hero card color-coding by booking status (matches CommissionView).
@@ -153,6 +140,8 @@ const CommissionForm: React.FC = () => {
 
   // Event state
   const [meetingName, setMeetingName] = useState('');
+  const [customMeetingName, setCustomMeetingName] = useState(false);
+  const [duplicateName, setDuplicateName] = useState<string | null>(null);
   const [bookingStatus, setBookingStatus] = useState<BookingStatus>('prospect');
   const [destinations, setDestinations] = useState<string[]>([]);
   const [destinationDraft, setDestinationDraft] = useState('');
@@ -188,10 +177,6 @@ const CommissionForm: React.FC = () => {
   const [loading, setLoading] = useState(editing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Suppress soft warnings on a fresh blank form until the user has tried to
-  // save at least once. (For existing events they always show — anything
-  // missing is a real gap to fix.)
-  const [attemptedSave, setAttemptedSave] = useState(false);
 
   // Track the booking status as it was last saved on the server, so we can
   // detect meaningful transitions on save and trigger an interstitial.
@@ -284,7 +269,11 @@ const CommissionForm: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!company.id && !company.name) { setCompanyContacts([]); return; }
+    if (!company.id && !company.name) {
+      setCompanyContacts([]);
+      setContactsLoading(false);
+      return;
+    }
     let cancelled = false;
     (async () => {
       setContactsLoading(true);
@@ -310,108 +299,50 @@ const CommissionForm: React.FC = () => {
   }));
 
   // ---------- Hotels considered + event notes ----------
-  // Both work in create mode too: in create, items are buffered in state with
-  // synthetic ids ("draft-...") and POSTed to the backend after event creation.
-
-  const isDraftId = (id: string) => id.startsWith('draft-');
 
   const reloadHotels = async () => {
-    if (!id) return;
-    setHotelsConsidered(await commissionApi.listHotels(id));
-  };
-  const reloadEventNotes = async () => {
-    if (!id) return;
-    setEventNotes(await commissionApi.listEventNotes(id));
+    if (id) setHotelsConsidered(await commissionApi.listHotels(id));
   };
 
-  // Hotel handlers (work in both create and edit modes)
+  const reloadEventNotes = async () => {
+    if (id) setEventNotes(await commissionApi.listEventNotes(id));
+  };
+
   const handleAddHotel = async (name: string) => {
-    if (id) {
-      // Edit mode — backend handles the unique-selected invariant
-      await commissionApi.addHotel(id, { name, is_selected: hotelsConsidered.length === 0 });
-      await reloadHotels();
-    } else {
-      // Create mode — buffer locally
-      const newHotel: HotelConsidered = {
-        id: `draft-${crypto.randomUUID()}`,
-        event_id: '',
-        name,
-        is_selected: hotelsConsidered.length === 0, // first one auto-selects (winner)
-        status: hotelsConsidered.length === 0 ? 'winner' : 'considered',
-        notes: null,
-        primary_contact_id: null,
-        contact_name: null,
-        contact_email: null,
-        contact_phone: null,
-        created_at: new Date().toISOString(),
-      };
-      setHotelsConsidered((prev) => [...prev, newHotel]);
-    }
+    if (!id) return;
+    await commissionApi.addHotel(id, { name, is_selected: hotelsConsidered.length === 0 });
+    await reloadHotels();
   };
 
   const handleSelectHotel = async (hotelId: string) => {
-    if (id && !isDraftId(hotelId)) {
-      await commissionApi.updateHotel(hotelId, { is_selected: true });
-      await reloadHotels();
-    } else {
-      setHotelsConsidered((prev) => prev.map((h) => ({ ...h, is_selected: h.id === hotelId })));
-    }
+    await commissionApi.updateHotel(hotelId, { is_selected: true });
+    await reloadHotels();
   };
 
   const handleRenameHotel = async (hotelId: string, name: string) => {
-    if (id && !isDraftId(hotelId)) {
-      await commissionApi.updateHotel(hotelId, { name });
-      await reloadHotels();
-    } else {
-      setHotelsConsidered((prev) => prev.map((h) => (h.id === hotelId ? { ...h, name } : h)));
-    }
+    await commissionApi.updateHotel(hotelId, { name });
+    await reloadHotels();
   };
 
   const handleRemoveHotel = async (hotelId: string) => {
-    if (id && !isDraftId(hotelId)) {
-      await commissionApi.deleteHotel(hotelId);
-      await reloadHotels();
-    } else {
-      setHotelsConsidered((prev) => prev.filter((h) => h.id !== hotelId));
-    }
+    await commissionApi.deleteHotel(hotelId);
+    await reloadHotels();
   };
 
-  // Event note handlers
   const handleAddEventNote = async (body: string) => {
-    if (id) {
-      await commissionApi.addEventNote(id, body);
-      await reloadEventNotes();
-    } else {
-      const synthetic: CommissionNote = {
-        id: `draft-${crypto.randomUUID()}`,
-        parent_type: 'event',
-        parent_id: '',
-        body,
-        author_id: null,
-        author_name: null,
-        created_at: new Date().toISOString(),
-      };
-      // Newest-first to match server ordering
-      setEventNotes((prev) => [synthetic, ...prev]);
-    }
+    if (!id) return;
+    await commissionApi.addEventNote(id, body);
+    await reloadEventNotes();
   };
 
   const handleEditEventNote = async (noteId: string, body: string) => {
-    if (isDraftId(noteId)) {
-      setEventNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, body } : n)));
-    } else {
-      await commissionApi.updateNote(noteId, body);
-      await reloadEventNotes();
-    }
+    await commissionApi.updateNote(noteId, body);
+    await reloadEventNotes();
   };
 
   const handleDeleteEventNote = async (noteId: string) => {
-    if (isDraftId(noteId)) {
-      setEventNotes((prev) => prev.filter((n) => n.id !== noteId));
-    } else {
-      await commissionApi.deleteNote(noteId);
-      await reloadEventNotes();
-    }
+    await commissionApi.deleteNote(noteId);
+    await reloadEventNotes();
   };
 
   const handleEditLineItemNote = async (lineItemId: string, noteId: string, body: string) => {
@@ -433,6 +364,7 @@ const CommissionForm: React.FC = () => {
   // Add a line item draft for any newly-checked consideration (no auto-remove here —
   // handled explicitly in toggleConsideration so we can block when there's data).
   useEffect(() => {
+    if (!editing) return;
     setLineItems((prev) => {
       let next = prev;
       considerations.forEach((c) => {
@@ -442,7 +374,7 @@ const CommissionForm: React.FC = () => {
       });
       return next;
     });
-  }, [considerations]);
+  }, [considerations, editing]);
 
   // Bidirectional sync: removing a consideration removes its empty drafts;
   // adding one ensures a matching line item exists (handled by the useEffect above).
@@ -538,11 +470,17 @@ const CommissionForm: React.FC = () => {
   };
 
   // ---------- Validation ----------
-  // Hard validation = blocks save (DB-level requirements only).
-  // Everything else surfaces as soft warnings the user can fix later.
+  const suggestedName = company.name.trim() && arrivalDate
+    ? `${company.name.trim()} ${arrivalDate.split('-')[0]}`
+    : '';
+  const nameInput = editing || customMeetingName ? meetingName : suggestedName;
+  const saveName = nameInput.trim();
+  const nameConflict = duplicateName !== null && duplicateName === saveName.toLowerCase();
+  const datesReversed = Boolean(arrivalDate && departDate && departDate < arrivalDate);
+  const canCreate = Boolean(company.name.trim() && saveName && !datesReversed && !nameConflict);
 
   const hardValidate = (): string | null => {
-    if (!meetingName.trim()) return 'Meeting Name is required';
+    if (!saveName) return 'Meeting Name is required';
     if (canEarnPoints && pointsList.some(p => p.type.selection === 'Other' && !pointTypeValue(p.type))) {
       return 'Enter a name for each Other point type.';
     }
@@ -570,12 +508,14 @@ const CommissionForm: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || (!editing && !canCreate)) return;
     setError(null);
-    setAttemptedSave(true);
     const v = hardValidate();
     if (v) { setError(v); return; }
     setSaving(true);
     try {
+      const destination = destinationDraft.trim();
+      const savedDestinations = editing ? destinations : destination ? [destination] : [];
       const eventBody: {
         meeting_name: string;
         booking_status: BookingStatus;
@@ -595,11 +535,10 @@ const CommissionForm: React.FC = () => {
         can_earn_points: boolean;
         is_test_booking?: boolean;
       } = {
-        meeting_name: meetingName.trim(),
-        booking_status: bookingStatus,
-        destinations,
-        // keep legacy single destination in sync (first chip)
-        destination: destinations[0] || null,
+        meeting_name: saveName,
+        booking_status: editing ? bookingStatus : 'prospect',
+        destinations: savedDestinations,
+        destination: savedDestinations[0] || null,
         arrival_date: arrivalDate || null,
         depart_date: departDate || null,
         dates_flexible: datesFlexible,
@@ -624,7 +563,8 @@ const CommissionForm: React.FC = () => {
           })).filter(({ id, payload }) => id || payload.point_type || payload.notes || payload.points != null || payload.received)
         : [];
 
-      const liPayloads: CommissionLineItemCreate[] = lineItems.map((li) => {
+      const linesToSave = editing ? lineItems : Array.from(considerations, blankLineItem);
+      const liPayloads: CommissionLineItemCreate[] = linesToSave.map((li) => {
         const isHotel = li.line_type === 'hotel';
         // For hotel lines: the line's identifier is the property; vendor/brand
         // duplicates the event's client company, so derive it.
@@ -652,23 +592,6 @@ const CommissionForm: React.FC = () => {
       let targetId: string | null = null;
       if (!editing) {
         const created = await commissionApi.createEvent({ ...eventBody, line_items: liPayloads });
-        // Flush any pending hotels (created order) — preserve which one was selected
-        const pendingHotels = hotelsConsidered.filter((h) => h.id.startsWith('draft-'));
-        for (const h of pendingHotels) {
-          await commissionApi.addHotel(created.id, { name: h.name, is_selected: h.is_selected });
-        }
-        // Flush pending event notes in chronological order (oldest first)
-        const pendingNotes = eventNotes
-          .filter((n) => n.id.startsWith('draft-'))
-          .slice()
-          .sort((a, b) => a.created_at.localeCompare(b.created_at));
-        for (const n of pendingNotes) {
-          await commissionApi.addEventNote(created.id, n.body);
-        }
-        // Flush pending points
-        for (const { payload } of pointEntries) {
-          await commissionApi.addPoint(created.id, payload);
-        }
         targetId = created.id;
       } else if (id) {
         await commissionApi.updateEvent(id, eventBody);
@@ -696,8 +619,12 @@ const CommissionForm: React.FC = () => {
       } else {
         navigate(`/commissions/${targetId}`);
       }
-    } catch (err: any) {
-      setError(getApiErrorMessage(err, 'Save failed'));
+    } catch (err) {
+      if (!editing && isAxiosError(err) && err.response?.status === 409) {
+        setDuplicateName(saveName.toLowerCase());
+      } else {
+        setError(getApiErrorMessage(err, editing ? 'Save failed' : 'Booking could not be created. Please try again.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -714,54 +641,80 @@ const CommissionForm: React.FC = () => {
 
   // ---------- Render ----------
 
+  const contactFields = <BookingContactFields company={company} contact={contact} companyRequired={!editing}
+    companyItems={companyItems} contactItems={contactItems} companiesLoading={companiesLoading} contactsLoading={contactsLoading}
+    onCompanyChange={(value) => { setCompany(value); setContact({ id: null, name: '', email: null }); }}
+    onContactChange={setContact} />;
+  const nimbleNotice = companiesUnavailable && <p role="status" className="text-sm text-gray-600">Nimble companies are unavailable. You can enter the company manually.</p>;
+
+  if (!editing) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:px-6">
+        <h1 className="text-3xl font-bold">New Booking</h1>
+        <form className={`ta-panel sm:!p-7 ${bookingIntakeFormClass}`} onSubmit={handleSubmit}>
+          <fieldset disabled={saving} className="min-w-0 space-y-6">
+            {nimbleNotice}
+            <BookingIntakeFields contactFields={contactFields} arrivalDate={arrivalDate} departDate={departDate} datesFlexible={datesFlexible}
+              destinationDraft={destinationDraft} considerations={considerations} nameInput={nameInput} nameConflict={nameConflict}
+              setArrivalDate={setArrivalDate} setDepartDate={setDepartDate} setDatesFlexible={setDatesFlexible}
+              setDestinationDraft={setDestinationDraft} toggleConsideration={toggleConsideration}
+              setMeetingName={(value) => { setCustomMeetingName(true); setMeetingName(value); }} />
+
+            {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-5">
+              <button type="button" onClick={() => navigate('/commissions')} className="ta-control !min-h-11 !text-base">Cancel</button>
+              <CreateBookingAction type="submit" disabled={!canCreate || saving} saving={saving} />
+            </div>
+          </fieldset>
+        </form>
+      </div>
+    );
+  }
+
   const breadcrumbYear = arrivalDate ? new Date(arrivalDate).getUTCFullYear() : null;
   const heroTone = STATUS_TONE[bookingStatus];
 
   return (
     <div>
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        {editing ? (
-          <nav aria-label="Booking breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-gray-500">
-            <button
-              type="button"
-              onClick={() => navigate('/commissions/list')}
-              className="hover:text-gray-900 hover:underline"
-            >
-              Events
-            </button>
-            {breadcrumbYear && (
-              <>
-                <span className="text-gray-300">/</span>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/commissions/list?year=${breadcrumbYear}`)}
-                  className="hover:text-gray-900 hover:underline"
-                >
-                  {breadcrumbYear}
-                </button>
-              </>
-            )}
-            <span className="text-gray-300">/</span>
-            <button
-              type="button"
-              onClick={() => id && navigate(`/commissions/${id}`)}
-              className="hover:text-gray-900 hover:underline truncate"
-            >
-              {meetingName || 'Booking'}
-            </button>
-            <span className="text-gray-300">/</span>
-            <span className="text-gray-700 font-medium">Edit</span>
-          </nav>
-        ) : (
-          <h1 className="text-2xl font-bold text-gray-900">New Booking</h1>
-        )}
-        {editing && <h1 className="mt-2 break-words text-2xl font-bold text-gray-900">Edit Booking</h1>}
+        <nav aria-label="Booking breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm text-gray-500">
+          <button
+            type="button"
+            onClick={() => navigate('/commissions/list')}
+            className="hover:text-gray-900 hover:underline"
+          >
+            Events
+          </button>
+          {breadcrumbYear && (
+            <>
+              <span className="text-gray-300">/</span>
+              <button
+                type="button"
+                onClick={() => navigate(`/commissions/list?year=${breadcrumbYear}`)}
+                className="hover:text-gray-900 hover:underline"
+              >
+                {breadcrumbYear}
+              </button>
+            </>
+          )}
+          <span className="text-gray-300">/</span>
+          <button
+            type="button"
+            onClick={() => id && navigate(`/commissions/${id}`)}
+            className="hover:text-gray-900 hover:underline truncate"
+          >
+            {meetingName || 'Booking'}
+          </button>
+          <span className="text-gray-300">/</span>
+          <span className="text-gray-700 font-medium">Edit</span>
+        </nav>
+        <h1 className="mt-2 break-words text-2xl font-bold text-gray-900">Edit Booking</h1>
       </div>
 
       <form onSubmit={handleSubmit}>
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
           {error && <div role="alert" className="p-4 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
-          {(editing || attemptedSave) && warnings.length > 0 && (
+          {warnings.length > 0 && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-4">
               <div className="flex items-start gap-3">
                 <svg className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -921,31 +874,9 @@ const CommissionForm: React.FC = () => {
             <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wider mb-4">
               Company &amp; Contact
             </h2>
-            {companiesUnavailable && <p role="status" className="mb-3 text-sm text-gray-600">Nimble companies are unavailable. You can enter the company manually.</p>}
+            {nimbleNotice && <div className="mb-3">{nimbleNotice}</div>}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="Company *">
-                <NimbleTypeahead
-                  items={companyItems}
-                  loading={companiesLoading}
-                  loadingHint="Loading companies from Nimble…"
-                  emptyHint="No companies in Nimble."
-                  value={company}
-                  onChange={(v) => { setCompany(v); setContact({ id: null, name: '', email: null }); }}
-                  placeholder={companiesLoading ? 'Loading companies…' : 'Search Nimble companies…'}
-                />
-              </Field>
-              <Field label="Primary Contact">
-                <NimbleTypeahead
-                  items={contactItems}
-                  loading={contactsLoading}
-                  loadingHint="Loading contacts at this company…"
-                  emptyHint={company.name ? 'No contacts at this company in Nimble — type a name to save.' : 'Pick a company first.'}
-                  disabled={!company.name && !company.id}
-                  value={contact}
-                  onChange={setContact}
-                  placeholder={company.name ? 'Search contacts at this company…' : 'Pick a company first'}
-                />
-              </Field>
+              {contactFields}
             </div>
           </section>
 
@@ -1094,7 +1025,7 @@ const CommissionForm: React.FC = () => {
               notes={eventNotes}
               enabled={true}
               placeholder="What just happened with this deal?"
-              emptyHint={id ? 'No notes yet \u2014 add the first.' : 'No notes yet \u2014 they\u2019ll save when you create the booking.'}
+              emptyHint="No notes yet — add the first."
               onAdd={handleAddEventNote}
               onEdit={handleEditEventNote}
               onDelete={handleDeleteEventNote}
@@ -1107,21 +1038,19 @@ const CommissionForm: React.FC = () => {
         <div className="sticky bottom-0 bg-white border-t border-gray-200 z-10 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.08)]">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-3">
             <div>
-              {editing && (
-                <button
-                  type="button"
-                  onClick={() => { setDeleteText(''); setDeleteError(null); setDeleteOpen(true); }}
-                  className="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 text-sm"
-                >
-                  Delete Entire Booking
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => { setDeleteText(''); setDeleteError(null); setDeleteOpen(true); }}
+                className="px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 text-sm"
+              >
+                Delete Entire Booking
+              </button>
             </div>
             <div className="flex gap-3">
               <button type="button" onClick={() => navigate('/commissions')} className="ta-control">Cancel</button>
               <button type="submit" disabled={saving}
                 className="ta-primary">
-                {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Booking'}
+                {saving ? 'Saving…' : 'Save Changes'}
               </button>
             </div>
           </div>
@@ -1150,190 +1079,6 @@ const CommissionForm: React.FC = () => {
           }}
         />
       )}
-    </div>
-  );
-};
-
-// ---------- Status-transition interstitial ----------
-
-type InterstitialVariant = 'celebrate' | 'progress' | 'encourage';
-
-// Decide which interstitial (if any) to show given a status transition.
-// Returns null if the change isn't worth a fanfare.
-function classifyTransition(
-  from: BookingStatus | null,
-  to: BookingStatus,
-): InterstitialVariant | null {
-  if (from === to) return null;
-  if (to === 'definite' && from !== 'definite') return 'celebrate';
-  if (to === 'tentative' && from === 'prospect') return 'progress';
-  if (to === 'cancelled' || to === 'lost') return 'encourage';
-  return null;
-}
-
-interface InterstitialConfig {
-  background: string;
-  hero: string;            // big centered emoji on the card
-  heroAnimation: string;   // tailwind animation class
-  title: string;
-  messages: string[];
-  confettiEmojis: string[];
-  buttonClass: string;
-  buttonText: string;
-  motion: 'rise' | 'drift'; // confetti motion style
-}
-
-const INTERSTITIAL_CONFIG: Record<InterstitialVariant, InterstitialConfig> = {
-  celebrate: {
-    background:
-      'linear-gradient(135deg, rgba(6,95,70,0.92) 0%, rgba(15,118,110,0.92) 50%, rgba(30,58,138,0.92) 100%)',
-    hero: '🎉',
-    heroAnimation: 'animate-bounce',
-    title: 'Definite!',
-    messages: [
-      "You're crushing it!",
-      "Definite > everything else. You did the thing.",
-      "That's how it's done.",
-      "Look at you, sealing deals like a pro.",
-      "Hard work, big win. Well played.",
-      "From prospect to definite — perfectly executed.",
-      "Boom! Another one in the books.",
-      "You make it look easy.",
-      "Champion's mindset, champion's results.",
-      "The kind of energy we love to see.",
-      "Money in motion!",
-      "Closed. Locked in. Cha-ching.",
-    ],
-    confettiEmojis: ['🎉', '🎊', '✨', '⭐', '🚀', '💫', '🎈', '🌟', '🥳', '🎯', '💰', '🏆'],
-    buttonClass: 'bg-emerald-600 hover:bg-emerald-700',
-    buttonText: 'Continue →',
-    motion: 'rise',
-  },
-  progress: {
-    background:
-      'linear-gradient(135deg, rgba(30,64,175,0.92) 0%, rgba(67,56,202,0.92) 50%, rgba(126,34,206,0.92) 100%)',
-    hero: '🚂',
-    heroAnimation: 'animate-bounce',
-    title: 'All aboard!',
-    messages: [
-      'Making great progress!',
-      'Picking up steam.',
-      'Tentative — one big step closer.',
-      'Look at you go. Keep the momentum.',
-      'The ball is rolling.',
-      'Building toward definite.',
-      'On the right track.',
-      "Don't stop now — keep going.",
-    ],
-    confettiEmojis: ['🚂', '💨', '✨', '📈', '⭐', '🛤️', '🌟', '🎯', '⚡'],
-    buttonClass: 'bg-indigo-600 hover:bg-indigo-700',
-    buttonText: 'Keep going →',
-    motion: 'rise',
-  },
-  encourage: {
-    background:
-      'linear-gradient(135deg, rgba(120,53,15,0.85) 0%, rgba(67,20,7,0.88) 50%, rgba(31,41,55,0.92) 100%)',
-    hero: '🐶',
-    heroAnimation: 'animate-pulse',
-    title: 'Heads up.',
-    messages: [
-      "Keep your head up — onto the next one.",
-      "You can't win 'em all. Tomorrow's a new day.",
-      "Every no gets you closer to a yes.",
-      "Shake it off — bigger fish ahead.",
-      "Sometimes the best deals are the ones you walk away from.",
-      "Good people lose deals. Great people learn from them.",
-      "This one wasn't yours. The next one might be.",
-      "Hey, this dog believes in you.",
-    ],
-    confettiEmojis: ['🐶', '🐾', '🌈', '☀️', '💪', '🌸', '🍀', '⭐'],
-    buttonClass: 'bg-amber-600 hover:bg-amber-700',
-    buttonText: 'Onward →',
-    motion: 'drift',
-  },
-};
-
-interface StatusInterstitialProps {
-  variant: InterstitialVariant;
-  onDismiss: () => void;
-}
-
-const StatusInterstitial: React.FC<StatusInterstitialProps> = ({ variant, onDismiss }) => {
-  const config = INTERSTITIAL_CONFIG[variant];
-  const message = useMemo(
-    () => config.messages[Math.floor(Math.random() * config.messages.length)],
-    [config.messages],
-  );
-
-  // Pre-generate confetti so positions/delays are stable across re-renders.
-  const confetti = useMemo(
-    () => Array.from({ length: variant === 'encourage' ? 35 : 60 }).map((_, i) => ({
-      emoji: config.confettiEmojis[i % config.confettiEmojis.length],
-      left: Math.random() * 100,
-      delay: Math.random() * 3,
-      duration: variant === 'encourage' ? 6 + Math.random() * 4 : 4 + Math.random() * 3,
-      size: variant === 'encourage' ? 18 + Math.random() * 18 : 22 + Math.random() * 22,
-    })),
-    [config.confettiEmojis, variant],
-  );
-
-  const animationName = config.motion === 'rise' ? 'confetti-rise' : 'confetti-drift';
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden"
-      style={{ background: config.background }}
-      role="dialog"
-      aria-modal="true"
-    >
-      <style>{`
-        @keyframes confetti-rise {
-          0%   { transform: translateY(110vh) rotate(0deg) scale(0.7); opacity: 0; }
-          15%  { opacity: 1; }
-          100% { transform: translateY(-20vh) rotate(720deg) scale(1.15); opacity: 0; }
-        }
-        @keyframes confetti-drift {
-          0%   { transform: translateY(-10vh) rotate(0deg) scale(0.8); opacity: 0; }
-          15%  { opacity: 0.85; }
-          100% { transform: translateY(110vh) rotate(180deg) scale(1); opacity: 0; }
-        }
-        @keyframes celebrate-pop {
-          0%   { transform: scale(0.5); opacity: 0; }
-          60%  { transform: scale(1.08); opacity: 1; }
-          100% { transform: scale(1); opacity: 1; }
-        }
-      `}</style>
-
-      {confetti.map((c, i) => (
-        <span
-          key={i}
-          className="absolute pointer-events-none select-none"
-          style={{
-            left: `${c.left}%`,
-            top: 0,
-            fontSize: `${c.size}px`,
-            animation: `${animationName} ${c.duration}s ${c.delay}s linear infinite`,
-          }}
-        >
-          {c.emoji}
-        </span>
-      ))}
-
-      <div
-        className="relative bg-white rounded-3xl shadow-2xl px-12 py-10 max-w-lg mx-4 text-center"
-        style={{ animation: 'celebrate-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}
-      >
-        <div className={`text-7xl mb-4 ${config.heroAnimation}`}>{config.hero}</div>
-        <h1 className="text-4xl font-extrabold text-gray-900 mb-2">{config.title}</h1>
-        <p className="text-xl text-gray-700 mb-7 font-medium">{message}</p>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className={`px-8 py-3 text-white rounded-xl font-semibold text-lg shadow-md hover:shadow-lg transition-shadow ${config.buttonClass}`}
-        >
-          {config.buttonText}
-        </button>
-      </div>
     </div>
   );
 };
@@ -1619,64 +1364,6 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
         )}
       </div>
       </div>
-      )}
-    </div>
-  );
-};
-
-// ---------- Booking Status custom select (dropdown with color dot) ----------
-
-const BookingStatusSelect: React.FC<{ value: BookingStatus; onChange: (v: BookingStatus) => void }> = ({ value, onChange }) => {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const current = BOOKING_STATUS_OPTIONS.find((o) => o.value === value) || BOOKING_STATUS_OPTIONS[0];
-
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, []);
-
-  return (
-    <div className="relative" ref={containerRef}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full max-w-xs flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-md bg-white hover:bg-gray-50 text-sm"
-      >
-        <span className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: current.color }} />
-          <span className="font-medium text-gray-900">{current.label}</span>
-        </span>
-        <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
-      {open && (
-        <ul className="absolute z-30 mt-1 w-full max-w-xs bg-white border border-gray-200 rounded-md shadow-lg overflow-hidden">
-          {BOOKING_STATUS_OPTIONS.map((opt) => (
-            <li key={opt.value}>
-              <button
-                type="button"
-                onClick={() => { onChange(opt.value); setOpen(false); }}
-                className={`w-full flex items-start gap-2 px-3 py-2 text-left hover:bg-gray-50 ${value === opt.value ? 'bg-gray-50' : ''}`}
-              >
-                <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ background: opt.color }} />
-                <span className="flex-1">
-                  <span className="block text-sm font-medium text-gray-900">{opt.label}</span>
-                  <span className="block text-[11px] text-gray-500">{opt.description}</span>
-                </span>
-                {value === opt.value && (
-                  <svg className="w-4 h-4 text-gray-700 mt-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                  </svg>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
       )}
     </div>
   );

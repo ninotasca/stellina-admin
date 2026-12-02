@@ -1,3 +1,5 @@
+import { STAGE_COLOR } from './status-colors';
+import { BookingLifecycleDot } from './BookingLifecycleDot';
 import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -10,7 +12,7 @@ import { formatWholeDollars } from '../../platform/ui/currency';
 import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
 import {
-  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
+  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, invoiceLifecycleStage, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
   type BookingLifecycleStage,
 } from './booking-lifecycle';
 
@@ -19,7 +21,7 @@ const invoiceColumns = [
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
-const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label, color }) => ({ value: key, label, color }));
 const defaultLifecycleStages = ['awaiting_payment', 'needs_invoice'] as const;
 const invoiceFilterDescriptions: Partial<Record<BookingLifecycleStage, string>> = {
   completed: 'Commission lines marked Paid.',
@@ -122,6 +124,7 @@ const InvoiceTracker: React.FC = () => {
       });
   }, [visibleRows, sort]);
 
+  const today = new Date(todayStart);
   const outstanding = allRows.filter(({ line }) => isAwaitingInvoicePayment(line));
   const totalOutstanding = outstanding.reduce((sum, { line }) => sum + Number(line.commission_amount || 0), 0);
   const overdueCount = outstanding.filter(({ age }) => age !== null && age >= 30).length;
@@ -183,10 +186,15 @@ const InvoiceTracker: React.FC = () => {
                   return (
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
-                        <span className="font-semibold text-gray-900">{party.name}</span>
-                        {party.context && (
-                          <> <span className="text-xs text-gray-600">({party.context})</span></>
-                        )}
+                        <span className="flex items-start gap-2">
+                          <BookingLifecycleDot stage={invoiceLifecycleStage(row.event, row.line, today)} />
+                          <span>
+                            <span className="font-semibold text-gray-900">{party.name}</span>
+                            {party.context && (
+                              <> <span className="text-xs text-gray-600">({party.context})</span></>
+                            )}
+                          </span>
+                        </span>
                       </td>
                       <td role="cell" data-label="Invoice type" className="px-4 py-3">
                         <LineTypeBadge type={row.line.line_type} />
@@ -201,7 +209,7 @@ const InvoiceTracker: React.FC = () => {
                       <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date, '—')}</td>
                       <td role="cell" data-label="Age" className="px-4 py-3 whitespace-nowrap">
                         {row.line.payment_status === 'paid' ? (
-                          <span className="inline-flex rounded-full bg-green-800 px-2 py-0.5 text-xs font-semibold text-white">Paid</span>
+                          <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ backgroundColor: STAGE_COLOR.paid }}>Paid</span>
                         ) : age == null ? (
                           <span className="text-gray-400">—</span>
                         ) : (

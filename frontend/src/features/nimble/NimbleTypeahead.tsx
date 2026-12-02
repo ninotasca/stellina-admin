@@ -23,6 +23,7 @@ interface Props {
   onChange: (v: NimbleSelection) => void;
   placeholder?: string;
   inputId?: string;
+  required?: boolean;
   maxResults?: number;
 }
 
@@ -38,6 +39,7 @@ const NimbleTypeahead: React.FC<Props> = ({
   onChange,
   placeholder,
   inputId,
+  required,
   maxResults = MATCH_LIMIT_DEFAULT,
 }) => {
   const [text, setText] = useState(value.name || '');
@@ -123,6 +125,7 @@ const NimbleTypeahead: React.FC<Props> = ({
           type="text"
           value={text}
           disabled={disabled}
+          required={required}
           onChange={(e) => onTextChange(e.target.value)}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}

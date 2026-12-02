@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BOOKING_LIFECYCLE_STAGES } from '../commissions'
+import { BOOKING_LIFECYCLE_STAGES, CreateBookingAction } from '../commissions'
 import { formatDate } from '../../platform/ui/date'
 import { formatWholeDollars } from '../../platform/ui/currency'
 import { homeQueue, homeQueueStage, type HomeItem, type UpcomingHomeBooking } from './home-work'
@@ -79,8 +79,8 @@ function InvoiceCardDetails({ item }: { item: HomeItem }) {
   </>
 }
 
-export default function HomeBoard({ items, upcoming, inspect }: {
-  items: HomeItem[]; upcoming: UpcomingHomeBooking[]; inspect?: (item: HomeItem) => void
+export default function HomeBoard({ items, upcoming, inspect, bookingSearch }: {
+  items: HomeItem[]; upcoming: UpcomingHomeBooking[]; inspect?: (item: HomeItem) => void; bookingSearch?: ReactNode
 }) {
   const pipeline = items.filter(item => item.queue === 'in_pipeline')
   const attention = ['needs_invoice', 'awaiting_payment'] as const
@@ -98,6 +98,7 @@ export default function HomeBoard({ items, upcoming, inspect }: {
       </ul> : <p className="text-sm text-gray-600">{homeQueue.in_pipeline.empty}</p>}
     </QueueSection>
     <div className="grid gap-4" aria-label="Invoice follow-ups" role="group">
+      {bookingSearch}
       {invoiceQueues.length ? invoiceQueues.map(({ queue, rows }) => {
         const { label, color } = homeQueueStage(queue)
         return <QueueSection key={queue} title={label} color={color} href={homeQueue[queue].href} linkLabel="See all invoices">
@@ -111,17 +112,7 @@ export default function HomeBoard({ items, upcoming, inspect }: {
           <HomeCard record={item}><BookingCardDetails item={item} /></HomeCard>
         </li>)}</ul> : <p className="text-sm text-gray-600">No booked meetings are coming up.</p>}
       </QueueSection>}
-      <Link to="/commissions/new"
-        className="flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-emerald-700 px-4 py-3 text-center font-semibold text-white hover:bg-emerald-800">
-        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/15">
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-            strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="7" width="18" height="14" rx="2" />
-            <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-4 4v6m-3-3h6" />
-          </svg>
-        </span>
-        Create New Booking
-      </Link>
+      <CreateBookingAction fullWidth />
     </div>
   </div>
 }

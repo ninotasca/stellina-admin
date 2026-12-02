@@ -3,7 +3,7 @@ import { AccountProfilePage, AppShell, Dashboard, HomeDesignLab } from '../featu
 import { Login, ProtectedRoute, SignOutPage } from '../features/authentication';
 import {
   BookingDesignLab, BookingLifecyclePage, CommissionDashboard, CommissionForm, CommissionGroupingLab, CommissionList, CommissionProjections,
-  CommissionView, HotelComparisons, InvoiceTracker, PointsTracker,
+  CommissionView, HotelComparisons, InvoiceTracker, NEW_BOOKING_PATH, NewBookingDesignLab, PipelineBookingDesignLab, PointsTracker,
 } from '../features/commissions';
 import { CventMergePage, CventUploadView, HotelComparisonSummaryPage } from '../features/cvent';
 import { NimblePage } from '../features/nimble';
@@ -74,13 +74,16 @@ export function ApplicationRoutes() {
             <Route path="/hotel-comparisons" element={<HotelComparisons />} />
             <Route path="/experimental/home-designs" element={<HomeDesignLab />} />
             <Route path="/experimental/booking-designs" element={<BookingDesignLab />} />
+            <Route path="/experimental/booking-designs/new" element={<NewBookingDesignLab />} />
+            <Route path="/experimental/pipeline-booking-designs" element={<PipelineBookingDesignLab />} />
             <Route path="/experimental/commission-grouping" element={<CommissionGroupingLab />} />
             <Route path="/commissions" element={<CommissionDashboard />} />
             <Route path="/commissions/list" element={<CommissionList />} />
             <Route path="/commissions/lifecycle" element={<BookingLifecyclePage />} />
-            <Route path="/commissions/new" element={<CommissionForm />} />
+            <Route path={NEW_BOOKING_PATH} element={<CommissionForm key="create" />} />
+            <Route path="/commissions/new" element={<Navigate to={NEW_BOOKING_PATH} replace />} />
             <Route path="/commissions/:id/hotel-comparison" element={<HotelComparisonSummaryPage />} />
-            <Route path="/commissions/:id/edit" element={<CommissionForm />} />
+            <Route path="/commissions/:id/edit" element={<CommissionForm key="edit" />} />
             <Route path="/commissions/:id" element={<CommissionView />} />
             <Route path="/commissions/projections" element={<CommissionProjections />} />
 

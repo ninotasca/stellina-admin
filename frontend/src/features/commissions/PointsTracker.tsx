@@ -12,7 +12,7 @@ import type { CommissionPointsRow } from './types';
 type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'status';
 type SortDir = 'asc' | 'desc';
 const statuses = {
-  received: { label: 'Received', color: STAGE_COLOR.paid, badge: 'bg-green-800 text-white', priority: 0 },
+  received: { label: 'Received', color: STAGE_COLOR.paid, badge: 'text-white', priority: 0 },
   pending: { label: 'Pending', color: STAGE_COLOR.tentative, badge: 'bg-yellow-200 text-yellow-950', priority: 1 },
   outstanding: { label: 'Outstanding', color: STAGE_COLOR.cancelled, badge: 'bg-red-700 text-white', priority: 2 },
 } as const;
@@ -160,7 +160,8 @@ const PointsTracker: React.FC = () => {
                       <td role="cell" data-label="Point Type" className="px-3 py-2 text-gray-700">{r.point_type || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{fmtPoints(r.points)}</td>
                       <td role="cell" data-label="Status" className="px-3 py-2">
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${statuses[r.status].badge}`}>
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${statuses[r.status].badge}`}
+                          style={r.status === 'received' ? { backgroundColor: STAGE_COLOR.paid } : undefined}>
                           {statuses[r.status].label}
                         </span>
                       </td>

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useCommissionEvents } from '../commissions'
+import { BookingQuickSearch, useCommissionEvents } from '../commissions'
 import { ViewState } from '../../platform/ui'
 import HomeBoard from './HomeBoard'
 import { homeWork, upcomingHomeBookings } from './home-work'
@@ -18,7 +18,7 @@ export default function Dashboard() {
     {resource.error
       ? <ViewState kind="unavailable" title="Home could not load booking and invoice data"
           action={<button type="button" onClick={resource.refetch}>Try again</button>} />
-      : resource.data ? <HomeBoard items={items} upcoming={upcoming} />
+      : resource.data ? <HomeBoard items={items} upcoming={upcoming} bookingSearch={<BookingQuickSearch bookings={resource.data} />} />
         : <ViewState kind="loading" title="Loading bookings and invoices" />}
   </div>
 }
