@@ -106,6 +106,19 @@ interface FlatRow extends CommissionLineItem {
   period: string;
 }
 
+function commissionYear(row: FlatRow): number | null {
+  return row.basisDate && row.period !== 'Unscheduled' ? new Date(row.basisDate).getUTCFullYear() : null;
+}
+
+function commissionYears(rows: FlatRow[]): number[] {
+  const years = new Set<number>();
+  for (const row of rows) {
+    const year = commissionYear(row);
+    if (year !== null) years.add(year);
+  }
+  return [...years].sort((a, b) => a - b);
+}
+
 const CommissionDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [events, setEvents] = useState<CommissionEventWithLineItems[]>([]);
@@ -113,15 +126,13 @@ const CommissionDashboard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // Filters
-  const today = new Date();
-  const currentYear = today.getFullYear();
-  const defaultYears = defaultCommissionYears(today);
+  const currentYear = new Date().getFullYear();
 
   const [grouping, setGrouping] = useState<Grouping>('year');
   const [dateBasis, setDateBasis] = useState<DateBasis>('start_date');
   const [stageFilter, setStageFilter] = useState<Set<Stage> | null>(new Set(ACTIVE_STAGES));
   const [typeFilter, setTypeFilter] = useState<Set<LineType> | null>(null);
-  const [yearFilter, setYearFilter] = useState<Set<string> | null>(defaultYears);
+  const [yearFilter, setYearFilter] = useState<Set<string> | null>();
   const [sort, setSort] = useState<{ key: PeriodSortKey; dir: SortDirection }>({ key: 'period', dir: 'asc' });
 
   useEffect(() => { (async () => {
@@ -161,42 +172,33 @@ const CommissionDashboard: React.FC = () => {
     return out;
   }, [events, grouping, dateBasis]);
 
-  const availableYears = useMemo(() => {
-    const years = new Set<number>();
-    for (const r of allRows) {
-      if (r.basisDate && r.period !== 'Unscheduled') years.add(new Date(r.basisDate).getUTCFullYear());
-    }
-    return Array.from(years).sort((a, b) => a - b);
-  }, [allRows]);
-  const yearOptions = [...new Set([...availableYears, currentYear, currentYear + 1])]
-    .sort((a, b) => a - b)
-    .map(year => ({ value: String(year), label: String(year) }));
+  const availableYears = useMemo(() => [...new Set([currentYear, ...commissionYears(allRows)])]
+    .sort((a, b) => a - b), [allRows, currentYear]);
+  const yearOptions = [...new Set([...availableYears.map(String), ...(yearFilter ?? [])])]
+    .sort().map(year => ({ value: year, label: year }));
 
-  const visibleRows: FlatRow[] = useMemo(() => {
+  const matchingRows = useMemo(() => {
     return allRows.filter((r) => {
       if (dateBasis === 'booked_at' && r.event.booking_status !== 'definite') return false;
       if (dateBasis === 'paid_date' && r.stage !== 'paid') return false;
       if (stageFilter !== null && !stageFilter.has(r.stage)) return false;
       if (typeFilter !== null && !typeFilter.has(r.line_type)) return false;
-      if (yearFilter === null) return true;
-      if (!r.basisDate || r.period === 'Unscheduled') return false;
-      const year = new Date(r.basisDate).getUTCFullYear();
-      return yearFilter.has(String(year)) || (yearFilter.has('future') && year > currentYear);
+      return true;
     });
-  }, [allRows, dateBasis, stageFilter, typeFilter, yearFilter, currentYear]);
+  }, [allRows, dateBasis, stageFilter, typeFilter]);
 
-  const axis = useMemo(() => {
-    if (yearFilter === null) return buildPeriodAxis(availableYears, grouping);
-    const years = new Set([...yearFilter].filter(year => year !== 'future').map(Number));
-    if (yearFilter.has('future')) {
-      for (const row of visibleRows) {
-        if (!row.basisDate) continue;
-        const year = new Date(row.basisDate).getUTCFullYear();
-        if (year > currentYear) years.add(year);
-      }
-    }
-    return buildPeriodAxis([...years], grouping);
-  }, [availableYears, visibleRows, grouping, yearFilter, currentYear]);
+  const activityYears = useMemo(() => commissionYears(matchingRows), [matchingRows]);
+  const defaultYears = useMemo(() => defaultCommissionYears(currentYear, activityYears), [currentYear, activityYears]);
+  const selectedYears = yearFilter === undefined ? defaultYears : yearFilter;
+  const futureYears = activityYears.filter(year => year > currentYear).map(String);
+  const yearSummary = selectedYears && selectedYears.size > 0 && selectedYears.size <= 4
+    ? [...selectedYears].sort().join(', ') : undefined;
+  const yearChanged = selectedYears?.size !== defaultYears.size || [...defaultYears].some(year => !selectedYears.has(year));
+
+  const visibleRows = useMemo(() => selectedYears === null ? matchingRows
+    : matchingRows.filter(row => selectedYears.has(String(commissionYear(row)))), [matchingRows, selectedYears]);
+  const axis = useMemo(() => buildPeriodAxis(selectedYears === null ? availableYears : [...selectedYears].map(Number), grouping),
+    [availableYears, grouping, selectedYears]);
 
   // KPIs — all derived from visibleRows so they respect every active filter (year included)
   const kpis = useMemo(() => {
@@ -305,7 +307,7 @@ const CommissionDashboard: React.FC = () => {
     setSort(previous => ({ key, dir: previous.key === key && previous.dir === 'asc' ? 'desc' : 'asc' }));
   }
   const clearFilters = () => {
-    setYearFilter(defaultCommissionYears(new Date()));
+    setYearFilter(undefined);
     setStageFilter(new Set(ACTIVE_STAGES));
     setTypeFilter(null);
   };
@@ -327,12 +329,11 @@ const CommissionDashboard: React.FC = () => {
                 label, colors: stages.map(stage => STAGE_COLOR[stage]), active: stages.some(stage => stageSelection.has(stage)),
                 changed: stages.some(stage => stageSelection.has(stage) !== ACTIVE_STAGES.includes(stage)),
                 onClick: () => toggleStages(stages),
-              }))} advancedActive={yearFilter?.size !== defaultYears.size || [...defaultYears].some(year => !yearFilter.has(year)) || typeFilter !== null ||
+              }))} advancedActive={yearChanged || typeFilter !== null ||
                 stageFilter === null || stageFilter.size !== ACTIVE_STAGES.length || ACTIVE_STAGES.some(stage => !stageSelection.has(stage))}
-                trailingFilter={compact => <CollectionFilter label="Year" compact={compact} options={[
-                  { value: 'future', label: 'Future' }, ...yearOptions,
-                ]} selected={yearFilter} onChange={setYearFilter} />}
                 advanced={<>
+                  <CollectionFilter label="Year" options={yearOptions} selected={selectedYears} onChange={setYearFilter}
+                    groupOption={{ label: 'Future', values: futureYears }} selectionSummary={yearSummary} />
                   <CollectionFilter label="Deal Stage" options={STAGE_ORDER.map(value => ({ value, label: STAGE_LABEL[value] }))}
                     selected={stageFilter} onChange={setStageFilter} />
                   <CollectionFilter label="Line Type" options={LINE_TYPES.map(value => ({ value, label: { hotel: 'Hotel', dmc: 'DMC', air: 'Air', other: 'Other' }[value] }))}

@@ -17,7 +17,7 @@ const year = today.getFullYear()
 const hotel = (name: string, status: HotelConsidered['status'], is_selected = false): HotelConsidered => ({
   id: name, name, status, is_selected, notes: null, created_at: '', updated_at: '',
 })
-const expectedYears = `Future,${year}`
+const expectedYears = `Future,${year},${year + 2},${year + 4}`
 const checkedOptions = (control: ParentNode) => [...control.querySelectorAll('label:has(input:checked)')].map(label => label.textContent?.trim()).join(',')
 const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].map(([id, meeting_name, month]) => ({
   id, meeting_name, booking_status: 'definite', destinations: ['Austin, TX'], destination: 'Austin, TX',
@@ -368,33 +368,40 @@ async function run() {
   const filterArea = document.querySelector('[aria-label="Commission filters"]')!
   const icon = filterArea.querySelector('[data-quick-filter-icon]')
   check(icon?.getAttribute('aria-hidden') === 'true' && !icon.hasAttribute('tabindex'), 'FUX-FLT-003: the leading funnel must be decorative')
-  const yearControl = filterArea.querySelector('.ta-multi-quick')!
-  check(checkedOptions(yearControl) === expectedYears, 'The year dropdown must default to the current year and Future')
-  check(yearControl.previousElementSibling?.textContent === '|' &&
-    Boolean(yearControl.parentElement?.previousElementSibling?.querySelector('button')), 'Status chips must precede the year separator and dropdown')
+  check(!filterArea.querySelector('details'), 'Year must be tucked under Advanced Filters on desktop')
+  click('Advanced filters', filterArea)
+  const advanced = filterArea.querySelector('[aria-label="Advanced filter options"]')!
+  const yearControl = advanced.querySelector('details')!
+  check(checkedOptions(yearControl) === expectedYears &&
+    yearControl.querySelector('summary strong')?.textContent === `${year}, ${year + 2}, ${year + 4}`,
+    'The year dropdown must check and display the exact default years')
   check([...yearControl.querySelectorAll('label')].map(node => node.textContent?.trim()).join(',') ===
-    `Future,${year - 1},${year},${year + 1},${year + 2},${year + 4},${year + 5}`,
+    `Future,${year - 1},${year},${year + 2},${year + 4},${year + 5}`,
     'Future must precede the chronologically ordered individual years')
   const periodLabels = () => [...document.querySelectorAll('tbody > tr > [data-label="Period"]')]
     .map(cell => cell.firstChild?.textContent).join(',')
   check(document.querySelector<HTMLSelectElement>('[aria-label="Chart grouping controls"] label:last-child select')?.value === 'year' &&
     periodLabels() === `${year},${year + 2},${year + 4}`, 'Default annual periods must include only the current year and populated future years')
   yearControl.querySelector('summary')?.click()
-  flushSync(() => yearControl.querySelector<HTMLInputElement>('label input')?.click())
+  const toggleYear = (label: string) => flushSync(() => [...yearControl.querySelectorAll('label')]
+    .find(option => option.textContent === label)?.querySelector('input')?.click())
+  toggleYear(String(year + 2))
+  await tick()
+  check(periodLabels() === `${year},${year + 4}` && ![...document.querySelectorAll('.recharts-xAxis .recharts-cartesian-axis-tick-value')]
+    .some(tickLabel => tickLabel.textContent === String(year + 2)), 'Unchecking an individual future year must update both the chart and table')
+  toggleYear(String(year + 2))
+  toggleYear('Future')
   await tick()
   check(periodLabels() === String(year), 'Deselecting Future should leave the current year')
-  flushSync(() => yearControl.querySelector<HTMLInputElement>('label input')?.click())
+  toggleYear('Future')
   const pipelineRow = [...document.querySelectorAll('tbody > tr')].find(row => row.querySelector('[data-label="Period"]')?.firstChild?.textContent === String(year + 2))
   check(pipelineRow?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,250' &&
     pipelineRow.querySelector('[data-label="Other"]')?.textContent === '—', 'Pipeline and Other double-counted a tentative commission')
-  yearControl.querySelector('summary')?.click()
-  click('Advanced filters', filterArea)
-  const advanced = filterArea.querySelector('[aria-label="Advanced filter options"]')!
-  check([...advanced.querySelectorAll('summary > span')].map(node => node.textContent).join(',') === 'Deal Stage,Line Type',
-    'The wide layout should not duplicate Year in Advanced')
+  check([...advanced.querySelectorAll('summary > span')].map(node => node.textContent).join(',') === 'Year,Deal Stage,Line Type',
+    'The year, stage, and line type filters must all be in Advanced')
   check(advanced.textContent?.includes('On Hold'), 'Deal Stage omitted individual statuses')
   click('Clear filters', advanced)
-  check(checkedOptions(yearControl) === expectedYears, 'Clear did not restore current year and Future')
+  check(checkedOptions(yearControl) === expectedYears, 'Clear did not restore the exact default years')
   click('Advanced filters', filterArea)
   const legend = () => [...document.querySelectorAll<HTMLElement>('.recharts-legend-item-text')]
   for (let i = 0; i < 20 && legend().length === 0; i++) await tick()

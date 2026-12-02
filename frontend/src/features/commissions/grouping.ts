@@ -8,8 +8,8 @@ export const DATE_BASIS_LABEL: Record<DateBasis, string> = {
   paid_date: 'Date Commission Paid',
 };
 
-export function defaultCommissionYears(today: Date): Set<string> {
-  return new Set([String(today.getFullYear()), 'future']);
+export function defaultCommissionYears(currentYear: number, activityYears: readonly number[]): Set<string> {
+  return new Set([currentYear, ...activityYears.filter(year => year > currentYear)].map(String));
 }
 
 export function periodKey(d: string | null, g: Grouping): string {
