@@ -116,7 +116,8 @@ export default function HomeBoard({ items, upcoming, inspect }: {
         <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/15">
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
             strokeLinecap="round" strokeLinejoin="round">
-            <path d="M7 3v4m10-4v4M4 10h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1zM12 12.5v5m-2.5-2.5h5" />
+            <rect x="3" y="7" width="18" height="14" rx="2" />
+            <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-4 4v6m-3-3h6" />
           </svg>
         </span>
         Create New Booking
