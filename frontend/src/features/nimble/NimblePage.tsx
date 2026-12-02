@@ -5,6 +5,7 @@ import { dateOrder, SortHeader, TableFrame, type SortDirection } from '../../pla
 import { formatWholeDollars } from '../../platform/ui/currency'
 import { parseLocalDate } from '../../platform/ui/date'
 import { nimbleEntityUrl, type NimbleContact, type NimbleDeal, type NimblePageMeta } from './api'
+import { NimbleExternalLinkIcon } from './NimbleLink'
 import { formatCrmPhone } from './phone'
 import { useNimbleContacts, useNimbleDeals } from './resources'
 
@@ -42,9 +43,11 @@ const personName = (contact: NimbleContact) => [
 ].filter(Boolean).join(' ') || field(contact, 'name', 'email') || 'Unnamed person'
 const companyName = (contact: NimbleContact) => field(contact, 'company name', 'name') || 'Unnamed company'
 
-function NimbleContactLink({ id, name }: { id: string; name: string }) {
+function NimbleContactLink({ id, name, showIcon }: { id: string; name: string; showIcon?: boolean }) {
   return <a className="font-medium text-brand-700 hover:underline" href={nimbleEntityUrl('contact', id)}
-    target="_blank" rel="noreferrer" aria-label={`${name} (opens in Nimble in a new tab)`}>{name}</a>
+    target="_blank" rel="noreferrer" aria-label={`${name} (opens in Nimble in a new tab)`}>
+    {name}{showIcon && <NimbleExternalLinkIcon className="ml-1 inline-block align-[-0.125em]" />}
+  </a>
 }
 
 const countryNames = new Intl.DisplayNames('en', { type: 'region' })
@@ -63,7 +66,7 @@ function ContactPhone({ value }: { value: string }) {
 type Column<Row> = { label: string; value?: (row: Row) => string | number; render?: (row: Row) => ReactNode; right?: boolean }
 
 const peopleColumns: Column<NimbleContact>[] = [
-  { label: 'Name', value: personName, render: row => <NimbleContactLink id={row.id} name={personName(row)} /> },
+  { label: 'Name', value: personName, render: row => <NimbleContactLink id={row.id} name={personName(row)} showIcon /> },
   { label: 'Title', value: row => field(row, 'title') || employment(row).title },
   { label: 'Company', value: row => field(row, 'company name', 'company') || employment(row).company },
   { label: 'Email', value: row => field(row, 'email') },

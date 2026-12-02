@@ -630,8 +630,9 @@ async function run() {
   await render('/nimble', 'First person')
   check(!document.querySelector('table')?.textContent?.includes('Tags'), 'CRM included the unused Tags column')
   const personLink = document.querySelector<HTMLAnchorElement>('th[data-label="Name"] a')
-  check(personLink?.target === '_blank' && personLink.href === 'https://app.nimble.com/#/app/contacts/list/view?id=1',
-    'A person name must open the corresponding Nimble contact in a new tab')
+  check(personLink?.target === '_blank' && personLink.href === 'https://app.nimble.com/#/app/contacts/list/view?id=1' &&
+    personLink.querySelector('svg[aria-hidden="true"]')?.checkVisibility(),
+    'A person name must show the new-tab icon and open the corresponding Nimble contact')
   const phoneCell = () => document.querySelector('td[data-label="Phone"]')
   check(phoneCell()?.textContent === '(415) 555-0100' && !phoneCell()?.querySelector('[role="img"]'),
     'U.S. phone numbers must display without a country prefix or flag')
