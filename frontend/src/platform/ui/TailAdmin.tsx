@@ -40,15 +40,13 @@ export function compareDates(left: string | null | undefined, right: string | nu
 }
 
 type Option<T extends string> = { value: T; label: string }
-export function CollectionFilter<T extends string>({ label, options, selected, onChange, compact, groupOption, selectionSummary }: {
+export function CollectionFilter<T extends string>({ label, options, selected, onChange, compact, selectionSummary }: {
   label: string; options: readonly Option<T>[]; selected: Set<T> | null; onChange: (value: Set<T> | null) => void; compact?: boolean
-  groupOption?: { label: string; values: readonly T[] }; selectionSummary?: string
+  selectionSummary?: string
 }) {
   const summary = selectionSummary ?? (selected === null || (options.length > 0 && selected.size === options.length) ? 'All'
     : selected.size === 0 ? 'None' : selected.size === 1
       ? options.find(option => selected.has(option.value))?.label ?? '1 selected' : `${selected.size} selected`)
-  const groupValues = groupOption?.values ?? []
-  const checkedGroupValues = groupValues.filter(value => selected === null || selected.has(value)).length
   return <details className={compact ? 'ta-multi ta-multi-quick flex-1' : 'ta-multi'} onBlur={event => {
     if (compact && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
   }} onKeyDown={event => {
@@ -64,18 +62,6 @@ export function CollectionFilter<T extends string>({ label, options, selected, o
         <button type="button" onClick={() => onChange(null)} aria-label={`Select all ${label}`}>All</button>
         <button type="button" onClick={() => onChange(new Set())} aria-label={`Select no ${label}`}>None</button>
       </div>
-      {groupOption && <label>
-        <input type="checkbox" disabled={!groupValues.length} checked={groupValues.length > 0 && checkedGroupValues === groupValues.length}
-          ref={input => { if (input) input.indeterminate = checkedGroupValues > 0 && checkedGroupValues < groupValues.length }}
-          onChange={event => {
-            const next = new Set(selected ?? options.map(item => item.value))
-            for (const value of groupValues) {
-              if (event.target.checked) next.add(value)
-              else next.delete(value)
-            }
-            onChange(next)
-          }} />{groupOption.label}
-      </label>}
       {options.map(option => <label key={option.value}>
         <input type="checkbox" checked={selected === null || selected.has(option.value)} onChange={event => {
           const next = new Set(selected ?? options.map(item => item.value))

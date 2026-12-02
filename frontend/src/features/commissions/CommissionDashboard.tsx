@@ -190,7 +190,6 @@ const CommissionDashboard: React.FC = () => {
   const activityYears = useMemo(() => commissionYears(matchingRows), [matchingRows]);
   const defaultYears = useMemo(() => defaultCommissionYears(currentYear, activityYears), [currentYear, activityYears]);
   const selectedYears = yearFilter === undefined ? defaultYears : yearFilter;
-  const futureYears = activityYears.filter(year => year > currentYear).map(String);
   const yearSummary = selectedYears && selectedYears.size > 0 && selectedYears.size <= 4
     ? [...selectedYears].sort().join(', ') : undefined;
   const yearChanged = selectedYears?.size !== defaultYears.size || [...defaultYears].some(year => !selectedYears.has(year));
@@ -333,7 +332,7 @@ const CommissionDashboard: React.FC = () => {
                 stageFilter === null || stageFilter.size !== ACTIVE_STAGES.length || ACTIVE_STAGES.some(stage => !stageSelection.has(stage))}
                 advanced={<>
                   <CollectionFilter label="Year" options={yearOptions} selected={selectedYears} onChange={setYearFilter}
-                    groupOption={{ label: 'Future', values: futureYears }} selectionSummary={yearSummary} />
+                    selectionSummary={yearSummary} />
                   <CollectionFilter label="Deal Stage" options={STAGE_ORDER.map(value => ({ value, label: STAGE_LABEL[value] }))}
                     selected={stageFilter} onChange={setStageFilter} />
                   <CollectionFilter label="Line Type" options={LINE_TYPES.map(value => ({ value, label: { hotel: 'Hotel', dmc: 'DMC', air: 'Air', other: 'Other' }[value] }))}

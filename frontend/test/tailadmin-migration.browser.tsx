@@ -17,7 +17,7 @@ const year = today.getFullYear()
 const hotel = (name: string, status: HotelConsidered['status'], is_selected = false): HotelConsidered => ({
   id: name, name, status, is_selected, notes: null, created_at: '', updated_at: '',
 })
-const expectedYears = `Future,${year},${year + 2},${year + 4}`
+const expectedYears = `${year},${year + 2},${year + 4}`
 const checkedOptions = (control: ParentNode) => [...control.querySelectorAll('label:has(input:checked)')].map(label => label.textContent?.trim()).join(',')
 const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].map(([id, meeting_name, month]) => ({
   id, meeting_name, booking_status: 'definite', destinations: ['Austin, TX'], destination: 'Austin, TX',
@@ -376,8 +376,8 @@ async function run() {
     yearControl.querySelector('summary strong')?.textContent === `${year}, ${year + 2}, ${year + 4}`,
     'The year dropdown must check and display the exact default years')
   check([...yearControl.querySelectorAll('label')].map(node => node.textContent?.trim()).join(',') ===
-    `Future,${year - 1},${year},${year + 2},${year + 4},${year + 5}`,
-    'Future must precede the chronologically ordered individual years')
+    `${year - 1},${year},${year + 2},${year + 4},${year + 5}`,
+    'Year should offer only individual years in chronological order')
   const periodLabels = () => [...document.querySelectorAll('tbody > tr > [data-label="Period"]')]
     .map(cell => cell.firstChild?.textContent).join(',')
   check(document.querySelector<HTMLSelectElement>('[aria-label="Chart grouping controls"] label:last-child select')?.value === 'year' &&
@@ -389,11 +389,10 @@ async function run() {
   await tick()
   check(periodLabels() === `${year},${year + 4}` && ![...document.querySelectorAll('.recharts-xAxis .recharts-cartesian-axis-tick-value')]
     .some(tickLabel => tickLabel.textContent === String(year + 2)), 'Unchecking an individual future year must update both the chart and table')
-  toggleYear(String(year + 2))
-  toggleYear('Future')
+  toggleYear(String(year + 4))
   await tick()
-  check(periodLabels() === String(year), 'Deselecting Future should leave the current year')
-  toggleYear('Future')
+  check(periodLabels() === String(year), 'Deselecting both future years should leave the current year')
+  toggleYear(String(year + 2))
   const pipelineRow = [...document.querySelectorAll('tbody > tr')].find(row => row.querySelector('[data-label="Period"]')?.firstChild?.textContent === String(year + 2))
   check(pipelineRow?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,250' &&
     pipelineRow.querySelector('[data-label="Other"]')?.textContent === '—', 'Pipeline and Other double-counted a tentative commission')
