@@ -73,7 +73,10 @@ nimbleApi.listContacts = async ({ record_type, page, q }) => {
   requests.push(`${record_type}:${page}:${q ?? ''}`)
   return { meta: { page, pages: '2', total: '2' }, resources: record_type === 'company'
     ? [{ id: 'company', record_type, fields: { 'company name': [{ value: 'Fixture company' }], industry: [{ value: 'Hospitality' }] } }]
-    : [{ id: String(page), record_type: 'person', fields: { 'first name': [{ value: page === 1 ? 'First person' : 'Second person' }], title: [{ value: 'Planner' }] } }] }
+    : [{ id: String(page), record_type: 'person', fields: {
+      'first name': [{ value: page === 1 ? 'First person' : 'Second person' }], title: [{ value: 'Planner' }],
+      phone: [{ value: page === 1 ? '+14155550100' : '+52 1 998 123 4567' }],
+    } }] }
 }
 nimbleApi.listDeals = async ({ page } = {}) => ({
   meta: { page, pages: 2 },
@@ -626,12 +629,23 @@ async function run() {
 
   await render('/nimble', 'First person')
   check(!document.querySelector('table')?.textContent?.includes('Tags'), 'CRM included the unused Tags column')
+  const personLink = document.querySelector<HTMLAnchorElement>('th[data-label="Name"] a')
+  check(personLink?.target === '_blank' && personLink.href === 'https://app.nimble.com/#/app/contacts/list/view?id=1',
+    'A person name must open the corresponding Nimble contact in a new tab')
+  const phoneCell = () => document.querySelector('td[data-label="Phone"]')
+  check(phoneCell()?.textContent === '(415) 555-0100' && !phoneCell()?.querySelector('[role="img"]'),
+    'U.S. phone numbers must display without a country prefix or flag')
   click('Next')
   await tick()
   check(document.querySelector('tbody')?.textContent?.includes('Second person'), 'People pagination did not load page two')
+  check(phoneCell()?.querySelector('[role="img"][aria-label="Mexico"]')?.textContent === '🇲🇽' &&
+    phoneCell()?.textContent?.includes('+52 998 123 4567'), 'Mexican numbers must use local digit grouping and display a Mexican flag')
   click('Companies')
   await tick()
   check(document.querySelector('thead')?.textContent?.includes('Industry') && !document.querySelector('thead')?.textContent?.includes('Title'), 'Companies did not get a dedicated schema')
+  const companyLink = document.querySelector<HTMLAnchorElement>('th[data-label="Company"] a')
+  check(companyLink?.target === '_blank' && companyLink.href === 'https://app.nimble.com/#/app/contacts/list/view?id=company',
+    'A company name must open the corresponding Nimble contact in a new tab')
   click('Deals')
   await tick()
   click('Next')

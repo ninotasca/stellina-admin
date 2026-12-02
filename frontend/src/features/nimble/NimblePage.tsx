@@ -5,6 +5,7 @@ import { dateOrder, SortHeader, TableFrame, type SortDirection } from '../../pla
 import { formatWholeDollars } from '../../platform/ui/currency'
 import { parseLocalDate } from '../../platform/ui/date'
 import { nimbleEntityUrl, type NimbleContact, type NimbleDeal, type NimblePageMeta } from './api'
+import { formatCrmPhone } from './phone'
 import { useNimbleContacts, useNimbleDeals } from './resources'
 
 const tabs = [['person', 'People'], ['company', 'Companies'], ['deals', 'Deals']] as const
@@ -41,18 +42,36 @@ const personName = (contact: NimbleContact) => [
 ].filter(Boolean).join(' ') || field(contact, 'name', 'email') || 'Unnamed person'
 const companyName = (contact: NimbleContact) => field(contact, 'company name', 'name') || 'Unnamed company'
 
+function NimbleContactLink({ id, name }: { id: string; name: string }) {
+  return <a className="font-medium text-brand-700 hover:underline" href={nimbleEntityUrl('contact', id)}
+    target="_blank" rel="noreferrer" aria-label={`${name} (opens in Nimble in a new tab)`}>{name}</a>
+}
+
+const countryNames = new Intl.DisplayNames('en', { type: 'region' })
+function ContactPhone({ value }: { value: string }) {
+  const { text, country } = formatCrmPhone(value)
+  if (!country) return text || '—'
+
+  const flag = String.fromCodePoint(...[...country].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65))
+  const countryName = countryNames.of(country) ?? country
+  return <span className="inline-flex items-baseline gap-1.5">
+    <span role="img" aria-label={countryName} title={countryName}>{flag}</span>
+    <span>{text}</span>
+  </span>
+}
+
 type Column<Row> = { label: string; value?: (row: Row) => string | number; render?: (row: Row) => ReactNode; right?: boolean }
 
 const peopleColumns: Column<NimbleContact>[] = [
-  { label: 'Name', value: personName },
+  { label: 'Name', value: personName, render: row => <NimbleContactLink id={row.id} name={personName(row)} /> },
   { label: 'Title', value: row => field(row, 'title') || employment(row).title },
   { label: 'Company', value: row => field(row, 'company name', 'company') || employment(row).company },
   { label: 'Email', value: row => field(row, 'email') },
-  { label: 'Phone', value: row => field(row, 'phone') },
+  { label: 'Phone', value: row => field(row, 'phone'), render: row => <ContactPhone value={field(row, 'phone')} /> },
 ]
 
 const companyColumns: Column<NimbleContact>[] = [
-  { label: 'Company', value: companyName },
+  { label: 'Company', value: companyName, render: row => <NimbleContactLink id={row.id} name={companyName(row)} /> },
   { label: 'Industry', value: row => field(row, 'industry') },
   { label: 'Website', value: row => field(row, 'url', 'website', 'domain') },
   { label: 'Phone', value: row => field(row, 'phone') },
@@ -152,7 +171,11 @@ function ContactDrawer({ contact, onClose }: { contact: NimbleContact; onClose: 
       </header>
       <dl className="divide-y divide-gray-100">{fields.map(([key, entries]) => <div key={key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 py-2 text-sm">
         <dt className="font-medium capitalize text-gray-600">{key}</dt>
-        <dd className="break-words">{entries.map(entry => entry.value).filter(Boolean).join(' · ')}</dd>
+        <dd className="break-words">{contact.record_type === 'person' && key === 'phone'
+          ? entries.filter(entry => entry.value?.trim()).map((entry, index) => (
+            <div key={index}><ContactPhone value={entry.value} /></div>
+          ))
+          : entries.map(entry => entry.value).filter(Boolean).join(' · ')}</dd>
       </div>)}</dl>
       <a className="ta-primary" href={nimbleEntityUrl('contact', contact.id)} target="_blank" rel="noreferrer">Open in Nimble</a>
     </div>
