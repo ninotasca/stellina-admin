@@ -112,7 +112,13 @@ export default function HomeBoard({ items, upcoming, inspect }: {
         </li>)}</ul> : <p className="text-sm text-gray-600">No booked meetings are coming up.</p>}
       </QueueSection>}
       <Link to="/commissions/new"
-        className="flex min-h-14 w-full items-center justify-center rounded-xl bg-emerald-700 px-4 py-3 text-center font-semibold text-white hover:bg-emerald-800">
+        className="flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-emerald-700 px-4 py-3 text-center font-semibold text-white hover:bg-emerald-800">
+        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/15">
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+            strokeLinecap="round" strokeLinejoin="round">
+            <path d="M7 3v4m10-4v4M4 10h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1zM12 12.5v5m-2.5-2.5h5" />
+          </svg>
+        </span>
         Create New Booking
       </Link>
     </div>

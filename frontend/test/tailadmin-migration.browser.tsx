@@ -810,6 +810,7 @@ async function run() {
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
   const newBookingLink = document.querySelector('[aria-label="Invoice follow-ups"] > a[href="/commissions/new"]')
   check(newBookingLink?.textContent?.trim() === 'Create New Booking' &&
+    newBookingLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
     newBookingLink.previousElementSibling?.getAttribute('aria-label') === 'Awaiting Payment' &&
     newBookingLink.getBoundingClientRect().width === newBookingLink.previousElementSibling.getBoundingClientRect().width,
     'The Create New Booking link must span the right column below Awaiting Payment')
