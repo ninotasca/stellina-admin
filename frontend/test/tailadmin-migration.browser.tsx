@@ -800,11 +800,13 @@ async function run() {
     ['Needs Invoice', 'Awaiting Payment'].every(label =>
       document.querySelector(`[aria-label="${label}"] header a`)?.textContent === 'See all invoices'),
     'Home queue links should use the short Bookings and Invoices labels')
-  const [meetingEndField, invoicedField, ageField] = [...awaitingPaymentCard.lastElementChild!.children]
-  check(ageField?.textContent === 'Age28 days' && getComputedStyle(ageField).textAlign === 'right' &&
-    ageField.getBoundingClientRect().top === meetingEndField.getBoundingClientRect().top &&
-    ageField.getBoundingClientRect().left > invoicedField.getBoundingClientRect().left,
-    'Awaiting Payment age must be a right-aligned field beside the dates')
+  for (const [card, days] of [[needsInvoiceCard, 8], [awaitingPaymentCard, 28]] as const) {
+    const [meetingEndField, invoicedField, ageField] = [...card.lastElementChild!.children]
+    check(ageField?.textContent === `Age${days} days` && getComputedStyle(ageField).textAlign === 'right' &&
+      ageField.getBoundingClientRect().top === meetingEndField.getBoundingClientRect().top &&
+      ageField.getBoundingClientRect().left > invoicedField.getBoundingClientRect().left,
+      'Both invoice queues must show a right-aligned age field beside the dates')
+  }
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
   await render('/invoices?lifecycle=awaiting_payment&test=missing-sent-date', 'Meeting with an unpaid invoice')
   check(!document.querySelector('tbody')?.textContent?.includes('AMSTAR'), 'Awaiting Payment must require a recorded sent date')

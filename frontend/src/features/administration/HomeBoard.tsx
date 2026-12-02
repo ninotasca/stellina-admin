@@ -50,7 +50,6 @@ function BookingCardDetails({ item, stage }: { item: Pick<HomeItem, 'title' | 'c
 
 function InvoiceCardDetails({ item }: { item: HomeItem }) {
   const age = item.age == null ? '' : `${item.age} ${item.age === 1 ? 'day' : 'days'}`
-  const awaitingPayment = item.queue === 'awaiting_payment'
   const amount = typeof item.amount === 'number' && Number.isFinite(item.amount) ? formatWholeDollars(item.amount) : null
   return <>
     <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -63,22 +62,19 @@ function InvoiceCardDetails({ item }: { item: HomeItem }) {
       </span>
       {amount && <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900">{amount}</span>}
     </span>
-    <span className={`mt-3 grid gap-2 border-t border-gray-100 pt-2 text-xs ${
-      awaitingPayment ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]' : 'grid-cols-2'
-    }`}>
+    <span className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 border-t border-gray-100 pt-2 text-xs">
       <span>
         <span className="block font-medium text-gray-600">Meeting end</span>
         <time className="block text-gray-900" dateTime={item.meetingEndDate ?? undefined}>{formatDate(item.meetingEndDate, dateFormat)}</time>
-        {!awaitingPayment && age && <span className="block text-gray-600">{age} ago</span>}
       </span>
       <span>
         <span className="block font-medium text-gray-600">Invoiced</span>
         <time className="block text-gray-900" dateTime={item.invoiceDate ?? undefined}>{formatDate(item.invoiceDate, dateFormat)}</time>
       </span>
-      {awaitingPayment && <span className="whitespace-nowrap text-right tabular-nums">
+      <span className="whitespace-nowrap text-right tabular-nums">
         <span className="block font-medium text-gray-600">Age</span>
         <span className="block text-gray-900">{age || '—'}</span>
-      </span>}
+      </span>
     </span>
   </>
 }
