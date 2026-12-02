@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useAuth } from '../../platform/auth/auth-context';
-import { commissionApi } from '../commissions';
+import { bookingLocation, commissionApi } from '../commissions';
 import { formatWholeDollars, formatWholeDollarsCompact } from '../../platform/ui/currency';
 import { parseLocalDate } from '../../platform/ui/date';
 import type {
@@ -67,11 +67,6 @@ const num = (v: any): number => {
   if (v === null || v === undefined || v === '') return 0;
   const n = Number(v);
   return Number.isNaN(n) ? 0 : n;
-};
-
-const eventLocation = (ev: CommissionEventWithLineItems): string => {
-  if (ev.destinations && ev.destinations.length) return ev.destinations.join(' · ');
-  return ev.destination || '';
 };
 
 const eventCommissionTotal = (ev: CommissionEventWithLineItems): number =>
@@ -439,6 +434,7 @@ const EventGroup: React.FC<EventGroupProps> = ({
             <tbody className="divide-y divide-gray-100">
               {rows.map(({ badge, event }, i) => {
                 const commissionTotal = eventCommissionTotal(event);
+                const location = bookingLocation(event);
 
                 return (
                   <tr key={`${event.id}-${badge.label}-${i}`} className="hover:bg-gray-50">
@@ -465,8 +461,8 @@ const EventGroup: React.FC<EventGroupProps> = ({
                     <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(event.arrival_date)}</td>
                     <td className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(event.depart_date)}</td>
                     <CommissionCell value={commissionTotal} strong />
-                    <td className="px-3 py-2 text-gray-700 truncate" title={eventLocation(event)}>
-                      {eventLocation(event) || '—'}
+                    <td className="px-3 py-2 text-gray-700 truncate" title={location}>
+                      {location || '—'}
                     </td>
                   </tr>
                 );

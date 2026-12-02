@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { ApplicationRoutes } from '../src/app/routes'
 import { AuthContext, type AuthContextValue } from '../src/platform/auth/auth-context'
 import { commissionApi } from '../src/features/commissions/api'
-import type { CommissionEventWithLineItems, CommissionPointsRow } from '../src/features/commissions/types'
+import type { CommissionEventWithLineItems, CommissionPointsRow, HotelConsidered } from '../src/features/commissions/types'
 import { nimbleApi } from '../src/features/nimble/api'
 import { rfpApi } from '../src/features/rfp/api'
 import { siteSelectionApi } from '../src/features/site-selection/api'
@@ -14,6 +14,9 @@ import '../src/platform/ui/tailadmin.css'
 
 const today = new Date()
 const year = today.getFullYear()
+const hotel = (name: string, status: HotelConsidered['status'], is_selected = false): HotelConsidered => ({
+  id: name, name, status, is_selected, notes: null, created_at: '', updated_at: '',
+})
 const expectedYears = (today.getMonth() >= 9 ? [year, year + 1] : [year]).join(',')
 const checkedOptions = (control: ParentNode) => [...control.querySelectorAll('label:has(input:checked)')].map(label => label.textContent?.trim()).join(',')
 const data = [['spring', 'Spring summit', '03'], ['fall', 'Fall summit', '09']].map(([id, meeting_name, month]) => ({
@@ -141,12 +144,14 @@ async function run() {
   await render('/commissions/list', 'Sign in with Google', 'anonymous')
   const dateInDays = (days: number) => new Date(Date.UTC(year, today.getMonth(), today.getDate() + days)).toISOString().slice(0, 10)
   commissionApi.listEvents = async () => [{
-    ...data[0], client_company_name: 'Zenith Group', line_items: [
+    ...data[0], client_company_name: 'Zenith Group', hotels_considered: [
+      hotel('Candidate Grand', 'considered'), hotel('Selected Grand', 'winner'),
+    ], line_items: [
       ...data[0].line_items, {
         ...data[0].line_items[0], id: 'spring-dmc', line_type: 'dmc', payment_status: 'paid', commission_amount: '9876543',
       },
     ],
-  }, data[1], {
+  }, { ...data[1], hotels_considered: [hotel('Candidate Lodge', 'considered')] }, {
     ...data[1], id: 'soon', meeting_name: 'Upcoming retreat', arrival_date: dateInDays(14), depart_date: dateInDays(15),
     line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }],
   }, {
@@ -165,6 +170,9 @@ async function run() {
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
     'Meeting Name,Company Name,Status,Start,End,Location,Lines,Payment,Total', 'Bookings columns are out of order')
   const springRow = findButton('Spring summit')!.closest('tr')!
+  check(springRow.querySelector('[data-label="Location"]')?.textContent === 'Selected Grand' &&
+    findButton('Fall summit')?.closest('tr')?.querySelector('[data-label="Location"]')?.textContent === 'Austin, TX',
+    'Bookings must show the selected hotel and fall back to the destination for unselected hotels')
   const bookingTotal = springRow.querySelector('[data-label="Total"] span')
   const grandTotal = document.querySelector('tfoot [data-label="Total"] span')
   function checkBookingTotals() {
@@ -650,6 +658,16 @@ async function run() {
   await fit(1440)
   check(document.querySelector('aside a[aria-label="Booking Lifecycle"]')?.getAttribute('aria-current') === 'page',
     'The lifecycle route must be marked active in desktop navigation')
+
+  commissionApi.listEvents = async () => [{
+    ...data[0], booking_status: 'prospect', hotels_considered: [hotel('Legacy Selected Grand', 'considered', true)],
+  }, {
+    ...data[1], booking_status: 'tentative', destinations: [], hotels_considered: [hotel('Candidate Lodge', 'considered')],
+  }]
+  await render('/dashboard', 'Legacy Selected Grand')
+  check(findButton('Spring summit')?.closest('tr')?.lastElementChild?.textContent === 'Legacy Selected Grand' &&
+    findButton('Fall summit')?.closest('tr')?.lastElementChild?.textContent === 'Austin, TX',
+    'Home must use the same hotel-first location rule, including legacy selection and destination fields')
   document.getElementById('result')!.textContent = 'PASS: TailAdmin shell, filters, tables, CRM pagination, five booking concepts'
 }
 void run().catch(error => { document.getElementById('result')!.textContent = `FAIL: ${error instanceof Error ? error.message : String(error)}` })

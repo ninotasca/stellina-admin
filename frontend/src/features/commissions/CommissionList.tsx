@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
 import { BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, type BookingLifecycleStage } from './booking-lifecycle';
+import { bookingDestination, bookingLocation } from './booking-location';
 import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, ViewSelect } from '../../platform/ui/TailAdmin';
 import { downloadCSV, timestampedFilename } from './csv';
 import { formatWholeDollars } from '../../platform/ui/currency';
@@ -96,11 +97,6 @@ const sumCommission = (lines: CommissionLineItem[]): number =>
 const fmtDate = (v: string | null | undefined) => {
   if (!v) return '';
   return parseLocalDate(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
-};
-
-const eventLocation = (ev: CommissionEventWithLineItems): string => {
-  if (ev.destinations && ev.destinations.length) return ev.destinations.join(' · ');
-  return ev.destination || '';
 };
 
 // Sort priority for booking status (higher = "more active")
@@ -257,16 +253,18 @@ const CommissionList: React.FC = () => {
         if (!lifecycle.has(stage) && !(stage === 'coming_soon' && lifecycle.has('booked'))) return [];
       }
 
-      const location = eventLocation(event);
+      const location = bookingLocation(event);
+      const destination = bookingDestination(event);
+      const searchableLocation = location === destination ? location : `${location} ${destination}`;
       const lines = event.line_items.filter(line => {
         if (typeSel !== null && !typeSel.has(line.line_type)) return false;
         if (paymentSel !== null && !paymentSel.has(line.payment_status)) return false;
         if (yearSel !== null && (!line.arrival_date || !yearSel.has(String(new Date(line.arrival_date).getUTCFullYear())))) return false;
-        return !query || [event.meeting_name, line.company_name, line.resort_hotel, location, event.client_company_name]
+        return !query || [event.meeting_name, line.company_name, line.resort_hotel, searchableLocation, event.client_company_name]
           .join(' ').toLowerCase().includes(query);
       });
       const matchesBookingWithoutLines = !event.line_items.length && !hasLineFilters &&
-        [event.meeting_name, location, event.client_company_name].join(' ').toLowerCase().includes(query);
+        [event.meeting_name, searchableLocation, event.client_company_name].join(' ').toLowerCase().includes(query);
       return lines.length || matchesBookingWithoutLines ? [{ event, lines }] : [];
     });
   }, [events, statusSel, typeSel, paymentSel, yearSel, query, lifecycle, todayStart, hasLineFilters]);
@@ -295,7 +293,7 @@ const CommissionList: React.FC = () => {
         case 'meeting': cmp = ea.meeting_name.localeCompare(eb.meeting_name); break;
         case 'company': cmp = (ea.client_company_name || '').localeCompare(eb.client_company_name || ''); break;
         case 'status': cmp = (BOOKING_STATUS_RANK[ea.booking_status] || 0) - (BOOKING_STATUS_RANK[eb.booking_status] || 0); break;
-        case 'location': cmp = eventLocation(ea).localeCompare(eventLocation(eb)); break;
+        case 'location': cmp = bookingLocation(ea).localeCompare(bookingLocation(eb)); break;
         case 'start': return compareDates(ea.arrival_date, eb.arrival_date, dir);
         case 'end': return compareDates(ea.depart_date, eb.depart_date, dir);
         case 'lineCount': cmp = a.lines.length - b.lines.length; break;
@@ -367,7 +365,7 @@ const CommissionList: React.FC = () => {
         ev.client_company_name || '',
         ev.booking_status,
         ev.booked_at || '',
-        eventLocation(ev),
+        bookingLocation(ev),
         ev.arrival_date || '',
         ev.depart_date || '',
         types,
@@ -586,7 +584,7 @@ const EventsView: React.FC<{
                     <td role="cell" data-label="End" className="px-3 py-2 text-gray-700">
                       <span className="whitespace-nowrap">{fmtDate(ev.depart_date) || '—'}</span>
                     </td>
-                    <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{eventLocation(ev) || '—'}</td>
+                    <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{bookingLocation(ev) || '—'}</td>
                     <td role="cell" data-label="Lines" className="px-3 py-2">
                       <div className="flex flex-col items-start gap-1">
                         {types.map((t) => (

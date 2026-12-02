@@ -1,5 +1,6 @@
 export { commissionApi } from './api'
 export { useCommissionEvents } from './resources'
+export { bookingLocation } from './booking-location'
 export type * from './types'
 export { default as CommissionDashboard } from './CommissionDashboard'
 export { default as CommissionForm } from './CommissionForm'
