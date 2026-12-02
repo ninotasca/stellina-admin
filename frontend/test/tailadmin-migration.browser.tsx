@@ -343,15 +343,17 @@ async function run() {
   check(signOuts === 1 && document.querySelector('h1')?.textContent === 'Sign in', 'Sign out did not close one session and return to login')
 
   const future = { ...data[0], id: 'future', booking_status: 'tentative' as const, line_items: [{
-    ...data[0].line_items[0], id: 'future-line', payment_status: 'upcoming' as const, arrival_date: `${year + 2}-02-08`,
+    ...data[0].line_items[0], id: 'future-line', payment_status: 'upcoming' as const,
+    arrival_date: `${year + 2}-02-08`, depart_date: `${year + 2}-02-10`,
   }] }
-  const springWithThreeLines = { ...data[0], line_items: [
-    ...data[0].line_items,
+  const springLine = { ...data[0].line_items[0], depart_date: `${year}-11-10` }
+  const springWithThreeLines = { ...data[0], booked_at: `${year}-05-01T14:00:00Z`, line_items: [
+    springLine,
     ...(['dmc', 'air'] as const).map(line_type => ({
-      ...data[0].line_items[0], id: `spring-${line_type}`, line_type, commission_amount: '0',
+      ...springLine, id: `spring-${line_type}`, line_type, commission_amount: '0',
     })),
   ] }
-  commissionApi.listEvents = async () => [springWithThreeLines, data[1], future, {
+  commissionApi.listEvents = async () => [springWithThreeLines, { ...data[1], booked_at: `${year}-05-01T09:00:00Z` }, future, {
     ...future, id: 'distant-future', line_items: [{ ...future.line_items[0], id: 'distant-line', arrival_date: `${year + 4}-02-08` }],
   }, {
     ...future, id: 'cancelled-future', booking_status: 'cancelled', line_items: [
@@ -415,6 +417,14 @@ async function run() {
   flushSync(() => periodRow.querySelector<HTMLElement>('[data-label="Total"]')!.click())
   check(expander.getAttribute('aria-expanded') === 'true' && periodRow.nextElementSibling?.querySelector('[data-line-type="hotel"]') &&
     getComputedStyle(periodRow).backgroundColor !== collapsedColor, 'Clicking a period amount did not open and highlight the whole row')
+  const firstExpandedBooking = () => periodRow.nextElementSibling?.querySelector('[data-label="Booking"] button')?.textContent
+  check(firstExpandedBooking() === 'Spring summit', 'Expanded bookings must sort by Start Date by default')
+  select('Group Bookings By', 'end_date')
+  check(firstExpandedBooking() === 'Fall summit', 'Expanded bookings must re-sort by End Date')
+  select('Group Bookings By', 'booked_at')
+  check(firstExpandedBooking() === 'Fall summit', 'Expanded bookings must sort by booking time within the same day')
+  select('Group Bookings By', 'start_date')
+  check(firstExpandedBooking() === 'Spring summit', 'Returning to Start Date must restore chronological detail order')
   function checkPeriodStripes() {
     const first = periodRow.nextElementSibling
     const second = first?.nextElementSibling

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
-import { CollectionFilter, CollectionFilterBar, RowDisclosureButton, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { commissionApi } from './api';
 import { GroupingFooter } from './GroupingControls';
 import { LineTypeBadge } from './LineTypeBadge';
@@ -450,15 +450,11 @@ const CommissionDashboard: React.FC = () => {
   );
 };
 
-// Sort detail rows: by event meeting (alpha), then by line type, so each
-// deal's lines stay grouped within an expanded period.
 function expandLines(lines: FlatRow[]): FlatRow[] {
   const TYPE_ORDER: Record<string, number> = { hotel: 0, dmc: 1, air: 2, other: 3 };
-  return [...lines].sort((a, b) => {
-    const cmp = a.event.meeting_name.localeCompare(b.event.meeting_name);
-    if (cmp !== 0) return cmp;
-    return (TYPE_ORDER[a.line_type] ?? 99) - (TYPE_ORDER[b.line_type] ?? 99);
-  });
+  return [...lines].sort((a, b) => compareDates(a.basisDate, b.basisDate, 'asc')
+    || a.event.meeting_name.localeCompare(b.event.meeting_name)
+    || (TYPE_ORDER[a.line_type] ?? 99) - (TYPE_ORDER[b.line_type] ?? 99));
 }
 
 const Kpi: React.FC<{ label: string; value: string; sub?: string; tone?: 'green' | 'blue' | 'indigo' | 'yellow' }> = ({ label, value, sub, tone }) => {
