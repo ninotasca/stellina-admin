@@ -764,9 +764,9 @@ async function run() {
   flushSync(() => homeLabLink!.click())
   await tick()
   const homeConcepts = document.querySelector('[aria-label="Home design concepts"]')!
-  const homeDesigns = ['Action List', 'Split Desk', 'Tabbed Queues', 'Work Board', 'Date Agenda', 'Inbox',
+  const homeDesigns = ['Board + Desk', 'Action List', 'Split Desk', 'Tabbed Queues', 'Work Board', 'Date Agenda', 'Inbox',
     'Guided Review', 'Priority Grid', 'Compact Register', 'Jump Pad']
-  check(homeConcepts.querySelectorAll('button').length === 10, 'The Home lab must have ten concepts')
+  check(homeConcepts.querySelectorAll('button').length === homeDesigns.length, 'The Home lab must keep the original concepts and Board + Desk')
   async function chooseHomeDesign(design: string) {
     click(design, homeConcepts)
     await tick()
@@ -778,6 +778,23 @@ async function run() {
     await fit(320)
   }
   await fit(1440)
+  await chooseHomeDesign('Board + Desk')
+  const pipelinePanel = document.querySelector('[aria-label="Pipeline bookings"]')!
+  const invoicePanel = document.querySelector('[aria-label="Invoice follow-ups"]')!
+  const [needsInvoice, awaitingPayment] = [...invoicePanel.querySelectorAll('section')]
+  check(pipelinePanel.getBoundingClientRect().right < invoicePanel.getBoundingClientRect().left &&
+    needsInvoice.getBoundingClientRect().bottom < awaitingPayment.getBoundingClientRect().top,
+    'Board + Desk must put pipeline on the left and stack the invoice queues on the right')
+  check(new Set([pipelinePanel, needsInvoice, awaitingPayment].map(panel => getComputedStyle(panel).backgroundColor)).size === 3,
+    'Board + Desk must use the three Work Board tints')
+  const pipelineCard = findButton('Annual Board Meeting', pipelinePanel)!.closest('li')!
+  const companyHeading = pipelineCard.querySelector('h4')!
+  const startDate = pipelineCard.querySelector('time')!
+  check(companyHeading.textContent === 'Northstar Labs' &&
+    companyHeading.getBoundingClientRect().bottom <= findButton('Annual Board Meeting', pipelineCard)!.getBoundingClientRect().top &&
+    pipelineCard.textContent?.includes('Tentative') && pipelineCard.textContent?.includes('Miami, FL') &&
+    getComputedStyle(startDate).textAlign === 'right' && startDate.dateTime === dateInDays(18),
+    'Pipeline cards must show company, meeting, location, right-aligned start date, and actual status')
   await chooseHomeDesign('Action List')
   click('Sales Leadership Retreat')
   check(document.querySelector('dialog[open]')?.textContent?.includes('Copper House Resort'), 'Example items must open a preview')
@@ -802,6 +819,7 @@ async function run() {
   commissionApi.listEvents = async () => [{
     ...data[0], id: 'live-pipeline', meeting_name: 'Live future opportunity', booking_status: 'prospect',
     arrival_date: dateInDays(20), depart_date: dateInDays(23),
+    hotels_considered: [hotel('Selected live hotel', 'winner')],
   }, {
     ...data[1], id: 'live-unbilled', meeting_name: 'Live invoice to send', arrival_date: dateInDays(-8), depart_date: dateInDays(-4),
     line_items: [{ ...data[1].line_items[0], id: 'live-unbilled-line', payment_status: 'upcoming', invoice_sent_date: null }],
@@ -813,6 +831,10 @@ async function run() {
   await tick()
   check(['/commissions/live-pipeline', '/commissions/live-unbilled', '/commissions/live-unpaid'].every(path =>
     document.querySelector(`main table a[href="${path}"]`)), 'Live preview must link both queues and the pipeline to their actual bookings')
+  await chooseHomeDesign('Board + Desk')
+  const livePipeline = document.querySelector('[aria-label="Pipeline bookings"]')
+  check(livePipeline?.textContent?.includes('Selected live hotel') && livePipeline?.textContent?.includes('Prospect') &&
+    livePipeline.querySelector('a[href="/commissions/live-pipeline"]'), 'The combined layout must show the selected hotel and link the live booking')
   const pipelineShortcut = document.querySelector<HTMLAnchorElement>('main a[href="/commissions/list?lifecycle=in_pipeline"]')
   check(pipelineShortcut, 'Home lab needs a deep link to the pipeline filter')
   flushSync(() => pipelineShortcut.click())

@@ -8,6 +8,7 @@ import { TableFrame } from '../../platform/ui/TailAdmin'
 import { demoHomeWork, HOME_QUEUES, homeQueue, homeQueueStage, homeWork, type HomeItem, type HomeQueue } from './home-work'
 
 const concepts = [
+  { key: 'board-desk', name: 'Board + Desk', description: 'Review pipeline bookings on the left and invoice follow-ups on the right.' },
   { key: 'actions', name: 'Action List', description: 'One list puts invoice work first and keeps pipeline bookings just below it.' },
   { key: 'split', name: 'Split Desk', description: 'Keep the action list and the pipeline visible side by side.' },
   { key: 'tabs', name: 'Tabbed Queues', description: 'Give each type of work the full width of the page.' },
@@ -72,14 +73,56 @@ function ItemList({ items, inspect, empty = 'No items in this queue.', showQueue
   </ul>
 }
 
-function QueuePanel({ queue, items, inspect }: { queue: HomeQueue; items: HomeItem[]; inspect: InspectItem }) {
-  return <section className="ta-panel space-y-2">
+function QueuePanel({ queue, items, inspect, tinted = false }: {
+  queue: HomeQueue; items: HomeItem[]; inspect: InspectItem; tinted?: boolean
+}) {
+  return <section className={`ta-panel space-y-2 ${tinted ? 'ta-lifecycle-card' : ''}`}
+    style={tinted ? { '--ta-lifecycle-accent': homeQueueStage(queue).color } as CSSProperties : undefined}
+    aria-label={queueLabel(queue)}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{queueLabel(queue)} <span className="text-sm font-normal text-gray-600">({items.length})</span></h3>
       <QueueLink queue={queue} />
     </div>
     <ItemList items={items} inspect={inspect} empty={homeQueue[queue].empty} />
   </section>
+}
+
+function PipelineBookingCard({ item, inspect }: { item: HomeItem; inspect: InspectItem }) {
+  return <li className="rounded-lg border border-gray-200 bg-white p-3">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+      <div className="min-w-0 break-words">
+        <h4 className="font-semibold text-gray-900">{item.context || 'Company not recorded'}</h4>
+        <ItemLink item={item} inspect={inspect} />
+      </div>
+      {item.stage && <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${
+        item.stage === 'Tentative' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-800'
+      }`}>{item.stage}</span>}
+    </div>
+    <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 text-xs text-gray-600">
+      <span className="break-words">{item.location || '—'}</span>
+      <time dateTime={item.date ?? undefined} className="whitespace-nowrap text-right tabular-nums">{dateLabel(item)}</time>
+    </div>
+  </li>
+}
+
+function BoardDesk({ items, inspect }: WorkProps) {
+  const pipeline = inQueue(items, 'in_pipeline')
+  return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <section className="ta-panel ta-lifecycle-card space-y-3" aria-label="Pipeline bookings"
+      style={{ '--ta-lifecycle-accent': homeQueueStage('in_pipeline').color } as CSSProperties}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">In Pipeline <span className="text-sm font-normal text-gray-600">({pipeline.length})</span></h3>
+        <QueueLink queue="in_pipeline" />
+      </div>
+      {pipeline.length
+        ? <ul className="space-y-2">{pipeline.map(item => <PipelineBookingCard key={item.id} item={item} inspect={inspect} />)}</ul>
+        : <p className="text-sm text-gray-600">{homeQueue.in_pipeline.empty}</p>}
+    </section>
+    <div className="grid gap-4" aria-label="Invoice follow-ups" role="group">
+      <QueuePanel queue="needs_invoice" items={inQueue(items, 'needs_invoice')} inspect={inspect} tinted />
+      <QueuePanel queue="awaiting_payment" items={inQueue(items, 'awaiting_payment')} inspect={inspect} tinted />
+    </div>
+  </div>
 }
 
 function WorkCard({ item, inspect }: { item: HomeItem; inspect: InspectItem }) {
@@ -230,6 +273,7 @@ function CompactRegister({ items, inspect }: WorkProps) {
 
 function LayoutPreview({ concept, items, inspect }: WorkProps & { concept: Concept }) {
   switch (concept) {
+    case 'board-desk': return <BoardDesk items={items} inspect={inspect} />
     case 'actions':
       return <div className="space-y-4">
         <section className="ta-panel space-y-2"><h3 className="font-semibold">Needs Attention</h3>
@@ -309,7 +353,7 @@ export default function HomeDesignLab() {
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-2xl font-bold">Home Design Lab</h1>
-        <p className="mt-1 text-sm text-gray-600">Compare ten ways to reach pipeline bookings and follow up on invoices.</p>
+        <p className="mt-1 text-sm text-gray-600">Compare layouts for pipeline bookings and invoice follow-up.</p>
       </div>
       <label className="ta-field"><span>Preview data</span>
         <select className="ta-control" value={source} onChange={event => setSource(event.target.value)}>
@@ -327,7 +371,7 @@ export default function HomeDesignLab() {
           <h2 id="home-concept-title" className="text-xl font-semibold">{concept.name}</h2>
           <p className="text-sm text-gray-600">{concept.description}</p>
         </div>
-        {concept.key !== 'tiles' && <div className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Live work queues" role="group">
+        {concept.key !== 'tiles' && concept.key !== 'board-desk' && <div className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Live work queues" role="group">
           {HOME_QUEUES.map(queue => <QueueLink key={queue} queue={queue} />)}
         </div>}
       </div>
