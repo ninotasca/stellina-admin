@@ -4,7 +4,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
 import {
-  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, matchesBookingLifecycle, type BookingLifecycleStage,
+  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, initialLifecycleSelection,
+  matchesBookingLifecycle,
 } from './booking-lifecycle';
 import { bookingDestination, bookingLocation } from './booking-location';
 import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, ViewSelect } from '../../platform/ui/TailAdmin';
@@ -203,7 +204,7 @@ const CommissionList: React.FC = () => {
     const y = searchParams.get('year');
     return y ? new Set([y]) : null;
   });
-  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage>>(() => new Set(defaultLifecycleStages));
+  const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), defaultLifecycleStages));
 
   // Years available across the loaded data (line item arrival dates)
   const yearOptions = useMemo(() => {

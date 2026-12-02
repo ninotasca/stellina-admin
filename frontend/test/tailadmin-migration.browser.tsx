@@ -755,6 +755,73 @@ async function run() {
   check(findButton('Spring summit')?.closest('tr')?.lastElementChild?.textContent === 'Legacy Selected Grand' &&
     findButton('Fall summit')?.closest('tr')?.lastElementChild?.textContent === 'Austin, TX',
     'Home must use the same hotel-first location rule, including legacy selection and destination fields')
+
+  await fit(320)
+  click('Open navigation')
+  click('Experimental', document.querySelector('dialog[open]')!)
+  const homeLabLink = document.querySelector<HTMLAnchorElement>('dialog[open] a[href="/experimental/home-designs"]')
+  check(homeLabLink?.textContent === 'Home Design Lab', 'The Home lab must appear under Experimental')
+  flushSync(() => homeLabLink!.click())
+  await tick()
+  const homeConcepts = document.querySelector('[aria-label="Home design concepts"]')!
+  const homeDesigns = ['Action List', 'Split Desk', 'Tabbed Queues', 'Work Board', 'Date Agenda', 'Inbox',
+    'Guided Review', 'Priority Grid', 'Compact Register', 'Jump Pad']
+  check(homeConcepts.querySelectorAll('button').length === 10, 'The Home lab must have ten concepts')
+  async function chooseHomeDesign(design: string) {
+    click(design, homeConcepts)
+    await tick()
+    check(document.querySelector('#home-concept-title')?.textContent === design && !document.querySelector('.recharts-wrapper'),
+      `The ${design} concept did not load without a commission chart`)
+  }
+  for (const design of homeDesigns) {
+    await chooseHomeDesign(design)
+    await fit(320)
+  }
+  await fit(1440)
+  await chooseHomeDesign('Action List')
+  click('Sales Leadership Retreat')
+  check(document.querySelector('dialog[open]')?.textContent?.includes('Copper House Resort'), 'Example items must open a preview')
+  click('Close example')
+  await tick()
+  await chooseHomeDesign('Tabbed Queues')
+  click('In Pipeline (4)')
+  check(findButton('Annual Board Meeting') && !findButton('Sales Leadership Retreat'), 'Tabbed queues must switch the active work')
+  await chooseHomeDesign('Inbox')
+  const inboxBooking = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Inbox items"] button')]
+    .find(button => button.textContent?.startsWith('Annual Board Meeting'))
+  check(inboxBooking, 'The inbox must include pipeline bookings')
+  flushSync(() => inboxBooking.click())
+  check(document.querySelector('[aria-label="Selected item preview"] h3')?.textContent === 'Annual Board Meeting',
+    'Inbox selection must update the preview')
+  await chooseHomeDesign('Guided Review')
+  click('Next item')
+  check(document.querySelector('main [role="status"]')?.textContent === 'Item 2 of 3', 'Guided review must advance one item')
+  await chooseHomeDesign('Compact Register')
+  check(document.querySelector('main table tbody')?.querySelectorAll('tr').length === 10, 'The compact register must contain every example item')
+
+  commissionApi.listEvents = async () => [{
+    ...data[0], id: 'live-pipeline', meeting_name: 'Live future opportunity', booking_status: 'prospect',
+    arrival_date: dateInDays(20), depart_date: dateInDays(23),
+  }, {
+    ...data[1], id: 'live-unbilled', meeting_name: 'Live invoice to send', arrival_date: dateInDays(-8), depart_date: dateInDays(-4),
+    line_items: [{ ...data[1].line_items[0], id: 'live-unbilled-line', payment_status: 'upcoming', invoice_sent_date: null }],
+  }, {
+    ...data[1], id: 'live-unpaid', meeting_name: 'Live delayed payment', arrival_date: dateInDays(-40), depart_date: dateInDays(-30),
+    line_items: [{ ...data[1].line_items[0], id: 'live-unpaid-line', payment_status: 'invoiced', invoice_sent_date: dateInDays(-15) }],
+  }]
+  select('Preview data', 'live')
+  await tick()
+  check(['/commissions/live-pipeline', '/commissions/live-unbilled', '/commissions/live-unpaid'].every(path =>
+    document.querySelector(`main table a[href="${path}"]`)), 'Live preview must link both queues and the pipeline to their actual bookings')
+  const pipelineShortcut = document.querySelector<HTMLAnchorElement>('main a[href="/commissions/list?lifecycle=in_pipeline"]')
+  check(pipelineShortcut, 'Home lab needs a deep link to the pipeline filter')
+  flushSync(() => pipelineShortcut.click())
+  await tick()
+  check(findButton('Live future opportunity') && !findButton('Live invoice to send') &&
+    findButton('In Pipeline')?.getAttribute('aria-pressed') === 'true', 'Pipeline shortcut did not open the filtered Bookings view')
+  await render('/invoices?lifecycle=needs_invoice', 'Live invoice to send')
+  check(!document.querySelector('tbody')?.textContent?.includes('Live delayed payment') &&
+    findButton('Needs Invoice')?.getAttribute('aria-pressed') === 'true', 'Invoice shortcut did not open only the Needs Invoice queue')
   document.getElementById('result')!.textContent = 'PASS: TailAdmin shell, filters, tables, CRM pagination, five booking concepts'
 }
 void run().catch(error => { document.getElementById('result')!.textContent = `FAIL: ${error instanceof Error ? error.message : String(error)}` })

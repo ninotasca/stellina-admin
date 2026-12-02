@@ -46,6 +46,7 @@ const experimental = [
   ['/hotel-comparisons', 'Hotel Comparison'],
   ['/rfps', 'RFPs'],
   ['/site-selection', 'Site Selection'],
+  ['/experimental/home-designs', 'Home Design Lab'],
   ['/experimental/booking-designs', 'Booking Design Lab'],
   ['/experimental/commission-grouping', 'Commission Grouping Lab'],
 ] as const

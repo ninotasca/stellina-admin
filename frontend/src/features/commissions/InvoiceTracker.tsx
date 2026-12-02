@@ -1,7 +1,7 @@
 import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
 import { getApiErrorMessage } from '../../platform/http/index';
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote } from './types';
@@ -9,7 +9,7 @@ import { formatWholeDollars } from '../../platform/ui/currency';
 import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
 import {
-  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
+  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
   type BookingLifecycleStage,
 } from './booking-lifecycle';
 
@@ -55,6 +55,7 @@ const responsibleParty = (line: CommissionLineItem): { name: string; context: st
 };
 
 const InvoiceTracker: React.FC = () => {
+  const [searchParams] = useSearchParams();
   const [events, setEvents] = useState<CommissionEventWithLineItems[]>([]);
   const [notesByLine, setNotesByLine] = useState<Record<string, CommissionNote[]>>({});
   const noteRequests = useRef(new Map<string, Promise<CommissionNote[]>>());
@@ -63,7 +64,7 @@ const InvoiceTracker: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: InvoiceSort; dir: SortDirection }>({ key: 'sent', dir: 'asc' });
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
-  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage>>(() => new Set([defaultLifecycleStage]));
+  const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), [defaultLifecycleStage]));
 
   useEffect(() => {
     let cancelled = false;
