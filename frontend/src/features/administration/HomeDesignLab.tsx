@@ -5,7 +5,10 @@ import { ViewState } from '../../platform/ui'
 import { formatWholeDollars } from '../../platform/ui/currency'
 import { formatDate } from '../../platform/ui/date'
 import { TableFrame } from '../../platform/ui/TailAdmin'
-import { demoHomeWork, HOME_QUEUES, homeQueue, homeQueueStage, homeWork, type HomeItem, type HomeQueue } from './home-work'
+import HomeBoard from './HomeBoard'
+import {
+  demoHomeWork, HOME_QUEUES, homeQueue, homeQueueStage, homeWork, upcomingHomeBookings, type HomeItem, type HomeQueue, type UpcomingHomeBooking,
+} from './home-work'
 
 const concepts = [
   { key: 'board-desk', name: 'Board + Desk', description: 'Review pipeline bookings on the left and invoice follow-ups on the right.' },
@@ -73,56 +76,14 @@ function ItemList({ items, inspect, empty = 'No items in this queue.', showQueue
   </ul>
 }
 
-function QueuePanel({ queue, items, inspect, tinted = false }: {
-  queue: HomeQueue; items: HomeItem[]; inspect: InspectItem; tinted?: boolean
-}) {
-  return <section className={`ta-panel space-y-2 ${tinted ? 'ta-lifecycle-card' : ''}`}
-    style={tinted ? { '--ta-lifecycle-accent': homeQueueStage(queue).color } as CSSProperties : undefined}
-    aria-label={queueLabel(queue)}>
+function QueuePanel({ queue, items, inspect }: { queue: HomeQueue; items: HomeItem[]; inspect: InspectItem }) {
+  return <section className="ta-panel space-y-2" aria-label={queueLabel(queue)}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{queueLabel(queue)} <span className="text-sm font-normal text-gray-600">({items.length})</span></h3>
       <QueueLink queue={queue} />
     </div>
     <ItemList items={items} inspect={inspect} empty={homeQueue[queue].empty} />
   </section>
-}
-
-function PipelineBookingCard({ item, inspect }: { item: HomeItem; inspect: InspectItem }) {
-  return <li className="rounded-lg border border-gray-200 bg-white p-3">
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-      <div className="min-w-0 break-words">
-        <h4 className="font-semibold text-gray-900">{item.context || 'Company not recorded'}</h4>
-        <ItemLink item={item} inspect={inspect} />
-      </div>
-      {item.stage && <span className={`justify-self-end whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${
-        item.stage === 'Tentative' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-800'
-      }`}>{item.stage}</span>}
-    </div>
-    <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 text-xs text-gray-600">
-      <span className="break-words">{item.location || '—'}</span>
-      <time dateTime={item.date ?? undefined} className="whitespace-nowrap text-right tabular-nums">{dateLabel(item)}</time>
-    </div>
-  </li>
-}
-
-function BoardDesk({ items, inspect }: WorkProps) {
-  const pipeline = inQueue(items, 'in_pipeline')
-  return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-    <section className="ta-panel ta-lifecycle-card space-y-3" aria-label="Pipeline bookings"
-      style={{ '--ta-lifecycle-accent': homeQueueStage('in_pipeline').color } as CSSProperties}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">In Pipeline <span className="text-sm font-normal text-gray-600">({pipeline.length})</span></h3>
-        <QueueLink queue="in_pipeline" />
-      </div>
-      {pipeline.length
-        ? <ul className="space-y-2">{pipeline.map(item => <PipelineBookingCard key={item.id} item={item} inspect={inspect} />)}</ul>
-        : <p className="text-sm text-gray-600">{homeQueue.in_pipeline.empty}</p>}
-    </section>
-    <div className="grid gap-4" aria-label="Invoice follow-ups" role="group">
-      <QueuePanel queue="needs_invoice" items={inQueue(items, 'needs_invoice')} inspect={inspect} tinted />
-      <QueuePanel queue="awaiting_payment" items={inQueue(items, 'awaiting_payment')} inspect={inspect} tinted />
-    </div>
-  </div>
 }
 
 function WorkCard({ item, inspect }: { item: HomeItem; inspect: InspectItem }) {
@@ -271,9 +232,9 @@ function CompactRegister({ items, inspect }: WorkProps) {
   </TableFrame>
 }
 
-function LayoutPreview({ concept, items, inspect }: WorkProps & { concept: Concept }) {
+function LayoutPreview({ concept, items, inspect, upcoming = [] }: WorkProps & { concept: Concept; upcoming?: UpcomingHomeBooking[] }) {
   switch (concept) {
-    case 'board-desk': return <BoardDesk items={items} inspect={inspect} />
+    case 'board-desk': return <HomeBoard items={items} inspect={inspect} upcoming={upcoming} />
     case 'actions':
       return <div className="space-y-4">
         <section className="ta-panel space-y-2"><h3 className="font-semibold">Needs Attention</h3>
@@ -325,11 +286,15 @@ function LayoutPreview({ concept, items, inspect }: WorkProps & { concept: Conce
 function LivePreview({ concept, inspect }: { concept: Concept; inspect: InspectItem }) {
   const resource = useCommissionEvents()
   const today = new Date().setHours(0, 0, 0, 0)
-  const items = useMemo(() => homeWork(resource.data ?? [], new Date(today)), [resource.data, today])
+  const { items, upcoming } = useMemo(() => {
+    const events = resource.data ?? []
+    const date = new Date(today)
+    return { items: homeWork(events, date), upcoming: upcomingHomeBookings(events, date) }
+  }, [resource.data, today])
   if (resource.error) return <ViewState kind="unavailable" title="Live booking data is unavailable"
     action={<button type="button" onClick={resource.refetch}>Try again</button>} />
   if (!resource.data) return <ViewState kind="loading" title="Loading live bookings" />
-  return <LayoutPreview key={concept} concept={concept} items={items} inspect={inspect} />
+  return <LayoutPreview key={concept} concept={concept} items={items} upcoming={upcoming} inspect={inspect} />
 }
 
 function ExampleDialog({ item, onClose }: { item: HomeItem; onClose: () => void }) {

@@ -1,5 +1,5 @@
 import {
-  BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, bookingLocation, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
+  BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, bookingLocation, invoiceParty, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
   type CommissionEventWithLineItems,
 } from '../commissions'
 import { dateOrder } from '../../platform/ui/TailAdmin'
@@ -28,7 +28,12 @@ export type HomeItem = {
   age?: number
   amount?: number
   stage?: 'Prospect' | 'Tentative'
+  client?: string
+  meetingEndDate?: string | null
+  invoiceDate?: string | null
 }
+
+export type UpcomingHomeBooking = Pick<HomeItem, 'title' | 'context' | 'location' | 'date'> & { eventId: string }
 
 const awaitingInvoice = new Set<HomeQueue>(['needs_invoice'])
 const dayMillis = 86_400_000
@@ -52,15 +57,28 @@ export function homeWork(events: CommissionEventWithLineItems[], today: Date): H
       const awaitingPayment = invoiceDate && isAwaitingInvoicePayment(line) && ageInDays(invoiceDate, today) >= 7
       if (!needsInvoice && !awaitingPayment) continue
       const date = needsInvoice ? event.depart_date : invoiceDate
-      const payer = line.line_type === 'hotel' ? line.resort_hotel || line.company_name : line.company_name
       items.push({
         ...common, id: line.id, queue: needsInvoice ? 'needs_invoice' : 'awaiting_payment',
-        context: payer || event.client_company_name || '', date, age: date ? ageInDays(date, today) : undefined,
+        context: invoiceParty(line).name, client: event.client_company_name || undefined, date,
+        meetingEndDate: event.depart_date ?? line.depart_date, invoiceDate,
+        age: date ? ageInDays(date, today) : undefined,
         amount: line.commission_amount ? Number(line.commission_amount) : undefined,
       })
     }
   }
   return items.sort((a, b) => (dateOrder(a.date) - dateOrder(b.date)) || a.title.localeCompare(b.title))
+}
+
+export function upcomingHomeBookings(events: CommissionEventWithLineItems[], today: Date): UpcomingHomeBooking[] {
+  return events.filter(event => {
+    const stage = bookingLifecycleStage(event, today)
+    return stage === 'booked' || stage === 'coming_soon'
+  }).sort((a, b) => dateOrder(a.arrival_date) - dateOrder(b.arrival_date) || a.meeting_name.localeCompare(b.meeting_name))
+    .slice(0, 5)
+    .map(event => ({
+      eventId: event.id, title: event.meeting_name, context: event.client_company_name || '',
+      location: bookingLocation(event), date: event.arrival_date,
+    }))
 }
 
 export function demoHomeWork(today: Date): HomeItem[] {
@@ -76,8 +94,13 @@ export function demoHomeWork(today: Date): HomeItem[] {
     { queue: 'in_pipeline', title: 'Incentive Program', context: 'Harbor Works', location: 'Riviera Maya, Mexico', offset: 79, stage: 'Tentative' },
     { queue: 'in_pipeline', title: 'Strategy Retreat', context: 'Aspen & Co.', location: 'Nashville, TN', offset: 101, stage: 'Prospect' },
   ] as const
+  const dayAt = (offset: number) => new Date(dateKey(today) + offset * dayMillis).toISOString().slice(0, 10)
   return entries.map(({ offset, ...item }, index) => ({
-    ...item, id: `example-${index}`, date: new Date(dateKey(today) + offset * dayMillis).toISOString().slice(0, 10),
-    age: offset < 0 ? -offset : undefined,
+    ...item, id: `example-${index}`, date: dayAt(offset), age: offset < 0 ? -offset : undefined,
+    ...(item.queue !== 'in_pipeline' && {
+      client: ['Northstar Labs', 'Juniper Systems', 'Harbor Works'][index % 3],
+      meetingEndDate: dayAt(item.queue === 'awaiting_payment' ? offset - 9 : offset),
+      invoiceDate: item.queue === 'awaiting_payment' ? dayAt(offset) : null,
+    }),
   }))
 }

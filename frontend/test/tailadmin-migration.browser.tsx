@@ -501,16 +501,15 @@ async function run() {
   check(!document.querySelector('main input[type="search"]'), 'Invoice Tracker still has a search field')
   const invoiceFilters = document.querySelector('[aria-label="Invoice filters"]')!
   const invoiceRows = () => [...document.querySelectorAll('tbody > tr')]
-  check([...invoiceFilters.querySelectorAll('.ta-chip[aria-pressed="true"]')].map(chip => chip.textContent).join(',') === 'Awaiting Payment' &&
-    invoiceRows().length === 1 && invoiceRows()[0].querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days',
-    'Awaiting Payment must be the only default filter, including invoices sent before the meeting')
+  check([...invoiceFilters.querySelectorAll('.ta-chip[aria-pressed="true"]')].map(chip => chip.textContent).join(',') === 'Awaiting Payment,Needs Invoice' &&
+    invoiceRows().length === 3 && invoiceRows().some(row => row.querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days'),
+    'Invoice Tracker must default to Awaiting Payment and Needs Invoice')
   check(!findButton('Awaiting Invoice', invoiceFilters), 'Invoice Tracker must use the established lifecycle names')
   click('Completed', invoiceFilters)
   check(invoiceRows().some(row => row.textContent?.includes('Paid fixture hotel') &&
     row.querySelector('[data-label="Age"]')?.textContent === 'Paid'), 'Paid invoice lines must show a Paid badge instead of an age')
   click('Completed', invoiceFilters)
   click('Awaiting Payment', invoiceFilters)
-  click('Needs Invoice', invoiceFilters)
   check(invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
     'Needs Invoice must show only unbilled lines')
   check(invoiceRows().every(row => row.querySelector('[data-label="Date invoiced"]')?.textContent === '—'),
@@ -746,15 +745,53 @@ async function run() {
   check(document.querySelector('aside a[aria-label="Booking Lifecycle"]')?.getAttribute('aria-current') === 'page',
     'The lifecycle route must be marked active in desktop navigation')
 
-  commissionApi.listEvents = async () => [{
-    ...data[0], booking_status: 'prospect', hotels_considered: [hotel('Legacy Selected Grand', 'considered', true)],
+  const homePipelineBookings = [{
+    ...data[0], booking_status: 'prospect' as const, arrival_date: dateInDays(16), depart_date: dateInDays(18),
+    hotels_considered: [hotel('Legacy Selected Grand', 'considered', true)],
   }, {
-    ...data[1], booking_status: 'tentative', destinations: [], hotels_considered: [hotel('Candidate Lodge', 'considered')],
+    ...data[1], booking_status: 'tentative' as const, arrival_date: dateInDays(24), depart_date: dateInDays(25),
+    destinations: [], hotels_considered: [hotel('Candidate Lodge', 'considered')],
   }]
-  await render('/dashboard', 'Legacy Selected Grand')
-  check(findButton('Spring summit')?.closest('tr')?.lastElementChild?.textContent === 'Legacy Selected Grand' &&
-    findButton('Fall summit')?.closest('tr')?.lastElementChild?.textContent === 'Austin, TX',
-    'Home must use the same hotel-first location rule, including legacy selection and destination fields')
+  const homeNeedsInvoice = {
+    ...data[0], id: 'home-needs-invoice', meeting_name: 'Meeting to invoice', arrival_date: dateInDays(-10), depart_date: dateInDays(-8),
+    line_items: [{ ...data[0].line_items[0], id: 'invoice-dmc', line_type: 'dmc' as const,
+      company_name: 'Coastal Meetings', payment_status: 'upcoming' as const, invoice_sent_date: null }],
+  }
+  const homeAwaitingPayment = {
+    ...data[1], id: 'home-payment', meeting_name: 'Meeting with an unpaid invoice', arrival_date: dateInDays(-60), depart_date: dateInDays(-58),
+    line_items: [{ ...data[1].line_items[0], id: 'unpaid-dmc', line_type: 'dmc' as const,
+      company_name: 'CONNECT', payment_status: 'invoiced' as const, invoice_sent_date: dateInDays(-28) }],
+  }
+  commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment]
+  await render('/dashboard', 'Meeting with an unpaid invoice')
+  const homeSpring = document.querySelector('main a[href="/commissions/spring"]')
+  const homeFall = document.querySelector('main a[href="/commissions/fall"]')
+  check(homeSpring?.textContent?.includes('Legacy Selected Grand') && homeFall?.textContent?.includes('Austin, TX') &&
+    homeSpring.querySelector('time'), 'The entire pipeline card must link the booking and show its hotel or destination')
+  check(!document.querySelector('main .recharts-wrapper') && !document.querySelector('main')?.textContent?.includes('Welcome'),
+    'Home must go directly to the operational board')
+  const needsInvoiceCard = document.querySelector('[aria-label="Needs Invoice"] li > a[href="/commissions/home-needs-invoice"]')
+  const awaitingPaymentCard = document.querySelector('[aria-label="Awaiting Payment"] li > a[href="/commissions/home-payment"]')
+  check(needsInvoiceCard?.textContent?.startsWith('Coastal Meetings') &&
+    awaitingPaymentCard?.textContent?.startsWith('CONNECT') &&
+    awaitingPaymentCard.textContent.includes('Northstar Labs') &&
+    [...awaitingPaymentCard.querySelectorAll('time')].map(time => time.dateTime).join(',') === `${dateInDays(-58)},${dateInDays(-28)}`,
+    'Clickable invoice cards must lead with the payer and show the client, meeting end, and invoiced date')
+  check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
+  commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice]
+  await render('/dashboard?test=one-queue', 'Meeting to invoice')
+  check(document.querySelector('[aria-label="Needs Invoice"]') && !document.querySelector('[aria-label="Awaiting Payment"]') &&
+    !document.querySelector('[aria-label="Upcoming meetings"]'), 'Only nonempty invoice queues should show')
+  commissionApi.listEvents = async () => [...homePipelineBookings, ...[6, 2, 4, 1, 5, 3].map(days => ({
+    ...data[0], id: `upcoming-${days}`, meeting_name: `Booked meeting ${days}`,
+    arrival_date: dateInDays(days), depart_date: dateInDays(days + 1), line_items: [],
+  }))]
+  await render('/dashboard?test=clear-queues', 'Booked meeting 5')
+  const upcomingLinks = [...document.querySelectorAll('[aria-label="Upcoming meetings"] li > a')]
+  check(upcomingLinks.map(link => link.getAttribute('href')).join(',') ===
+    [1, 2, 3, 4, 5].map(day => `/commissions/upcoming-${day}`).join(',') &&
+    !document.querySelector('[aria-label="Needs Invoice"]') && !document.querySelector('[aria-label="Awaiting Payment"]'),
+    'With no invoice work, Home must show the next five booked meetings in order')
 
   await fit(320)
   click('Open navigation')
@@ -787,11 +824,12 @@ async function run() {
     'Board + Desk must put pipeline on the left and stack the invoice queues on the right')
   check(new Set([pipelinePanel, needsInvoice, awaitingPayment].map(panel => getComputedStyle(panel).backgroundColor)).size === 3,
     'Board + Desk must use the three Work Board tints')
-  const pipelineCard = findButton('Annual Board Meeting', pipelinePanel)!.closest('li')!
-  const companyHeading = pipelineCard.querySelector('h4')!
+  const pipelineCard = pipelinePanel.querySelector('li > button')!
+  const [companyHeading, meetingHeading] = pipelineCard.firstElementChild!.firstElementChild!.children
   const startDate = pipelineCard.querySelector('time')!
   check(companyHeading.textContent === 'Northstar Labs' &&
-    companyHeading.getBoundingClientRect().bottom <= findButton('Annual Board Meeting', pipelineCard)!.getBoundingClientRect().top &&
+    meetingHeading.textContent === 'Annual Board Meeting' &&
+    companyHeading.getBoundingClientRect().bottom <= meetingHeading.getBoundingClientRect().top &&
     pipelineCard.textContent?.includes('Tentative') && pipelineCard.textContent?.includes('Miami, FL') &&
     getComputedStyle(startDate).textAlign === 'right' && startDate.dateTime === dateInDays(18),
     'Pipeline cards must show company, meeting, location, right-aligned start date, and actual status')

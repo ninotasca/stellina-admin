@@ -3,6 +3,7 @@ import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
+import { invoiceParty } from './invoice-party';
 import { getApiErrorMessage } from '../../platform/http/index';
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote } from './types';
 import { formatWholeDollars } from '../../platform/ui/currency';
@@ -19,7 +20,7 @@ const invoiceColumns = [
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
 const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
-const defaultLifecycleStage: BookingLifecycleStage = 'awaiting_payment';
+const defaultLifecycleStages = ['awaiting_payment', 'needs_invoice'] as const;
 const invoiceFilterDescriptions: Partial<Record<BookingLifecycleStage, string>> = {
   completed: 'Commission lines marked Paid.',
   awaiting_payment: 'Sent invoices that are still unpaid, including those sent before the meeting ends.',
@@ -44,16 +45,6 @@ const daysSince = (value: string | null, todayStart: number): number | null => {
   return Math.max(0, Math.round((todayStart - parseLocalDate(value).getTime()) / 86400000));
 };
 
-const responsibleParty = (line: CommissionLineItem): { name: string; context: string | null } => {
-  if (line.line_type === 'hotel') {
-    return { name: line.resort_hotel || line.company_name || 'Unnamed hotel', context: null };
-  }
-  const name = line.company_name || line.resort_hotel || `Unnamed ${line.line_type.toUpperCase()}`;
-  const property = line.resort_hotel?.trim();
-  const context = property && property.toLowerCase() !== name.trim().toLowerCase() ? property : null;
-  return { name, context };
-};
-
 const InvoiceTracker: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [events, setEvents] = useState<CommissionEventWithLineItems[]>([]);
@@ -64,7 +55,7 @@ const InvoiceTracker: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: InvoiceSort; dir: SortDirection }>({ key: 'sent', dir: 'asc' });
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
-  const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), [defaultLifecycleStage]));
+  const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), defaultLifecycleStages));
 
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +116,7 @@ const InvoiceTracker: React.FC = () => {
           }
           case 'amount': return (Number(a.line.commission_amount || 0) - Number(b.line.commission_amount || 0)) * direction;
           case 'meeting': return a.event.meeting_name.localeCompare(b.event.meeting_name) * direction;
-          case 'party': return responsibleParty(a.line).name.localeCompare(responsibleParty(b.line).name) * direction;
+          case 'party': return invoiceParty(a.line).name.localeCompare(invoiceParty(b.line).name) * direction;
           case 'type': return a.line.line_type.localeCompare(b.line.line_type) * direction;
         }
       });
@@ -158,10 +149,10 @@ const InvoiceTracker: React.FC = () => {
             if (next.has(key)) next.delete(key); else next.add(key);
             return next;
           }),
-        }))} advancedActive={lifecycle.size !== 1 || !lifecycle.has(defaultLifecycleStage)}
+        }))} advancedActive={lifecycle.size !== defaultLifecycleStages.length || defaultLifecycleStages.some(stage => !lifecycle.has(stage))}
           advanced={<CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
             onChange={selection => setLifecycle(selection ?? new Set(lifecycleOptions.map(({ value }) => value)))} />}
-          onClear={() => setLifecycle(new Set([defaultLifecycleStage]))} />
+          onClear={() => setLifecycle(new Set(defaultLifecycleStages))} />
       </section>
 
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
@@ -186,7 +177,7 @@ const InvoiceTracker: React.FC = () => {
               </thead>
               <tbody role="rowgroup" className="divide-y divide-gray-100">
                 {rows.map((row) => {
-                  const party = responsibleParty(row.line);
+                  const party = invoiceParty(row.line);
                   const { age } = row;
                   const noteCount = (notesByLine[row.line.id]?.length ?? 0) + row.event.event_notes.length;
                   return (
@@ -246,7 +237,7 @@ const SummaryCard: React.FC<{ label: string; value: string; tone?: 'blue' | 'amb
 
 
 const NotesOverlay: React.FC<{ row: InvoiceRow; lineNotes: CommissionNote[]; onClose: () => void }> = ({ row, lineNotes, onClose }) => {
-  const party = responsibleParty(row.line);
+  const party = invoiceParty(row.line);
   const notes = [
     ...lineNotes.map((note) => ({ ...note, source: 'Invoice' })),
     ...row.event.event_notes.map((note) => ({ ...note, source: 'Meeting' })),
