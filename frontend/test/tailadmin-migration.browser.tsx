@@ -777,6 +777,15 @@ async function run() {
     awaitingPaymentCard.textContent.includes('Northstar Labs') &&
     [...awaitingPaymentCard.querySelectorAll('time')].map(time => time.dateTime).join(',') === `${dateInDays(-58)},${dateInDays(-28)}`,
     'Clickable invoice cards must lead with the payer and show the client, meeting end, and invoiced date')
+  check(document.querySelector('[aria-label="Pipeline bookings"] header a')?.textContent === 'See all Bookings' &&
+    ['Needs Invoice', 'Awaiting Payment'].every(label =>
+      document.querySelector(`[aria-label="${label}"] header a`)?.textContent === 'See all invoices'),
+    'Home queue links should use the short Bookings and Invoices labels')
+  const [meetingEndField, invoicedField, ageField] = [...awaitingPaymentCard.lastElementChild!.children]
+  check(ageField?.textContent === 'Age28 days' && getComputedStyle(ageField).textAlign === 'right' &&
+    ageField.getBoundingClientRect().top === meetingEndField.getBoundingClientRect().top &&
+    ageField.getBoundingClientRect().left > invoicedField.getBoundingClientRect().left,
+    'Awaiting Payment age must be a right-aligned field beside the dates')
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
   commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice]
   await render('/dashboard?test=one-queue', 'Meeting to invoice')
@@ -790,7 +799,8 @@ async function run() {
   const upcomingLinks = [...document.querySelectorAll('[aria-label="Upcoming meetings"] li > a')]
   check(upcomingLinks.map(link => link.getAttribute('href')).join(',') ===
     [1, 2, 3, 4, 5].map(day => `/commissions/upcoming-${day}`).join(',') &&
-    !document.querySelector('[aria-label="Needs Invoice"]') && !document.querySelector('[aria-label="Awaiting Payment"]'),
+    !document.querySelector('[aria-label="Needs Invoice"]') && !document.querySelector('[aria-label="Awaiting Payment"]') &&
+    document.querySelector('[aria-label="Upcoming meetings"] header a')?.textContent === 'See all Bookings',
     'With no invoice work, Home must show the next five booked meetings in order')
 
   await fit(320)

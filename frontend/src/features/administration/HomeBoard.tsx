@@ -24,7 +24,7 @@ function QueueSection({ title, label, color, href, linkLabel, children }: {
     style={{ '--ta-lifecycle-accent': color } as CSSProperties}>
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">{title}</h2>
-      <Link className={queueLinkClass} to={href}>{linkLabel} <span aria-hidden="true">→</span></Link>
+      <Link className={queueLinkClass} to={href}>{linkLabel}</Link>
     </header>
     {children}
   </section>
@@ -49,7 +49,8 @@ function BookingCardDetails({ item, stage }: { item: Pick<HomeItem, 'title' | 'c
 }
 
 function InvoiceCardDetails({ item }: { item: HomeItem }) {
-  const age = item.age == null ? '' : `${item.age} ${item.age === 1 ? 'day' : 'days'} ago`
+  const age = item.age == null ? '' : `${item.age} ${item.age === 1 ? 'day' : 'days'}`
+  const awaitingPayment = item.queue === 'awaiting_payment'
   const amount = typeof item.amount === 'number' && Number.isFinite(item.amount) ? formatWholeDollars(item.amount) : null
   return <>
     <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -62,17 +63,22 @@ function InvoiceCardDetails({ item }: { item: HomeItem }) {
       </span>
       {amount && <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900">{amount}</span>}
     </span>
-    <span className="mt-3 grid grid-cols-2 gap-2 border-t border-gray-100 pt-2 text-xs">
+    <span className={`mt-3 grid gap-2 border-t border-gray-100 pt-2 text-xs ${
+      awaitingPayment ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]' : 'grid-cols-2'
+    }`}>
       <span>
         <span className="block font-medium text-gray-600">Meeting end</span>
         <time className="block text-gray-900" dateTime={item.meetingEndDate ?? undefined}>{formatDate(item.meetingEndDate, dateFormat)}</time>
-        {item.queue === 'needs_invoice' && age && <span className="block text-gray-600">{age}</span>}
+        {!awaitingPayment && age && <span className="block text-gray-600">{age} ago</span>}
       </span>
       <span>
         <span className="block font-medium text-gray-600">Invoiced</span>
         <time className="block text-gray-900" dateTime={item.invoiceDate ?? undefined}>{formatDate(item.invoiceDate, dateFormat)}</time>
-        {item.queue === 'awaiting_payment' && age && <span className="block text-gray-600">{age}</span>}
       </span>
+      {awaitingPayment && <span className="whitespace-nowrap text-right tabular-nums">
+        <span className="block font-medium text-gray-600">Age</span>
+        <span className="block text-gray-900">{age || '—'}</span>
+      </span>}
     </span>
   </>
 }
@@ -88,7 +94,7 @@ export default function HomeBoard({ items, upcoming, inspect }: {
 
   return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
     <QueueSection title="In Pipeline" label="Pipeline bookings" color={homeQueueStage('in_pipeline').color}
-      href={homeQueue.in_pipeline.href} linkLabel="Open pipeline in Bookings">
+      href={homeQueue.in_pipeline.href} linkLabel="See all Bookings">
       {pipeline.length ? <ul className="space-y-2">
         {pipeline.map(item => <li key={item.id}><HomeCard record={item} onOpen={() => inspect?.(item)}>
           <BookingCardDetails item={item} stage={item.stage} />
@@ -98,13 +104,13 @@ export default function HomeBoard({ items, upcoming, inspect }: {
     <div className="grid gap-4" aria-label="Invoice follow-ups" role="group">
       {invoiceQueues.length ? invoiceQueues.map(({ queue, rows }) => {
         const { label, color } = homeQueueStage(queue)
-        return <QueueSection key={queue} title={label} color={color} href={homeQueue[queue].href} linkLabel={`Open ${label} in Invoices`}>
+        return <QueueSection key={queue} title={label} color={color} href={homeQueue[queue].href} linkLabel="See all invoices">
           <ul className="space-y-2">{rows.map(item => <li key={item.id}>
             <HomeCard record={item} onOpen={() => inspect?.(item)}><InvoiceCardDetails item={item} /></HomeCard>
           </li>)}</ul>
         </QueueSection>
       }) : <QueueSection title="Upcoming meetings" color={upcomingStage.color} href="/commissions/list?lifecycle=booked"
-        linkLabel="Open booked meetings">
+        linkLabel="See all Bookings">
         {upcoming.length ? <ul className="space-y-2">{upcoming.map(item => <li key={item.eventId}>
           <HomeCard record={item}><BookingCardDetails item={item} /></HomeCard>
         </li>)}</ul> : <p className="text-sm text-gray-600">No booked meetings are coming up.</p>}
