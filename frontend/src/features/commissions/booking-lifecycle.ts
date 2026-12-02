@@ -21,8 +21,8 @@ export const BOOKING_LIFECYCLE_STAGES = [
     rule: 'The booking is Definite, the meeting has ended, and at least one required invoice has not been sent. This stage takes precedence even if another invoice is awaiting payment.',
   },
   {
-    key: 'running',
-    label: 'Running',
+    key: 'operating',
+    label: 'Operating',
     color: '#0d9488',
     rule: 'The booking is Definite and today falls between the meeting start and end dates, including both dates.',
   },
@@ -88,7 +88,7 @@ export function bookingLifecycleStage(booking: LifecycleBooking, today: Date): B
   if (end === null) return 'needs_review'
 
   if (start > currentDay) return start - currentDay <= 30 * DAY_MS ? 'coming_soon' : 'booked'
-  if (end >= currentDay) return 'running'
+  if (end >= currentDay) return 'operating'
 
   const requiredLines = line_items.filter(line => line.payment_status !== 'cancelled')
   if (!requiredLines.length) return 'needs_review'

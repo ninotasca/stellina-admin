@@ -16,9 +16,9 @@ test('ended bookings use all active invoice lines and prioritize unsent invoices
   assert.equal(stage(), 'needs_review')
 })
 
-test('booking stages use calendar dates with inclusive running and 30-day boundaries', () => {
-  assert.equal(stage({ depart_date: '2026-12-01' }), 'running')
-  assert.equal(stage({ arrival_date: '2026-12-01', depart_date: '2026-12-01' }), 'running')
+test('booking stages use calendar dates with inclusive Operating and 30-day boundaries', () => {
+  assert.equal(stage({ depart_date: '2026-12-01' }), 'operating')
+  assert.equal(stage({ arrival_date: '2026-12-01', depart_date: '2026-12-01' }), 'operating')
   assert.equal(stage({ arrival_date: '2026-12-31', depart_date: '2027-01-01' }), 'coming_soon')
   assert.equal(stage({ arrival_date: '2027-01-01', depart_date: '2027-01-01' }), 'booked')
   assert.equal(stage({ arrival_date: '2026-02-30' }), 'needs_review')

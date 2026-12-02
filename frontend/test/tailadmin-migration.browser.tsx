@@ -151,11 +151,11 @@ async function run() {
         ...data[0].line_items[0], id: 'spring-dmc', line_type: 'dmc', payment_status: 'paid', commission_amount: '9876543',
       },
     ],
-  }, { ...data[1], hotels_considered: [hotel('Candidate Lodge', 'considered')] }, {
+  }, { ...data[1], depart_date: null, hotels_considered: [hotel('Candidate Lodge', 'considered')] }, {
     ...data[1], id: 'soon', meeting_name: 'Upcoming retreat', arrival_date: dateInDays(14), depart_date: dateInDays(15),
     line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }],
   }, {
-    ...data[1], id: 'running', meeting_name: 'Ends today', arrival_date: dateInDays(-2), depart_date: todayDate,
+    ...data[1], id: 'operating', meeting_name: 'Ends today', arrival_date: dateInDays(-2), depart_date: todayDate,
     line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }, { ...data[0].line_items[0], payment_status: 'invoiced' }],
   }, {
     ...data[1], id: 'ended', meeting_name: 'Recently ended', arrival_date: dateInDays(-3), depart_date: dateInDays(-1),
@@ -164,11 +164,14 @@ async function run() {
     ...data[1], id: 'later', meeting_name: 'Later retreat', arrival_date: dateInDays(45), depart_date: dateInDays(46),
   }, {
     ...data[1], id: 'review', meeting_name: 'Undated booking', arrival_date: null, depart_date: null, line_items: [],
+  }, {
+    ...data[1], id: 'completed', meeting_name: 'Completed booking', arrival_date: dateInDays(-12), depart_date: dateInDays(-10),
   }]
   await render('/commissions/list', 'Spring summit')
   commissionApi.listEvents = async () => data
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
-    'Meeting Name,Company Name,Status,Start,End,Location,Lines,Payment,Total', 'Bookings columns are out of order')
+    'Company Name,Meeting Name,Status,Start,End,Location,Lines,Payment,Total', 'Bookings columns are out of order')
+  check(document.querySelector('thead th[aria-sort="ascending"]')?.textContent === 'Start', 'Bookings must sort by Start ascending by default')
   const springRow = findButton('Spring summit')!.closest('tr')!
   check(springRow.querySelector('[data-label="Location"]')?.textContent === 'Selected Grand' &&
     findButton('Fall summit')?.closest('tr')?.querySelector('[data-label="Location"]')?.textContent === 'Austin, TX',
@@ -269,15 +272,16 @@ async function run() {
   check(!springRow.nextElementSibling?.matches('.ta-booking-detail'), 'The trailing booking chevron did not collapse the row')
   const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
   check(lifecycleFilters.querySelectorAll('button[data-chart-color]').length === 7 &&
+    findButton('Operating', lifecycleFilters) && !findButton('Running', lifecycleFilters) &&
     ['On Hold', 'Lost', 'Needs Review'].every(label => !findButton(label, lifecycleFilters)) &&
     [...lifecycleFilters.querySelectorAll('button')].every(button => button.checkVisibility()),
     'The seven quick lifecycle filters must be visible on mobile')
-  const hasBooking = (name: string) => Boolean(findButton(name, document.querySelector('tbody')!))
-  click('Coming Soon', lifecycleFilters)
-  check(hasBooking('Upcoming retreat') && !hasBooking('Later retreat'), 'Coming Soon should include only the next 30 days')
-  click('Coming Soon', lifecycleFilters)
-  click('Booked', lifecycleFilters)
-  check(hasBooking('Upcoming retreat') && hasBooking('Later retreat'), 'Booked must include Coming Soon')
+  const hasBooking = (name: string) => Boolean(findButton(name, document.querySelector('tbody') ?? document))
+  check(!hasBooking('Completed booking') && hasBooking('Ends today') && hasBooking('Undated booking'),
+    'Only Completed should be excluded by default')
+  click('Completed', lifecycleFilters)
+  check(hasBooking('Completed booking'), 'The Completed quick filter must allow completed bookings')
+  click('Completed', lifecycleFilters)
   check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')
   click('Open navigation')
   check(document.querySelector('dialog[open]'), 'Drawer did not open')
@@ -292,13 +296,22 @@ async function run() {
   const lifecycleDropdown = [...bookingAdvanced.querySelectorAll('details')].find(control =>
     control.querySelector('summary span')?.textContent === 'Booking Lifecycle')
   check(lifecycleDropdown && lifecycleDropdown.querySelectorAll('input[type="checkbox"]').length === 10 &&
-    checkedOptions(lifecycleDropdown) === 'Booked', 'Advanced must list all stages and share the quick selection')
+    checkedOptions(lifecycleDropdown) === 'Awaiting Payment,Needs Invoice,Operating,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Review',
+    'Advanced must show all lifecycle stages with only Completed deselected by default')
   flushSync(() => lifecycleDropdown.querySelector('summary')!.click())
+  click('Select no Booking Lifecycle', lifecycleDropdown)
+  click('Coming Soon', lifecycleFilters)
+  check(hasBooking('Upcoming retreat') && !hasBooking('Later retreat'), 'Coming Soon should include only the next 30 days')
+  click('Coming Soon', lifecycleFilters)
+  click('Booked', lifecycleFilters)
+  check(checkedOptions(lifecycleDropdown) === 'Booked' &&
+    hasBooking('Upcoming retreat') && hasBooking('Later retreat'), 'Booked should include Coming Soon and sync with Advanced')
   const needsReviewOption = [...lifecycleDropdown.querySelectorAll('label')].find(label => label.textContent === 'Needs Review')
   flushSync(() => needsReviewOption?.querySelector('input')?.click())
   check(hasBooking('Upcoming retreat') && hasBooking('Undated booking'), 'Advanced lifecycle options must combine with the quick selections')
   check(findButton('Clear filters'), 'Reset is missing from Advanced')
   click('Clear filters')
+  check(!hasBooking('Completed booking') && hasBooking('Ends today'), 'Clear filters should restore the default lifecycle selection')
   select('View', 'expanded')
   await fit(320)
   await fit(1440)
@@ -640,7 +653,7 @@ async function run() {
     !document.querySelector('dialog[open]'), 'The Booking Lifecycle link did not navigate and close the drawer')
   const cards = [...document.querySelectorAll('[aria-label="Booking lifecycle stages"] article')]
   check(cards.map(card => card.querySelector('h2')?.textContent).join(',') ===
-    'Completed,Awaiting Payment,Needs Invoice,Running,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Review',
+    'Completed,Awaiting Payment,Needs Invoice,Operating,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Review',
     'The reference page is missing lifecycle stages')
   const accents = () => cards.map(card => getComputedStyle(card).borderInlineStartColor)
   check(cards.every(card => getComputedStyle(card).borderInlineStartWidth === '4px' && card.querySelector('p')?.textContent?.trim()) &&

@@ -174,6 +174,7 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
 
 type ViewMode = 'events' | 'lines' | 'expanded';
 const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
+const defaultLifecycleStages = lifecycleOptions.filter(({ value }) => value !== 'completed').map(({ value }) => value);
 const quickLifecycleStages = BOOKING_LIFECYCLE_STAGES.filter(({ key }) =>
   key !== 'on_hold' && key !== 'lost' && key !== 'needs_review');
 
@@ -202,7 +203,7 @@ const CommissionList: React.FC = () => {
     const y = searchParams.get('year');
     return y ? new Set([y]) : null;
   });
-  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage> | null>(null);
+  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage>>(() => new Set(defaultLifecycleStages));
 
   // Years available across the loaded data (line item arrival dates)
   const yearOptions = useMemo(() => {
@@ -248,7 +249,7 @@ const CommissionList: React.FC = () => {
     const today = new Date(todayStart);
     return events.flatMap(event => {
       if (statusSel !== null && !statusSel.has(event.booking_status)) return [];
-      if (lifecycle !== null) {
+      if (lifecycle.size !== lifecycleOptions.length) {
         const stage = bookingLifecycleStage(event, today);
         if (!lifecycle.has(stage) && !(stage === 'coming_soon' && lifecycle.has('booked'))) return [];
       }
@@ -440,22 +441,23 @@ const CommissionList: React.FC = () => {
             ]} />
           </div>
           <CollectionFilterBar wrap filters={quickLifecycleStages.map(({ key, label, color, rule }) => ({
-            label, colors: [color], description: rule, active: lifecycle?.has(key) ?? false,
+            label, colors: [color], description: rule, active: lifecycle.has(key),
             onClick: () => setLifecycle(previous => {
               const next = new Set(previous);
               if (next.has(key)) next.delete(key); else next.add(key);
-              return next.size ? next : null;
+              return next;
             }),
-          }))} advancedActive={lifecycle !== null || yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
+          }))} advancedActive={lifecycle.size !== defaultLifecycleStages.length || lifecycle.has('completed') ||
+            yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
             advanced={<>
               <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
-                onChange={selection => setLifecycle(selection?.size === lifecycleOptions.length ? null : selection)} />
+                onChange={selection => setLifecycle(selection ?? new Set(lifecycleOptions.map(({ value }) => value)))} />
               <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
               <CollectionFilter label="Booking Status" options={BOOKING_STATUS_OPTIONS} selected={statusSel} onChange={setStatusSel} />
               <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
               <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
             </>} onClear={() => {
-              setSearch(''); setLifecycle(null); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
+              setSearch(''); setLifecycle(new Set(defaultLifecycleStages)); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
             }} />
         </section>
 
@@ -540,8 +542,8 @@ const EventsView: React.FC<{
           </colgroup>
           <thead role="rowgroup" className="bg-gray-50">
             <tr role="row">
-              <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting Name</SortHeader>
               <SortHeader active={sort.key === 'company'} dir={sort.dir} onClick={() => onSort('company')}>Company Name</SortHeader>
+              <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting Name</SortHeader>
               <SortHeader active={sort.key === 'status'} dir={sort.dir} onClick={() => onSort('status')}>Status</SortHeader>
               <SortHeader active={sort.key === 'start'} dir={sort.dir} onClick={() => onSort('start')}>Start</SortHeader>
               <SortHeader active={sort.key === 'end'} dir={sort.dir} onClick={() => onSort('end')}>End</SortHeader>
@@ -566,13 +568,13 @@ const EventsView: React.FC<{
                 <React.Fragment key={ev.id}>
                   <tr role="row" className={canExpand ? 'ta-expandable-row' : undefined}
                     data-expanded={open ? 'true' : undefined} onClick={canExpand ? toggle : undefined}>
+                    <td role="cell" data-label="Company Name" className="px-3 py-2 text-gray-700">{ev.client_company_name || '—'}</td>
                     <th scope="row" role="rowheader" data-label="Meeting Name">
                       <button type="button" onClick={event => { event.stopPropagation(); onNavigateEvent(ev.id); }}
                         className="text-left font-semibold text-brand-700 hover:underline">
                         {ev.meeting_name}
                       </button>
                     </th>
-                    <td role="cell" data-label="Company Name" className="px-3 py-2 text-gray-700">{ev.client_company_name || '—'}</td>
                     <td role="cell" data-label="Status" className="px-3 py-2">
                       <span className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${BOOKING_STATUS_BADGE[ev.booking_status]}`}>
                         {ev.booking_status.replace('_', ' ')}
