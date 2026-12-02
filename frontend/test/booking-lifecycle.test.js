@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bookingLifecycleStage } from '../src/features/commissions/booking-lifecycle.ts'
+import { bookingLifecycleStage, matchesInvoiceLifecycle } from '../src/features/commissions/booking-lifecycle.ts'
 
 const today = new Date(2026, 11, 1)
 const ended = { booking_status: 'definite', arrival_date: '2026-11-15', depart_date: '2026-11-30' }
@@ -33,4 +33,21 @@ test('hold and loss take precedence and only future prospects or tentative meeti
   }
   assert.equal(stage({ booking_status: 'prospect', arrival_date: '2026-12-02', depart_date: null }), 'in_pipeline')
   assert.equal(stage({ booking_status: 'tentative' }, line('paid')), 'needs_review')
+})
+
+test('invoice filters group individual line items, including invoices sent before a meeting', () => {
+  const paid = line('paid')
+  const invoiced = line('invoiced')
+  const unbilled = line('upcoming')
+  const booking = { ...ended, line_items: [paid, invoiced, unbilled] }
+  const matches = (item, stages, event = booking) => matchesInvoiceLifecycle(event, item, today, new Set(stages))
+  assert.equal(matches(unbilled, ['needs_invoice']), true)
+  assert.equal(matches(invoiced, ['needs_invoice']), false)
+  assert.equal(matches(paid, ['needs_invoice']), false)
+  assert.equal(matches(paid, ['completed']), true)
+  const future = { ...booking, arrival_date: '2026-12-15', depart_date: '2026-12-16' }
+  assert.equal(matches(invoiced, ['awaiting_payment'], future), true)
+  assert.equal(matches(invoiced, ['booked'], future), true)
+  assert.equal(matches(unbilled, ['needs_invoice'], future), false)
+  assert.equal(matches(line('cancelled'), ['lost']), true)
 })

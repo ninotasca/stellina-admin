@@ -1,24 +1,36 @@
 import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { commissionApi } from './api';
 import { getApiErrorMessage } from '../../platform/http/index';
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote } from './types';
 import { formatWholeDollars } from '../../platform/ui/currency';
-import { compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
+import {
+  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
+  type BookingLifecycleStage,
+} from './booking-lifecycle';
 
 const invoiceColumns = [
   ['party', 'Who owes you'], ['type', 'Invoice type'], ['meeting', 'Meeting'], ['end', 'Meeting end date'],
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) =>
+  ({ value: key, label: key === 'needs_invoice' ? 'Awaiting Invoice' : label }));
+const defaultLifecycleStage: BookingLifecycleStage = 'needs_invoice';
+const invoiceFilterDescriptions: Partial<Record<BookingLifecycleStage, string>> = {
+  completed: 'Commission lines marked Paid.',
+  awaiting_payment: 'Sent invoices that are still unpaid, including those sent before the meeting ends.',
+  needs_invoice: 'Commission lines that still need an invoice after a Definite meeting ends.',
+};
 
 interface InvoiceRow {
   event: CommissionEventWithLineItems;
   line: CommissionLineItem;
-  lineNotes: CommissionNote[];
+  age: number | null;
 }
 
 const fmtDate = (value: string | null): string => {
@@ -28,12 +40,9 @@ const fmtDate = (value: string | null): string => {
   });
 };
 
-const daysSince = (value: string | null): number | null => {
+const daysSince = (value: string | null, todayStart: number): number | null => {
   if (!value) return null;
-  const start = parseLocalDate(value);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.floor((today.getTime() - start.getTime()) / 86400000));
+  return Math.max(0, Math.round((todayStart - parseLocalDate(value).getTime()) / 86400000));
 };
 
 const responsibleParty = (line: CommissionLineItem): { name: string; context: string | null } => {
@@ -49,28 +58,22 @@ const responsibleParty = (line: CommissionLineItem): { name: string; context: st
 const InvoiceTracker: React.FC = () => {
   const [events, setEvents] = useState<CommissionEventWithLineItems[]>([]);
   const [notesByLine, setNotesByLine] = useState<Record<string, CommissionNote[]>>({});
+  const noteRequests = useRef(new Map<string, Promise<CommissionNote[]>>());
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: InvoiceSort; dir: SortDirection }>({ key: 'sent', dir: 'asc' });
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
+  const [lifecycle, setLifecycle] = useState<Set<BookingLifecycleStage>>(() => new Set([defaultLifecycleStage]));
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const data = await commissionApi.listEvents();
-        const outstanding = data.flatMap((event) =>
-          event.line_items.filter((line) => line.payment_status === 'invoiced'),
-        );
-        const noteEntries = await Promise.all(
-          outstanding.map(async (line) => [line.id, await commissionApi.listLineItemNotes(line.id)] as const),
-        );
-        if (!cancelled) {
-          setEvents(data);
-          setNotesByLine(Object.fromEntries(noteEntries));
-        }
+        if (!cancelled) setEvents(data);
       } catch (err: unknown) {
-        if (!cancelled) setError(getApiErrorMessage(err, 'Failed to load outstanding invoices'));
+        if (!cancelled) setError(getApiErrorMessage(err, 'Failed to load invoice line items'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -78,59 +81,101 @@ const InvoiceTracker: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
-  const rows = useMemo<InvoiceRow[]>(() => {
-    return events
-      .flatMap((event) => event.line_items
-        .filter((line) => line.payment_status === 'invoiced')
-        .map((line) => ({ event, line, lineNotes: notesByLine[line.id] || [] })))
+  const todayStart = new Date().setHours(0, 0, 0, 0);
+  const allRows = useMemo<InvoiceRow[]>(() => events.flatMap(event => event.line_items.map(line => ({
+    event, line, age: isAwaitingInvoicePayment(line) ? daysSince(line.invoice_sent_date, todayStart) : null,
+  }))), [events, todayStart]);
+  const visibleRows = useMemo(() => {
+    const today = new Date(todayStart);
+    return allRows.filter(({ event, line }) => matchesInvoiceLifecycle(event, line, today, lifecycle));
+  }, [allRows, lifecycle, todayStart]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const requests = noteRequests.current;
+    const pending = visibleRows.map(({ line }) => {
+      const request = requests.get(line.id) ?? commissionApi.listLineItemNotes(line.id).catch((err: unknown) => {
+        requests.delete(line.id);
+        throw err;
+      });
+      requests.set(line.id, request);
+      return request.then(notes => [line.id, notes] as const);
+    });
+    void Promise.allSettled(pending).then(results => {
+      if (cancelled) return;
+      const notes = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      setNotesByLine(previous => ({ ...previous, ...Object.fromEntries(notes) }));
+      const failure = results.find(result => result.status === 'rejected');
+      setNoteError(failure ? getApiErrorMessage(failure.reason, 'Some invoice notes could not be loaded') : null);
+    });
+    return () => { cancelled = true; };
+  }, [visibleRows]);
+
+  const rows = useMemo(() => {
+    return [...visibleRows]
       .sort((a, b) => {
         const direction = sort.dir === 'asc' ? 1 : -1;
         switch (sort.key) {
           case 'sent': return compareDates(a.line.invoice_sent_date, b.line.invoice_sent_date, sort.dir);
           case 'end': return compareDates(a.line.depart_date || a.event.depart_date, b.line.depart_date || b.event.depart_date, sort.dir);
-          case 'age': return compareDates(a.line.invoice_sent_date, b.line.invoice_sent_date, sort.dir === 'asc' ? 'desc' : 'asc');
+          case 'age': {
+            if (a.age === null) return b.age === null ? 0 : 1;
+            if (b.age === null) return -1;
+            return (a.age - b.age) * direction;
+          }
           case 'amount': return (Number(a.line.commission_amount || 0) - Number(b.line.commission_amount || 0)) * direction;
           case 'meeting': return a.event.meeting_name.localeCompare(b.event.meeting_name) * direction;
           case 'party': return responsibleParty(a.line).name.localeCompare(responsibleParty(b.line).name) * direction;
           case 'type': return a.line.line_type.localeCompare(b.line.line_type) * direction;
         }
       });
-  }, [events, notesByLine, sort]);
+  }, [visibleRows, sort]);
 
-  const totalOutstanding = useMemo(
-    () => rows.reduce((sum, row) => sum + Number(row.line.commission_amount || 0), 0),
-    [rows],
-  );
-  const overdueCount = useMemo(
-    () => rows.filter((row) => (daysSince(row.line.invoice_sent_date) || 0) >= 30).length,
-    [rows],
-  );
+  const outstanding = allRows.filter(({ line }) => isAwaitingInvoicePayment(line));
+  const totalOutstanding = outstanding.reduce((sum, { line }) => sum + Number(line.commission_amount || 0), 0);
+  const overdueCount = outstanding.filter(({ age }) => age !== null && age >= 30).length;
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Invoice Tracker</h1>
-        <p className="mt-1 text-sm text-gray-600">Outstanding commissions that have been invoiced and are awaiting payment.</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <SummaryCard label="Outstanding invoices" value={String(rows.length)} />
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Outstanding invoice totals across all bookings">
+        <SummaryCard label="Outstanding invoices" value={String(outstanding.length)} />
         <SummaryCard label="Outstanding amount" value={formatWholeDollars(totalOutstanding)} tone="blue" />
         <SummaryCard label="30+ days outstanding" value={String(overdueCount)} tone={overdueCount ? 'amber' : undefined} />
-      </div>
+      </section>
+
+      <section className="ta-panel" aria-label="Invoice filters">
+        <CollectionFilterBar wrap filters={QUICK_BOOKING_LIFECYCLE_STAGES.map(({ key, label, color, rule }) => ({
+          label: key === 'needs_invoice' ? 'Awaiting Invoice' : label,
+          description: invoiceFilterDescriptions[key] ?? rule,
+          colors: [color],
+          active: lifecycle.has(key),
+          onClick: () => setLifecycle(previous => {
+            const next = new Set(previous);
+            if (next.has(key)) next.delete(key); else next.add(key);
+            return next;
+          }),
+        }))} advancedActive={lifecycle.size !== 1 || !lifecycle.has(defaultLifecycleStage)}
+          advanced={<CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
+            onChange={selection => setLifecycle(selection ?? new Set(lifecycleOptions.map(({ value }) => value)))} />}
+          onClear={() => setLifecycle(new Set([defaultLifecycleStage]))} />
+      </section>
 
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      {noteError && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{noteError}</div>}
 
       <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         {loading ? (
-          <p className="px-6 py-12 text-center text-sm text-gray-500">Loading outstanding invoices…</p>
+          <p className="px-6 py-12 text-center text-sm text-gray-500">Loading invoice line items…</p>
         ) : rows.length === 0 ? (
           <div className="px-6 py-14 text-center">
-            <p className="text-base font-medium text-gray-900">No outstanding invoices</p>
-            <p className="mt-1 text-sm text-gray-500">Everything invoiced has been paid.</p>
+            <p className="text-base font-medium text-gray-900">No line items match these filters</p>
           </div>
         ) : (
-          <TableFrame label="Outstanding invoices">
+          <TableFrame label="Invoice line items">
             <table className="ta-table" role="table">
               <thead role="rowgroup" className="bg-gray-50">
                 <tr role="row">
@@ -142,8 +187,8 @@ const InvoiceTracker: React.FC = () => {
               <tbody role="rowgroup" className="divide-y divide-gray-100">
                 {rows.map((row) => {
                   const party = responsibleParty(row.line);
-                  const age = daysSince(row.line.invoice_sent_date);
-                  const noteCount = row.lineNotes.length + row.event.event_notes.length;
+                  const { age } = row;
+                  const noteCount = (notesByLine[row.line.id]?.length ?? 0) + row.event.event_notes.length;
                   return (
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
@@ -164,7 +209,9 @@ const InvoiceTracker: React.FC = () => {
                       <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
                       <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date)}</td>
                       <td role="cell" data-label="Age" className="px-4 py-3 whitespace-nowrap">
-                        {age == null ? (
+                        {row.line.payment_status === 'paid' ? (
+                          <span className="inline-flex rounded-full bg-green-800 px-2 py-0.5 text-xs font-semibold text-white">Paid</span>
+                        ) : age == null ? (
                           <span className="text-gray-400">—</span>
                         ) : (
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${age >= 30 ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'}`}>
@@ -185,7 +232,7 @@ const InvoiceTracker: React.FC = () => {
         )}
       </section>
 
-      {selected && <NotesOverlay row={selected} onClose={() => setSelected(null)} />}
+      {selected && <NotesOverlay row={selected} lineNotes={notesByLine[selected.line.id] ?? []} onClose={() => setSelected(null)} />}
     </div>
   );
 };
@@ -198,10 +245,10 @@ const SummaryCard: React.FC<{ label: string; value: string; tone?: 'blue' | 'amb
 );
 
 
-const NotesOverlay: React.FC<{ row: InvoiceRow; onClose: () => void }> = ({ row, onClose }) => {
+const NotesOverlay: React.FC<{ row: InvoiceRow; lineNotes: CommissionNote[]; onClose: () => void }> = ({ row, lineNotes, onClose }) => {
   const party = responsibleParty(row.line);
   const notes = [
-    ...row.lineNotes.map((note) => ({ ...note, source: 'Invoice' })),
+    ...lineNotes.map((note) => ({ ...note, source: 'Invoice' })),
     ...row.event.event_notes.map((note) => ({ ...note, source: 'Meeting' })),
   ].sort((a, b) => b.created_at.localeCompare(a.created_at));
 

@@ -1,5 +1,5 @@
 import { STAGE_COLOR } from './status-colors'
-import type { CommissionEventWithLineItems } from './types'
+import type { CommissionEventWithLineItems, CommissionLineItem } from './types'
 
 export const BOOKING_LIFECYCLE_STAGES = [
   {
@@ -65,8 +65,27 @@ export const BOOKING_LIFECYCLE_STAGES = [
 ] as const
 
 export type BookingLifecycleStage = typeof BOOKING_LIFECYCLE_STAGES[number]['key']
+export const QUICK_BOOKING_LIFECYCLE_STAGES = BOOKING_LIFECYCLE_STAGES.filter(({ key }) =>
+  key !== 'on_hold' && key !== 'lost' && key !== 'needs_review')
 type LifecycleBooking = Pick<CommissionEventWithLineItems, 'booking_status' | 'arrival_date' | 'depart_date' | 'line_items'>
 const DAY_MS = 86_400_000
+
+export function matchesBookingLifecycle(stage: BookingLifecycleStage, selection: ReadonlySet<BookingLifecycleStage>): boolean {
+  return selection.has(stage) || (stage === 'coming_soon' && selection.has('booked'))
+}
+
+export function isAwaitingInvoicePayment(line: CommissionLineItem): boolean {
+  return line.payment_status !== 'paid' && line.payment_status !== 'cancelled' &&
+    (line.payment_status === 'invoiced' || Boolean(line.invoice_sent_date))
+}
+
+export function matchesInvoiceLifecycle(booking: LifecycleBooking, line: CommissionLineItem, today: Date,
+  selection: ReadonlySet<BookingLifecycleStage>): boolean {
+  if (line.payment_status === 'cancelled') return selection.has('lost')
+  return (line.payment_status === 'paid' && selection.has('completed')) ||
+    (isAwaitingInvoicePayment(line) && selection.has('awaiting_payment')) ||
+    matchesBookingLifecycle(bookingLifecycleStage({ ...booking, line_items: [line] }, today), selection)
+}
 
 function calendarDay(value: string | null): number | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
@@ -94,7 +113,7 @@ export function bookingLifecycleStage(booking: LifecycleBooking, today: Date): B
   if (!requiredLines.length) return 'needs_review'
   const unpaid = requiredLines.filter(line => line.payment_status !== 'paid')
   if (!unpaid.length) return 'completed'
-  return unpaid.some(line => line.payment_status !== 'invoiced' && !line.invoice_sent_date)
+  return unpaid.some(line => !isAwaitingInvoicePayment(line))
     ? 'needs_invoice'
     : 'awaiting_payment'
 }

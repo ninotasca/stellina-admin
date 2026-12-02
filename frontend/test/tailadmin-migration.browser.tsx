@@ -441,12 +441,21 @@ async function run() {
   check(firstPeriod?.includes('Q4'), 'Commission periods are not in calendar order')
   await fit(1440)
   commissionApi.listEvents = async () => [{
-    ...data[0], line_items: [{ ...data[0].line_items[0], resort_hotel: 'Fixture hotel', company_name: 'Fixture hotel vendor' }],
+    ...data[0], arrival_date: dateInDays(-40), depart_date: dateInDays(-35), line_items: [{
+      ...data[0].line_items[0], resort_hotel: 'Fixture hotel', company_name: 'Fixture hotel vendor',
+      payment_status: 'upcoming', invoice_sent_date: null,
+    }, {
+      ...data[0].line_items[0], id: 'paid-invoice', resort_hotel: 'Paid fixture hotel',
+      payment_status: 'paid', invoice_sent_date: dateInDays(-38),
+    }],
   }, {
-    ...data[1], line_items: [{
-      ...data[1].line_items[0], payment_status: 'invoiced', line_type: 'dmc',
+    ...data[1], arrival_date: dateInDays(-40), depart_date: dateInDays(-35), line_items: [{
+      ...data[1].line_items[0], payment_status: 'pending_booking', invoice_sent_date: null, line_type: 'dmc',
       company_name: 'Fixture DMC', resort_hotel: 'Fixture property',
     }],
+  }, {
+    ...data[1], id: 'early-invoice', meeting_name: 'Future meeting with invoice', arrival_date: dateInDays(14), depart_date: dateInDays(15),
+    line_items: [{ ...data[1].line_items[0], id: 'early-line', payment_status: 'invoiced', invoice_sent_date: dateInDays(-5) }],
   }]
   commissionApi.listLineItemNotes = async id => id === 'spring-line' ? [{
     id: 'invoice-note', parent_type: 'line_item', parent_id: id, body: 'Invoice follow-up',
@@ -454,6 +463,20 @@ async function run() {
   }] : []
   await render('/invoices', 'Fixture hotel')
   check(!document.querySelector('main input[type="search"]'), 'Invoice Tracker still has a search field')
+  const invoiceFilters = document.querySelector('[aria-label="Invoice filters"]')!
+  const invoiceRows = () => [...document.querySelectorAll('tbody > tr')]
+  check([...invoiceFilters.querySelectorAll('.ta-chip[aria-pressed="true"]')].map(chip => chip.textContent).join(',') === 'Awaiting Invoice' &&
+    invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
+    'Awaiting Invoice must be the only default filter and show only unbilled lines')
+  click('Completed', invoiceFilters)
+  check(invoiceRows().some(row => row.textContent?.includes('Paid fixture hotel') &&
+    row.querySelector('[data-label="Age"]')?.textContent === 'Paid'), 'Paid invoice lines must show a Paid badge instead of an age')
+  click('Completed', invoiceFilters)
+  click('Awaiting Payment', invoiceFilters)
+  check(invoiceRows().some(row => row.textContent?.includes('Future meeting with invoice') &&
+    row.querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days'), 'Awaiting Payment must include unpaid invoices sent before the meeting')
+  click('Awaiting Payment', invoiceFilters)
+  await tick()
   commissionApi.listEvents = async () => data
   commissionApi.listLineItemNotes = async () => []
   check([...document.querySelectorAll('thead th')].map(cell => cell.textContent?.trim()).join(',') ===

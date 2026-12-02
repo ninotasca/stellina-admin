@@ -3,7 +3,9 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
-import { BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, type BookingLifecycleStage } from './booking-lifecycle';
+import {
+  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, matchesBookingLifecycle, type BookingLifecycleStage,
+} from './booking-lifecycle';
 import { bookingDestination, bookingLocation } from './booking-location';
 import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, ViewSelect } from '../../platform/ui/TailAdmin';
 import { downloadCSV, timestampedFilename } from './csv';
@@ -175,8 +177,6 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
 type ViewMode = 'events' | 'lines' | 'expanded';
 const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
 const defaultLifecycleStages = lifecycleOptions.filter(({ value }) => value !== 'completed').map(({ value }) => value);
-const quickLifecycleStages = BOOKING_LIFECYCLE_STAGES.filter(({ key }) =>
-  key !== 'on_hold' && key !== 'lost' && key !== 'needs_review');
 
 
 // Sort keys per view
@@ -251,7 +251,7 @@ const CommissionList: React.FC = () => {
       if (statusSel !== null && !statusSel.has(event.booking_status)) return [];
       if (lifecycle.size !== lifecycleOptions.length) {
         const stage = bookingLifecycleStage(event, today);
-        if (!lifecycle.has(stage) && !(stage === 'coming_soon' && lifecycle.has('booked'))) return [];
+        if (!matchesBookingLifecycle(stage, lifecycle)) return [];
       }
 
       const location = bookingLocation(event);
@@ -440,7 +440,7 @@ const CommissionList: React.FC = () => {
               { value: 'events', label: 'Bookings' }, { value: 'lines', label: 'Lines' }, { value: 'expanded', label: 'Expanded' },
             ]} />
           </div>
-          <CollectionFilterBar wrap filters={quickLifecycleStages.map(({ key, label, color, rule }) => ({
+          <CollectionFilterBar wrap filters={QUICK_BOOKING_LIFECYCLE_STAGES.map(({ key, label, color, rule }) => ({
             label, colors: [color], description: rule, active: lifecycle.has(key),
             onClick: () => setLifecycle(previous => {
               const next = new Set(previous);
