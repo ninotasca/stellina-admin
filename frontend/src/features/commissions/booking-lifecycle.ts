@@ -12,13 +12,13 @@ export const BOOKING_LIFECYCLE_STAGES = [
     key: 'awaiting_payment',
     label: 'Awaiting Payment',
     color: STAGE_COLOR.invoiced,
-    rule: 'The booking is Definite, the meeting has ended, and every required invoice has been sent or paid. At least one sent invoice is still unpaid.',
+    rule: 'The booking is Definite, the meeting has ended, and every unpaid invoice has a recorded sent date. At least one invoice is still unpaid.',
   },
   {
     key: 'needs_invoice',
     label: 'Needs Invoice',
     color: STAGE_COLOR.tentative,
-    rule: 'The booking is Definite, the meeting has ended, and at least one required invoice has not been sent. This stage takes precedence even if another invoice is awaiting payment.',
+    rule: 'The booking is Definite, the meeting has ended, and at least one unpaid commission line has no recorded invoice sent date. This stage takes precedence even if another invoice is awaiting payment.',
   },
   {
     key: 'operating',
@@ -81,7 +81,7 @@ export function matchesBookingLifecycle(stage: BookingLifecycleStage, selection:
 
 export function isAwaitingInvoicePayment(line: CommissionLineItem): boolean {
   return line.payment_status !== 'paid' && line.payment_status !== 'cancelled' &&
-    (line.payment_status === 'invoiced' || Boolean(line.invoice_sent_date))
+    calendarDay(line.invoice_sent_date) !== null
 }
 
 export function matchesInvoiceLifecycle(booking: LifecycleBooking, line: CommissionLineItem, today: Date,

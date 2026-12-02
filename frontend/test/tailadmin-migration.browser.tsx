@@ -790,11 +790,12 @@ async function run() {
   check(sameMeetingCards.length === 2 && sameMeetingCards[1].textContent?.startsWith('Fixture Resort') &&
     sameMeetingCards[1].lastElementChild?.lastElementChild?.textContent === 'Age0 days',
     'Home must show a separate Awaiting Payment card for a hotel invoiced today')
-  const undatedCards = [...document.querySelectorAll('[aria-label="Awaiting Payment"] li > a[href="/commissions/home-missing-invoice-date"]')]
+  const undatedLink = 'li > a[href="/commissions/home-missing-invoice-date"]'
+  const undatedCards = [...document.querySelectorAll(`[aria-label="Needs Invoice"] ${undatedLink}`)]
   check(undatedCards.length === 1 && undatedCards[0].textContent?.startsWith('AMSTAR') &&
     undatedCards[0].querySelectorAll('time')[1]?.textContent === '—' &&
-    undatedCards[0].lastElementChild?.lastElementChild?.textContent === 'Age—',
-    'An invoiced line with no sent date must show a card, with dashes for the date and age')
+    !document.querySelector(`[aria-label="Awaiting Payment"] ${undatedLink}`),
+    'An ended booking line with no invoice sent date belongs in Needs Invoice on Home')
   check(document.querySelector('[aria-label="Pipeline bookings"] header a')?.textContent === 'See all Bookings' &&
     ['Needs Invoice', 'Awaiting Payment'].every(label =>
       document.querySelector(`[aria-label="${label}"] header a`)?.textContent === 'See all invoices'),
@@ -805,6 +806,11 @@ async function run() {
     ageField.getBoundingClientRect().left > invoicedField.getBoundingClientRect().left,
     'Awaiting Payment age must be a right-aligned field beside the dates')
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
+  await render('/invoices?lifecycle=awaiting_payment&test=missing-sent-date', 'Meeting with an unpaid invoice')
+  check(!document.querySelector('tbody')?.textContent?.includes('AMSTAR'), 'Awaiting Payment must require a recorded sent date')
+  await render('/invoices?lifecycle=needs_invoice&test=missing-sent-date', 'Meeting with no invoice date')
+  check(document.querySelector('tbody')?.textContent?.includes('AMSTAR') &&
+    !document.querySelector('tbody')?.textContent?.includes('Already Paid Hotel'), 'Needs Invoice must show the undated unpaid line only')
   commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice]
   await render('/dashboard?test=one-queue', 'Meeting to invoice')
   check(document.querySelector('[aria-label="Needs Invoice"]') && !document.querySelector('[aria-label="Awaiting Payment"]') &&

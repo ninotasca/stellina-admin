@@ -9,9 +9,10 @@ const stage = (booking = {}, ...line_items) => bookingLifecycleStage({ ...ended,
 
 test('ended bookings use all active invoice lines and prioritize unsent invoices', () => {
   assert.equal(stage({}, line('paid'), line('cancelled')), 'completed')
-  assert.equal(stage({}, line('paid'), line('invoiced')), 'awaiting_payment')
+  assert.equal(stage({}, line('paid'), line('invoiced', '2026-11-30')), 'awaiting_payment')
   assert.equal(stage({}, line('on_hold', '2026-11-20')), 'awaiting_payment')
-  assert.equal(stage({}, line('paid'), line('invoiced'), line('upcoming')), 'needs_invoice')
+  assert.equal(stage({}, line('paid'), line('invoiced', '2026-11-30'), line('upcoming')), 'needs_invoice')
+  assert.equal(stage({}, line('paid'), line('invoiced')), 'needs_invoice')
   assert.equal(stage({}, line('cancelled')), 'needs_review')
   assert.equal(stage(), 'needs_review')
 })
@@ -37,12 +38,15 @@ test('hold and loss take precedence and only future prospects or tentative meeti
 
 test('invoice filters group individual line items, including invoices sent before a meeting', () => {
   const paid = line('paid')
-  const invoiced = line('invoiced')
+  const invoiced = line('invoiced', '2026-11-30')
+  const missingSentDate = line('invoiced')
   const unbilled = line('upcoming')
   const booking = { ...ended, line_items: [paid, invoiced, unbilled] }
   const matches = (item, stages, event = booking) => matchesInvoiceLifecycle(event, item, today, new Set(stages))
   assert.equal(matches(unbilled, ['needs_invoice']), true)
   assert.equal(matches(invoiced, ['needs_invoice']), false)
+  assert.equal(matches(missingSentDate, ['needs_invoice']), true)
+  assert.equal(matches(missingSentDate, ['awaiting_payment']), false)
   assert.equal(matches(paid, ['needs_invoice']), false)
   assert.equal(matches(paid, ['completed']), true)
   const future = { ...booking, arrival_date: '2026-12-15', depart_date: '2026-12-16' }

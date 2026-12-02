@@ -23,8 +23,8 @@ const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ val
 const defaultLifecycleStages = ['awaiting_payment', 'needs_invoice'] as const;
 const invoiceFilterDescriptions: Partial<Record<BookingLifecycleStage, string>> = {
   completed: 'Commission lines marked Paid.',
-  awaiting_payment: 'Sent invoices that are still unpaid, including those sent before the meeting ends.',
-  needs_invoice: 'Commission lines that still need an invoice after a Definite meeting ends.',
+  awaiting_payment: 'Unpaid invoices with a recorded sent date, including those sent before the meeting ends.',
+  needs_invoice: 'Unpaid commission lines with no recorded invoice sent date after a Definite meeting ends.',
 };
 
 interface InvoiceRow {
