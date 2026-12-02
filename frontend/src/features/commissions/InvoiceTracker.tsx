@@ -32,8 +32,8 @@ interface InvoiceRow {
   age: number | null;
 }
 
-const fmtDate = (value: string | null): string => {
-  if (!value) return 'Not recorded';
+const fmtDate = (value: string | null, fallback = 'Not recorded'): string => {
+  if (!value) return fallback;
   return parseLocalDate(value).toLocaleDateString('en-US', {
     month: 'short', day: 'numeric', year: 'numeric',
   });
@@ -206,7 +206,7 @@ const InvoiceTracker: React.FC = () => {
                         </Link>
                       </td>
                       <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
-                      <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date)}</td>
+                      <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date, '—')}</td>
                       <td role="cell" data-label="Age" className="px-4 py-3 whitespace-nowrap">
                         {row.line.payment_status === 'paid' ? (
                           <span className="inline-flex rounded-full bg-green-800 px-2 py-0.5 text-xs font-semibold text-white">Paid</span>

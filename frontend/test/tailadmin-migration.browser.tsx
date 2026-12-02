@@ -477,6 +477,8 @@ async function run() {
   click('Needs Invoice', invoiceFilters)
   check(invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
     'Needs Invoice must show only unbilled lines')
+  check(invoiceRows().every(row => row.querySelector('[data-label="Date invoiced"]')?.textContent === '—'),
+    'Missing invoice dates must show a dash')
   await tick()
   commissionApi.listEvents = async () => data
   commissionApi.listLineItemNotes = async () => []
