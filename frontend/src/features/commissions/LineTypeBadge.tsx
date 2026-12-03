@@ -1,7 +1,7 @@
 import type { LineType } from './types'
 
 export const LINE_TYPE_COLOR: Record<LineType, string> = {
-  hotel: '#047857',
+  hotel: '#a14a20',
   dmc: '#4f46e5',
   air: '#0369a1',
   other: '#475569',

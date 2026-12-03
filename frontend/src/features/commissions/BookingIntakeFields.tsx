@@ -1,16 +1,10 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { NimbleTypeahead, type NimbleSelection, type PickerItem } from '../nimble';
 import { LINE_TYPE_COLOR } from './LineTypeBadge';
+import { LINE_TYPE_OPTIONS } from './line-types';
 import type { ConsiderationType } from './types';
 
 export const bookingIntakeFormClass = "[&_.ta-field]:gap-1.5 [&_.ta-field]:text-base [&_input:not([type=checkbox])]:min-h-11 [&_input:not([type=checkbox])]:text-base";
-
-export const CONSIDERATION_OPTIONS: { value: ConsiderationType; label: string }[] = [
-  { value: 'hotel', label: 'Hotel' },
-  { value: 'dmc', label: 'DMC' },
-  { value: 'air', label: 'Air' },
-  { value: 'other', label: 'Other' },
-];
 
 interface ContactFieldsProps {
   company: NimbleSelection;
@@ -73,6 +67,8 @@ interface IntakeFieldsProps {
   setDepartDate: (value: string) => void;
   setDestinations: (value: string[]) => void;
   toggleConsideration: (value: ConsiderationType) => void;
+  considerationCounts?: ReadonlyMap<ConsiderationType, number>;
+  onAddMultiple?: (value: ConsiderationType) => void;
   setPeakRooms: (value: number | null) => void;
   setTotalRoomNights: (value: number | null) => void;
   setMeetingName: (value: string) => void;
@@ -80,9 +76,12 @@ interface IntakeFieldsProps {
 
 export function BookingIntakeFields({
   contactFields, arrivalDate, departDate, destinations, considerations, peakRooms, totalRoomNights, nameInput, nameConflict,
-  setArrivalDate, setDepartDate, setDestinations, toggleConsideration, setPeakRooms, setTotalRoomNights, setMeetingName,
+  setArrivalDate, setDepartDate, setDestinations, toggleConsideration, considerationCounts, onAddMultiple,
+  setPeakRooms, setTotalRoomNights, setMeetingName,
 }: IntakeFieldsProps) {
   const destinationId = useId();
+  const additionalTypesId = useId();
+  const [showAdditionalTypes, setShowAdditionalTypes] = useState(false);
   const destinationRows = destinations.length ? destinations : [''];
   const datesReversed = Boolean(arrivalDate && departDate && departDate < arrivalDate);
   return <>
@@ -141,16 +140,38 @@ export function BookingIntakeFields({
     <fieldset>
       <legend className="mb-1.5 text-base font-medium text-gray-700">Considering</legend>
       <div className="flex flex-wrap gap-1.5">
-        {CONSIDERATION_OPTIONS.map(({ value, label }) => {
+        {LINE_TYPE_OPTIONS.map(({ value, label }) => {
           const selected = considerations.has(value);
-          return <button key={value} type="button" aria-pressed={selected}
+          const count = considerationCounts?.get(value) ?? 0;
+          const chip = <button key={value} type="button" aria-pressed={selected}
+            aria-label={count > 1 ? `${label}, ${count} planned` : undefined}
             className={`ta-chip !h-7 justify-center !px-2.5 !text-xs font-semibold uppercase tracking-wide ${selected ? '' : '!bg-gray-100 !text-gray-600 hover:!border-gray-500 dark:!bg-gray-800 dark:!text-gray-400'}`}
             style={selected ? { backgroundColor: LINE_TYPE_COLOR[value], borderColor: LINE_TYPE_COLOR[value], color: 'white' } : undefined}
             onClick={() => toggleConsideration(value)}>
             {label}
+            {count > 1 && <span className="ml-1.5 min-w-4 rounded-full bg-white/25 px-1 text-center tabular-nums">{count}</span>}
           </button>;
+          return value === 'other' && onAddMultiple ? (
+            <div key={value} className="flex items-center gap-2">
+              {chip}
+              <button type="button"
+                className="min-h-7 rounded text-xs font-medium text-gray-600 underline decoration-gray-400 underline-offset-2 hover:text-brand-700"
+                aria-expanded={showAdditionalTypes} aria-controls={additionalTypesId}
+                onClick={() => setShowAdditionalTypes(previous => !previous)}>
+                add multiple
+              </button>
+            </div>
+          ) : chip;
         })}
       </div>
+      {onAddMultiple && <div id={additionalTypesId} role="group" aria-label="Additional line categories"
+        hidden={!showAdditionalTypes} className="mt-2 max-w-xs rounded-xl border border-gray-200 bg-white p-1.5">
+        {LINE_TYPE_OPTIONS.map(({ value, label }) => <button key={value} type="button" className="ta-menu-item w-full text-left"
+          onClick={() => onAddMultiple(value)}>
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: LINE_TYPE_COLOR[value] }} />
+          {label}
+        </button>)}
+      </div>}
     </fieldset>
 
     {considerations.has('hotel') && (

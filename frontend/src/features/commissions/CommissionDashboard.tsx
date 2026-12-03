@@ -6,6 +6,7 @@ import {
 } from 'recharts';
 import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { commissionApi } from './api';
+import { hasActualCommission } from './commission-amounts';
 import { GroupingFooter } from './GroupingControls';
 import { LineTypeBadge } from './LineTypeBadge';
 import { STAGE_COLOR } from './status-colors';
@@ -13,7 +14,6 @@ import { DATE_BASIS_LABEL, defaultCommissionYears, periodKey, periodLabel, type 
 import { formatWholeDollars, formatWholeDollarsCompact } from '../../platform/ui/currency';
 import type {
   CommissionEventWithLineItems,
-  CommissionLineItem,
   LineType,
   PaymentStatus,
 } from './types';
@@ -98,7 +98,9 @@ const fmtMoneyK = formatWholeDollarsCompact;
 
 // ---------- Component ----------
 
-interface FlatRow extends CommissionLineItem {
+interface FlatRow {
+  id: string;
+  line_type: LineType | null;
   event: CommissionEventWithLineItems;
   stage: Stage;
   commission: number;
@@ -160,10 +162,27 @@ const CommissionDashboard: React.FC = () => {
                 ? li.depart_date
                 : li.arrival_date;
         out.push({
-          ...li,
+          id: li.id,
+          line_type: li.line_type,
           event: ev,
           stage,
           commission: Number(li.commission_amount || 0),
+          basisDate,
+          period: periodKey(basisDate, grouping),
+        });
+      }
+      if ((ev.booking_status === 'prospect' || ev.booking_status === 'tentative') &&
+          !ev.line_items.some(hasActualCommission)) {
+        const commission = Number(ev.estimated_commission);
+        if (!Number.isFinite(commission) || commission <= 0) continue;
+
+        const basisDate = dateBasis === 'start_date' ? ev.arrival_date : dateBasis === 'end_date' ? ev.depart_date : null;
+        out.push({
+          id: `estimate-${ev.id}`,
+          line_type: null,
+          event: ev,
+          stage: ev.booking_status,
+          commission,
           basisDate,
           period: periodKey(basisDate, grouping),
         });
@@ -182,7 +201,7 @@ const CommissionDashboard: React.FC = () => {
       if (dateBasis === 'booked_at' && r.event.booking_status !== 'definite') return false;
       if (dateBasis === 'paid_date' && r.stage !== 'paid') return false;
       if (stageFilter !== null && !stageFilter.has(r.stage)) return false;
-      if (typeFilter !== null && !typeFilter.has(r.line_type)) return false;
+      if (typeFilter !== null && (r.line_type === null || !typeFilter.has(r.line_type))) return false;
       return true;
     });
   }, [allRows, dateBasis, stageFilter, typeFilter]);
@@ -346,7 +365,8 @@ const CommissionDashboard: React.FC = () => {
               <Kpi label="Pending Invoice" value={fmtMoney0(kpis.pendingInvoice)} tone="blue" />
               <Kpi label="Booked, Not Invoiced" value={fmtMoney0(kpis.bookedNotInvoiced)} tone="indigo" />
               <Kpi label="In Pipeline" value={fmtMoney0(kpis.inPipeline)} tone="yellow" />
-              <Kpi label="Total Visible" value={fmtMoney0(kpis.total)} sub={`${visibleRows.length} line items`} />
+              <Kpi label="Total Visible" value={fmtMoney0(kpis.total)}
+                sub={`${visibleRows.length} ${visibleRows.some(row => row.line_type === null) ? 'entries' : 'line items'}`} />
             </div>
 
             {/* Main chart */}
@@ -424,7 +444,8 @@ const CommissionDashboard: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-2 ps-5 sm:ps-8">
                               <button type="button" onClick={() => navigate(`/commissions/${line.event.id}`)}
                                 className="text-left font-medium text-brand-700 hover:underline">{line.event.meeting_name}</button>
-                              <LineTypeBadge type={line.line_type} />
+                              {line.line_type ? <LineTypeBadge type={line.line_type} /> :
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Estimate</span>}
                             </div>
                           </th>
                           {amountColumns.map(({ key, label, color }) => <td key={key} role="cell" data-label={label} className="text-right tabular-nums">
@@ -455,7 +476,7 @@ function expandLines(lines: FlatRow[]): FlatRow[] {
   const TYPE_ORDER: Record<string, number> = { hotel: 0, dmc: 1, air: 2, other: 3 };
   return [...lines].sort((a, b) => compareDates(a.basisDate, b.basisDate, 'asc')
     || a.event.meeting_name.localeCompare(b.event.meeting_name)
-    || (TYPE_ORDER[a.line_type] ?? 99) - (TYPE_ORDER[b.line_type] ?? 99));
+    || (a.line_type ? TYPE_ORDER[a.line_type] : 99) - (b.line_type ? TYPE_ORDER[b.line_type] : 99));
 }
 
 const Kpi: React.FC<{ label: string; value: string; sub?: string; tone?: 'green' | 'blue' | 'indigo' | 'yellow' }> = ({ label, value, sub, tone }) => {

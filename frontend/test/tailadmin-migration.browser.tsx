@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { ApplicationRoutes } from '../src/app/routes'
 import { AuthContext, type AuthContextValue } from '../src/platform/auth/auth-context'
 import { commissionApi } from '../src/features/commissions/api'
-import type { CommissionEventWithLineItems, CommissionPointsRow, HotelConsidered } from '../src/features/commissions/types'
+import type { CommissionEventWithLineItems, CommissionNote, CommissionPointsRow, HotelConsidered } from '../src/features/commissions/types'
 import { nimbleApi } from '../src/features/nimble/api'
 import { rfpApi } from '../src/features/rfp/api'
 import { siteSelectionApi } from '../src/features/site-selection/api'
@@ -67,6 +67,16 @@ commissionApi.listAllPoints = async () => [...trackedPoints, {
 }, {
   ...trackedPoints[0], id: 'undated-points', event_meeting_name: 'Undated meeting',
   event_depart_date: null, point_type: 'Hilton', notes: '',
+}, {
+  ...trackedPoints[0], id: 'hotel:negotiating', point_record_id: null, event_meeting_name: 'Negotiating hotel',
+  event_depart_date: todayDate, hotel_flag: 'Hyatt', hotel_points_status: 'negotiating', points: null, notes: '',
+  hotel_line_item_id: 'negotiating-line', hotel_property: 'Negotiating property',
+}, {
+  ...trackedPoints[0], id: 'hotel:undetermined', point_record_id: null, event_meeting_name: 'Undetermined hotel',
+  event_depart_date: todayDate, hotel_flag: 'Accor', hotel_points_status: 'undetermined', points: null, notes: '',
+}, {
+  ...trackedPoints[0], id: 'hotel:unavailable', point_record_id: null, event_meeting_name: 'Unavailable hotel',
+  event_depart_date: todayDate, hotel_flag: 'Hilton', hotel_points_status: 'unavailable', points: null, notes: '',
 }]
 const requests: string[] = []
 nimbleApi.listContacts = async ({ record_type, page, q }) => {
@@ -104,6 +114,7 @@ const root = createRoot(document.getElementById('root')!)
 const tick = () => new Promise(resolve => setTimeout(resolve, 30))
 const findButton = (name: string, scope: ParentNode = document) => [...scope.querySelectorAll('button')].find(button =>
   (button.getAttribute('aria-label') || button.textContent?.trim()) === name)
+const commentPanel = (button?: HTMLButtonElement | null) => document.getElementById(button?.getAttribute('aria-controls') ?? '')
 function check(value: unknown, message: string): asserts value { if (!value) throw new Error(message) }
 function click(name: string, scope?: ParentNode) {
   const button = findButton(name, scope)
@@ -150,9 +161,10 @@ async function run() {
     ...data[0], client_company_name: 'Zenith Group', hotels_considered: [
       hotel('Candidate Grand', 'considered'), hotel('Selected Grand', 'winner'),
     ], line_items: [
-      ...data[0].line_items, {
+      {
         ...data[0].line_items[0], id: 'spring-dmc', line_type: 'dmc', payment_status: 'paid', commission_amount: '9876543',
       },
+      { ...data[0].line_items[0], resort_hotel: 'Commission Line Hotel' },
     ],
   }, { ...data[1], depart_date: null, hotels_considered: [hotel('Candidate Lodge', 'considered')] }, {
     ...data[1], id: 'soon', meeting_name: 'Upcoming retreat', arrival_date: dateInDays(14), depart_date: dateInDays(15),
@@ -185,9 +197,9 @@ async function run() {
     (['fontFamily', 'fontSize', 'fontWeight'] as const).every(property =>
       getComputedStyle(bookingCompanyLink)[property] === getComputedStyle(bookingMeetingButton)[property]),
     'Company name must link to the same booking and match the meeting name typography')
-  check(springRow.querySelector('[data-label="Location"]')?.textContent === 'Selected Grand' &&
+  check(springRow.querySelector('[data-label="Location"]')?.textContent === 'Commission Line Hotel' &&
     findButton('Fall summit')?.closest('tr')?.querySelector('[data-label="Location"]')?.textContent === 'Austin, TX',
-    'Bookings must show the selected hotel and fall back to the destination for unselected hotels')
+    'Bookings must show the hotel commission line and fall back to the destination when only legacy selections exist')
   const bookingTotal = springRow.querySelector('[data-label="Total"] span')
   const grandTotal = document.querySelector('tfoot [data-label="Total"] span')
   function checkBookingTotals() {
@@ -197,6 +209,8 @@ async function run() {
   }
   checkBookingTotals()
   const linesCell = springRow.querySelector('[data-label="Lines"]')
+  check([...linesCell!.querySelectorAll('[data-line-type]')].map(badge => badge.getAttribute('data-line-type')).join() === 'hotel,dmc',
+    'Bookings list badges should put Hotel before DMC even when the response sends DMC first')
   const dateLifecycleDot = findButton('Upcoming retreat')?.closest('tr')?.querySelector<HTMLElement>('[data-label="Company Name"] [role="img"]')
   const lifecycleQuickFilter = findButton('Coming Soon', document.querySelector('[aria-label="Filters in bar"]')!)
     ?.querySelector<HTMLElement>('.ta-chip-swatches span')
@@ -508,6 +522,24 @@ async function run() {
   select('Period', 'quarter')
   const firstPeriod = document.querySelector('tbody th')?.textContent
   check(firstPeriod?.includes(`${year + 4}-Q4`), 'Manual quarter view did not preserve chronological sorting')
+  const estimatedBooking = { ...data[0], id: 'estimate-only', meeting_name: 'Estimate-only retreat', booking_status: 'prospect' as const,
+    arrival_date: `${year + 1}-11-29`, depart_date: `${year + 1}-12-02`, estimated_commission: '3000', line_items: [] }
+  commissionApi.listEvents = async () => [estimatedBooking, {
+    ...estimatedBooking, id: 'estimate-and-actual', meeting_name: 'Retreat with actual commission', estimated_commission: '9500',
+    line_items: [{ ...data[0].line_items[0], id: 'actual-commission', arrival_date: estimatedBooking.arrival_date,
+      depart_date: estimatedBooking.depart_date, payment_status: 'upcoming', commission_amount: '1800' }],
+  }]
+  await render('/commissions?test=estimate', '$4,800')
+  const forecastTotal = () => document.querySelector('tfoot [data-label="In Pipeline"]')?.textContent
+  check(forecastTotal() === '$4,800' && legend().some(node => node.textContent === 'Prospect'),
+    'An estimate should chart and roll up under In Pipeline only when there is no actual commission')
+  click(`Expand ${year + 1}`)
+  const estimateDetail = findButton('Estimate-only retreat')?.closest('tr')
+  check(estimateDetail?.textContent?.includes('Estimate') && estimateDetail.querySelector('[data-label="In Pipeline"]')?.textContent === '$3,000' &&
+    findButton('Retreat with actual commission')?.closest('tr')?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,800',
+    'The breakdown should label estimates and report actual commission without double counting')
+  select('Group Bookings By', 'paid_date')
+  check(!legend().some(node => node.textContent === 'Prospect'), 'Planning estimates should not appear under paid dates')
   await fit(1440)
   commissionApi.listEvents = async () => [{
     ...data[0], arrival_date: dateInDays(-40), depart_date: dateInDays(-35), line_items: [{
@@ -614,7 +646,36 @@ async function run() {
   await tick()
   check(lastPointPatch?.notes === 'Updated from Points Tracker', 'The tracker should persist edited points notes')
   await checkNotesDialog('Updated from Points Tracker')
-  check(document.querySelector('[data-label="Point Type"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
+  check(document.querySelector('[data-label="Hotel Flag"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
+  const negotiatingHotel = findButton('Negotiating hotel')?.closest('tr')
+  check(negotiatingHotel?.querySelector('[data-label="Hotel Flag"]')?.textContent === 'Hyatt' &&
+    negotiatingHotel.querySelector('[data-label="Number of Points"]')?.textContent === 'In negotiations' &&
+    findButton('Undetermined hotel')?.closest('tr')?.querySelector('[data-label="Number of Points"]')?.textContent === 'To be determined' &&
+    !findButton('Unavailable hotel'),
+    'The tracker should use the hotel flag and points status and omit hotels with no points available')
+  const priorListLineNotes = commissionApi.listLineItemNotes
+  const priorAddLineNote = commissionApi.addLineItemNote
+  let trackerComment: CommissionNote | undefined
+  commissionApi.listLineItemNotes = async (line, _signal, scope) =>
+    line === 'negotiating-line' && scope === 'points' && trackerComment ? [trackerComment] : []
+  commissionApi.addLineItemNote = async (line, body, scope) => {
+    check(line === 'negotiating-line' && scope === 'points', 'The tracker must write to the hotel points thread')
+    trackerComment = { id: 'tracker-hotel-note', parent_type: 'hotel_points', parent_id: line, body,
+      author_id: null, author_name: 'Fixture Admin', created_at: today.toISOString() }
+    return trackerComment
+  }
+  click('Points comments for Negotiating property', negotiatingHotel)
+  await tick()
+  const trackerComments = document.querySelector('dialog[open]')
+  const trackerComposer = trackerComments?.querySelector('textarea')
+  check(trackerComments && trackerComposer, 'A hotel should support points comments before there is an award amount')
+  setText(trackerComposer, 'Confirm the hotel offer.')
+  click('Add note', trackerComments)
+  await tick()
+  check(trackerComments.textContent?.includes('Confirm the hotel offer.'), 'The tracker should reload the saved hotel comment')
+  click('Close notes', trackerComments)
+  commissionApi.listLineItemNotes = priorListLineNotes
+  commissionApi.addLineItemNote = priorAddLineNote
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
   const statusFor = (booking: string) => [...document.querySelectorAll('tbody tr')]
     .find(row => findButton(booking, row))?.querySelector('[data-label="Status"]')?.textContent
@@ -647,7 +708,7 @@ async function run() {
   const typeFilter = pointsFilters.querySelector('[aria-label="Advanced filter options"] .ta-multi')
   check(typeFilter, 'The Points Tracker advanced filters did not open')
   typeFilter.querySelector('summary')?.click()
-  click('Select no Point Type', typeFilter)
+  click('Select no Hotel Flag', typeFilter)
   const setTypeFilter = (name: string) => flushSync(() =>
     [...typeFilter.querySelectorAll('label')].find(label => label.textContent === name)?.querySelector('input')?.click())
   setTypeFilter('Other')
@@ -668,32 +729,72 @@ async function run() {
   await tick()
   check(document.querySelector('tbody th')?.textContent === String(year), 'Projection period control did not refresh the data')
 
+  const originalSpring = data[0]
+  data[0] = {
+    ...originalSpring,
+    arrival_date: dateInDays(-5),
+    depart_date: dateInDays(-1),
+    notes: 'Original booking note',
+    hotels_considered: [hotel('Historic candidate', 'considered')],
+    line_items: [{ ...originalSpring.line_items[0], resort_hotel: 'Historic property', arrival_date: `${year}-03-07` }],
+  }
+  const savedSpring = JSON.stringify(data[0])
   await render('/commissions/spring', 'Spring summit')
   check(document.querySelectorAll('main').length === 1, 'The booking detail has competing main landmarks')
   await fit(320)
-  check([...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent === 'Point Type')
-    ?.querySelector('select')?.value === 'Marriott', 'The editor did not select the standardized Marriott option')
-  select('Point Type', 'Other')
-  const customType = [...document.querySelectorAll('label')].find(label => label.textContent === 'Other point type name')?.querySelector('input')
-  check(customType, 'Other did not display a field for a custom name')
-  setText(customType, 'Custom loyalty club')
-  await tick()
-  check(lastPointPatch?.point_type === 'Custom loyalty club', 'Inline edit did not save the custom point type')
-  const pointsNotes = [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent === 'Point note')?.querySelector('textarea')
-  check(pointsNotes?.value === 'Double rewards offered', 'Existing points notes did not populate the editor')
-  setText(pointsNotes, 'Confirmed the offer')
-  click('Save point note')
-  await tick()
-  check(lastPointPatch?.notes === 'Confirmed the offer', 'Inline edit did not save points notes')
+  const historicHotel = document.querySelector('[aria-label="Commission lines"] > article')
+  check(document.querySelector('[aria-label="Booking details"]') && document.querySelector('[aria-label="Booking summary"]') &&
+    historicHotel?.textContent?.includes('Historic property') &&
+    JSON.stringify(data[0]) === savedSpring, 'A historic booking should open in the new layout without changing its record')
+  const historicPage = document.querySelector('main')
+  check(historicPage && !['RFPs', 'Site Selection Forms', 'Hotel Comparison', 'Historic candidate', 'Edit Full Event']
+    .some(label => historicPage.textContent?.toLowerCase().includes(label.toLowerCase())),
+    'The new booking view should omit legacy tools and the Edit Full Event link')
+  const oldBookingComment = findButton('Booking Notes (1)')
+  const historicBookingNotes = commentPanel(oldBookingComment)
+  check(historicBookingNotes, 'Historic booking notes should open from the shared sidebar')
+  click('Booking Notes (1)')
+  check(historicBookingNotes.checkVisibility() && historicBookingNotes.textContent?.includes('Original booking note'),
+    'The previous free-text booking note should remain readable')
+  click('Close comments', historicBookingNotes)
+  click('Edit Historic property', historicHotel)
+  const historicLineEditor = document.querySelector('dialog[open]')
+  const historicInvoice = historicLineEditor?.querySelector('[aria-label="Invoices"]')
+  check(historicLineEditor && historicLineEditor.querySelectorAll('input[type="date"]').length === 2 &&
+    historicInvoice?.querySelector('select')?.value === 'invoiced' &&
+    historicInvoice.querySelector('input[type="date"]')?.getAttribute('value') === `${year}-01-01`,
+    'The Hotel form should load the existing invoice fields without adding booking dates')
+  await fit(1440)
+  check(historicInvoice.matches('.bg-red-50') &&
+    [...historicInvoice.querySelectorAll('select, input')].every(control =>
+      Math.abs(control.getBoundingClientRect().top - historicInvoice.querySelector('select')!.getBoundingClientRect().top) < 1),
+    'The three invoice fields should align in one red row in the full-width modal')
+  click('Cancel', historicLineEditor)
   click('Use dark theme')
   await fit(320)
   click('Use light theme')
   await render('/commissions/spring/edit', 'Double rewards offered')
   await fit(320)
   check(document.querySelectorAll('main').length === 1 && findButton('Save Changes'), 'Booking edit lost its landmark or save action')
+  data[0] = originalSpring
   const listCompanies = nimbleApi.listAllCompanies
   const lookupCompanyContacts = nimbleApi.listContactsByCompany
   const createEvent = commissionApi.createEvent
+  const getBookingEvent = commissionApi.getEvent
+  const updateBookingEvent = commissionApi.updateEvent
+  const updateBookingLine = commissionApi.updateLineItem
+  const addBookingLine = commissionApi.addLineItem
+  const deleteBookingLine = commissionApi.deleteLineItem
+  let savedPipelineLine: Parameters<typeof commissionApi.addLineItem>[1] | undefined
+  let addedPipelineLines = 0
+  const savedPointsFlags: boolean[] = []
+  const deletedPipelineLines: string[] = []
+  const addBookingNote = commissionApi.addEventNote
+  const listBookingNotes = commissionApi.listEventNotes
+  const listLineNotes = commissionApi.listLineItemNotes
+  const addLineNote = commissionApi.addLineItemNote
+  const notesByLine = new Map<string, CommissionNote[]>()
+  let newPipelineBooking: CommissionEventWithLineItems | undefined
   let contactCompanyId: string | null | undefined
   const submittedBookings: Parameters<typeof commissionApi.createEvent>[0][] = []
   nimbleApi.listAllCompanies = async () => [{ id: 'nimble-company', name: 'Fixture Company' }]
@@ -709,7 +810,72 @@ async function run() {
     if (submittedBookings.length === 1) {
       throw Object.assign(new Error('Conflict'), { isAxiosError: true, response: { status: 409 } })
     }
-    return data[0]
+    const line_items = (payload.line_items ?? []).map((line, index) => ({
+      ...data[0].line_items[0], ...line, id: `placeholder-${index}`, event_id: 'new-prospect',
+    }))
+    newPipelineBooking = {
+      ...data[0], can_earn_points: false, ...payload, id: 'new-prospect', line_items, event_notes: [], points: [],
+    } as CommissionEventWithLineItems
+    return newPipelineBooking
+  }
+  commissionApi.getEvent = async id => id === newPipelineBooking?.id ? newPipelineBooking : getBookingEvent(id)
+  commissionApi.updateEvent = async (id, patch) => {
+    check(newPipelineBooking?.id === id, 'Edits must target the opened booking')
+    if (patch.can_earn_points !== undefined) savedPointsFlags.push(patch.can_earn_points)
+    newPipelineBooking = { ...newPipelineBooking, ...patch }
+    return newPipelineBooking
+  }
+  commissionApi.updateLineItem = async (id, payload) => {
+    const index = newPipelineBooking?.line_items.findIndex(line => line.id === id) ?? -1
+    check(newPipelineBooking && index >= 0, 'Updating a hotel should target an existing line')
+    savedPipelineLine = payload
+    const updated = { ...newPipelineBooking.line_items[index], ...payload }
+    newPipelineBooking.line_items[index] = updated
+    if (payload.hotel_points) {
+      const point = payload.hotel_points
+      const previous = newPipelineBooking.points.find(saved => saved.id === point.request_id)
+      newPipelineBooking.can_earn_points = true
+      newPipelineBooking.points = [...newPipelineBooking.points.filter(saved => saved.id !== point.request_id), {
+        id: point.request_id, event_id: newPipelineBooking.id, hotel_line_item_id: id,
+        point_type: point.point_type ?? previous?.point_type ?? '',
+        points: point.points ?? previous?.points ?? null, notes: previous?.notes ?? '',
+        received: point.received ?? previous?.received ?? false,
+        created_at: today.toISOString(), updated_at: today.toISOString(),
+      }]
+    }
+    if (payload.commission_amount != null) newPipelineBooking.estimated_commission = null
+    return updated
+  }
+  commissionApi.addLineItem = async (id, payload) => {
+    check(newPipelineBooking?.id === id, 'Additional lines should target the opened booking')
+    addedPipelineLines++
+    const added = { ...data[0].line_items[0], ...payload, id: `additional-${payload.line_type}`, event_id: id }
+    newPipelineBooking.line_items.push(added)
+    return added
+  }
+  commissionApi.deleteLineItem = async id => {
+    check(newPipelineBooking?.line_items.some(line => line.id === id), 'Delete must target a saved line in the booking')
+    deletedPipelineLines.push(id)
+    newPipelineBooking = { ...newPipelineBooking, line_items: newPipelineBooking.line_items.filter(line => line.id !== id) }
+  }
+  commissionApi.addEventNote = async (id, body) => {
+    check(newPipelineBooking?.id === id, 'The note must be saved to the created booking')
+    const noteNumber = newPipelineBooking.event_notes.length
+    const note = { id: `new-pipeline-note-${noteNumber}`, parent_type: 'event' as const, parent_id: id, body,
+      author_id: null, author_name: 'Fixture Admin', created_at: new Date(today.getTime() + noteNumber * 60000).toISOString() }
+    newPipelineBooking.event_notes.unshift(note)
+    return note
+  }
+  commissionApi.listEventNotes = async id => id === newPipelineBooking?.id ? newPipelineBooking.event_notes : []
+  commissionApi.listLineItemNotes = async (id, _signal, scope) => notesByLine.get(scope ? `${id}:points` : id) ?? []
+  commissionApi.addLineItemNote = async (lineId, body, scope) => {
+    check(newPipelineBooking?.line_items.some(line => line.id === lineId), 'A card note should target its saved line item')
+    const key = scope ? `${lineId}:points` : lineId
+    const existing = notesByLine.get(key) ?? []
+    const note: CommissionNote = { id: `${key}-note-${existing.length}`, parent_type: scope ? 'hotel_points' : 'line_item', parent_id: lineId, body,
+      author_id: null, author_name: 'Fixture Admin', created_at: new Date(today.getTime() + existing.length * 60000).toISOString() }
+    notesByLine.set(key, [note, ...existing])
+    return note
   }
   await render('/commissions/new', 'New Booking')
   check(document.querySelector('nav a[aria-label="Bookings"][data-current="true"]'), 'The old creation path must redirect to the new Bookings URL')
@@ -752,7 +918,11 @@ async function run() {
   const newBookingStartDate = formInput('input[aria-label="Meeting start date"]')
   const endDate = formInput('input[aria-label="Meeting end date"]')
   const meetingName = formInput('#booking-meeting-name')
+  setText(newBookingStartDate, '2027-08-30')
+  check(endDate.value === '2027-09-02', 'An empty end date should default to three days after start across months')
+  setText(endDate, '')
   setText(newBookingStartDate, '2027-09-04')
+  check(endDate.value === '2027-09-07', 'A cleared end date should default again when the start date changes')
   check(meetingName.value === 'Fixture Company 2027', 'The default name must be company plus start year')
   setText(endDate, '2027-09-01')
   check(findButton('Create Booking', newBookingForm)?.disabled, 'A reversed date range should block creation')
@@ -788,6 +958,7 @@ async function run() {
     'Duplicate names should keep the draft and prompt for a different name')
   setText(meetingName, 'Fixture Company Sales Meeting')
   setText(newBookingStartDate, '2027-09-03')
+  check(endDate.value === '2027-09-06', 'An existing end date should stay as entered')
   check(meetingName.value === 'Fixture Company Sales Meeting', 'Changing dates should preserve a custom name')
   click('Create Booking', newBookingForm)
   await tick()
@@ -799,6 +970,745 @@ async function run() {
     savedBooking.dates_flexible === false && savedBooking.arrival_date === '2027-09-03' &&
     savedBooking.line_items?.map(line => line.line_type).join(',') === 'hotel,air',
     'The creation request lost one or more booking details')
+  const liveBookingCard = document.querySelector<HTMLElement>('main [aria-label="Booking details"]')
+  const liveBookingHeader = document.querySelector('main h1')?.closest('header')
+  const notesButton = liveBookingHeader && findButton('Booking Notes', liveBookingHeader)
+  const liveEventNotes = commentPanel(notesButton)
+  check(document.querySelector('main h1')?.textContent === 'Fixture Company Sales Meeting' &&
+    liveBookingCard?.textContent?.includes('75 peak rooms') && liveBookingCard.textContent.includes('220 total room nights') &&
+    liveBookingCard.textContent.includes('Fixture Contact') && liveBookingHeader && liveEventNotes && !findButton('Edit full event'),
+    'Creating a Prospect should open the new view with booking and room details alongside Booking Notes')
+  await fit(320)
+  const notesIcon = notesButton?.querySelector('svg')
+  const prospectButton = findButton('Booking Status: Prospect', liveBookingHeader)
+  check(notesButton && notesIcon && !notesButton.textContent?.trim() &&
+    notesIcon.getBoundingClientRect().width >= 28 && notesButton.getBoundingClientRect().height >= 48 &&
+    notesButton.getAttribute('aria-expanded') === 'false' && liveEventNotes.hidden && prospectButton &&
+    prospectButton.getBoundingClientRect().right < notesButton.getBoundingClientRect().left &&
+    !findButton('Booking Notes', liveBookingCard),
+    'The Booking Notes icon should start closed to the right of the status badge')
+  click('Booking Status: Prospect', liveBookingHeader)
+  const statusMenuBounds = liveBookingHeader.querySelector('ul')?.getBoundingClientRect()
+  check(statusMenuBounds && statusMenuBounds.left >= 0 && statusMenuBounds.right <= window.innerWidth,
+    'The status menu should stay within the viewport beside the new notes button')
+  click('Booking Notes', liveBookingHeader)
+  const pipelineNoteInput = liveEventNotes.querySelector('textarea')
+  const mobileNotesBounds = liveEventNotes.closest('aside')?.getBoundingClientRect()
+  check(pipelineNoteInput?.checkVisibility() && mobileNotesBounds?.right === window.innerWidth &&
+    mobileNotesBounds.left >= 0, 'Opening Booking Notes should reveal the composer in a mobile-width right panel')
+  check(!liveEventNotes.textContent?.includes('No notes yet') && !liveEventNotes.textContent?.includes('Ctrl+Enter'),
+    'The Booking Notes composer should omit the empty-state copy and shortcut hint')
+  setText(pipelineNoteInput, 'Confirm catering by Friday.')
+  click('Add note', liveEventNotes)
+  await tick()
+  check(liveEventNotes.textContent?.includes('Confirm catering by Friday.') &&
+    notesButton.getAttribute('aria-expanded') === 'true' && notesButton.textContent?.trim() === '1',
+    'Adding a booking note should display the note and update the count on the comment icon')
+  click('Close comments', liveEventNotes)
+  check(liveEventNotes.hidden && notesButton.textContent?.trim() === '1' && document.activeElement === notesButton,
+    'Closing comments should hide the panel, keep the count, and return focus')
+  click('Booking Notes (1)', liveBookingHeader)
+  check(!liveEventNotes.hidden && liveEventNotes.querySelector('article')?.checkVisibility(), 'Reopening notes should expose the saved note')
+  setText(pipelineNoteInput, 'Send the rooming list next week.')
+  click('Add note', liveEventNotes)
+  await tick()
+  const bookingNotes = [...liveEventNotes.querySelectorAll('article')]
+  check(bookingNotes.length === 2 && bookingNotes[0].textContent?.includes('Confirm catering by Friday.') &&
+    bookingNotes[1].textContent?.includes('Send the rooming list next week.') &&
+    Boolean(bookingNotes[1].compareDocumentPosition(pipelineNoteInput) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+    notesButton.textContent?.trim() === '2',
+    'Booking Notes should display oldest first even when returned newest first, with the composer below the last note')
+  click('Close comments', liveEventNotes)
+  await fit(1440)
+  click('Booking Notes (2)', liveBookingHeader)
+  const desktopBookingNotes = liveEventNotes.closest('aside')?.getBoundingClientRect()
+  check(desktopBookingNotes && desktopBookingNotes.left >= notesButton.getBoundingClientRect().right &&
+    Math.abs(desktopBookingNotes.top - notesButton.getBoundingClientRect().top) < 2,
+    'The desktop Booking Notes panel should sit beside the header icon without covering it')
+  click('Close comments', liveEventNotes)
+  await fit(320)
+  click('Edit booking details', liveBookingCard)
+  const liveEdit = document.querySelector('dialog[open]')
+  const liveMeetingName = liveEdit?.querySelector<HTMLInputElement>('#booking-meeting-name')
+  check(liveEdit && liveMeetingName?.value === 'Fixture Company Sales Meeting', 'The live booking card should open the shared editor')
+  setText(liveMeetingName, 'Updated pipeline meeting')
+  click('Save changes', liveEdit)
+  await tick()
+  check(document.querySelector('main h1')?.textContent === 'Updated pipeline meeting' &&
+    !document.querySelector('dialog[open]') && liveEventNotes.textContent?.includes('Confirm catering by Friday.'),
+    'Saving booking details should update the card without losing Booking Notes')
+  const contractCard = document.querySelector('[aria-label="Booking summary"]')
+  const estimateInput = contractCard?.querySelector('input')
+  check(contractCard && estimateInput, 'Prospects should have an editable commission estimate')
+  check(estimateInput.value === '' && estimateInput.placeholder === 'Enter amount' && contractCard.textContent?.includes('$') &&
+    findButton('Save', contractCard)?.disabled && newPipelineBooking?.estimated_commission == null,
+    'An empty estimate should prompt for an amount and disable Save')
+  setText(estimateInput, '1250.50')
+  click('Save', contractCard)
+  await tick()
+  check(newPipelineBooking?.estimated_commission === '1250.50' && contractCard.textContent?.includes('Estimate saved.'),
+    'The commission estimate should be saved on the booking')
+  await render('/commissions/new-prospect', 'Updated pipeline meeting')
+  check(document.querySelector<HTMLInputElement>('[aria-label="Booking summary"] input')?.value === '1,250.50',
+    'The saved estimate should appear after reopening the booking')
+  const lineActions = document.querySelector('[aria-label="Add commission lines"]')
+  check(lineActions && findButton('Add Hotel', lineActions) && findButton('Add Air', lineActions) &&
+    !findButton('Add DMC', lineActions), 'The pipeline should show Add buttons only for selected categories')
+  const pipelineDetails = document.querySelector('main [aria-label="Booking details"]')
+  const financials = document.querySelector('main [aria-label="Booking summary"]')
+  check(pipelineDetails && financials?.querySelector('[aria-label="Booking lifecycle"]')?.textContent === 'In Pipeline' &&
+    !financials.textContent?.includes('Financials'), 'The summary should show the current lifecycle without a Financials heading')
+  const bookingViewport = (window.frameElement as HTMLIFrameElement).width
+  await fit(1440)
+  const detailsBounds = pipelineDetails.getBoundingClientRect()
+  const financialsBounds = financials.getBoundingClientRect()
+  const addButtonBounds = [...lineActions.querySelectorAll('button')].map(button => button.getBoundingClientRect())
+  check(financialsBounds.left > detailsBounds.right &&
+    Math.abs(financialsBounds.top - detailsBounds.top) < 2 &&
+    addButtonBounds.every(bounds => Math.abs(bounds.left - detailsBounds.left) < 1 &&
+      Math.abs(bounds.width - detailsBounds.width) < 1) &&
+    addButtonBounds[0].top >= detailsBounds.bottom && addButtonBounds[1].top >= addButtonBounds[0].bottom,
+    'Financials should start the right column while full-width Add buttons stack below Booking Details')
+  await fit(Number(bookingViewport))
+  for (const [type, label] of [['hotel', 'Hotel'], ['air', 'Air']] as const) {
+    const lineBadge = document.querySelector(`[aria-label="Booking details"] [data-line-type="${type}"]`)
+    const lineButton = findButton(`Add ${label}`, lineActions)
+    check(lineBadge && lineButton && getComputedStyle(lineBadge).backgroundColor === getComputedStyle(lineButton).backgroundColor,
+      `The ${label} button should match its line badge color`)
+  }
+  const hotelIcon = findButton('Add Hotel', lineActions)?.querySelector('svg path')?.getAttribute('d')
+  click('Add Hotel', lineActions)
+  const hotelPopup = document.querySelector<HTMLDialogElement>('dialog[open]')
+  check(hotelPopup && !hotelPopup.querySelector('[aria-label="Invoices"], input[type="date"]') &&
+    [...hotelPopup.querySelectorAll('label:has(select)')].map(label => label.querySelector('span')?.textContent).join(',') ===
+      'Flag,Hotel Points',
+    'An ineligible booking should not show invoice or booking dates in Add Hotel')
+  check(!findButton('Delete', hotelPopup), 'The add form should not offer deletion for a new entry')
+  const checkHotelModal = () => {
+    const bounds = hotelPopup.getBoundingClientRect()
+    check(hotelPopup.matches(':modal') &&
+      Math.abs(bounds.left + bounds.right - window.innerWidth) < 2 &&
+      Math.abs(bounds.top + bounds.bottom - window.innerHeight) < 2,
+      `The hotel form should open as a viewport-centered modal (${window.innerWidth}×${window.innerHeight}; ${bounds.x}, ${bounds.y}, ${bounds.width}, ${bounds.height}; position ${getComputedStyle(hotelPopup).position}; margin ${getComputedStyle(hotelPopup).margin})`)
+    check(getComputedStyle(hotelPopup, '::backdrop').backgroundColor === 'rgba(15, 23, 42, 0.72)' &&
+      getComputedStyle(document.documentElement).overflow === 'hidden',
+      'The hotel modal should dim the background and keep it from scrolling')
+  }
+  const hotelFrame = window.frameElement as HTMLIFrameElement
+  const originalWidth = Number(hotelFrame.width)
+  const originalHeight = hotelFrame.height
+  await fit(1440)
+  checkHotelModal()
+  hotelFrame.height = '420'
+  await fit(320)
+  checkHotelModal()
+  check(hotelPopup.scrollHeight > hotelPopup.clientHeight && getComputedStyle(hotelPopup).overflowY === 'auto',
+    'The hotel form should scroll inside the modal on small screens')
+  hotelFrame.height = originalHeight
+  await fit(originalWidth)
+  const popupField = (label: string) => [...hotelPopup.querySelectorAll('label')]
+    .find(node => (node.querySelector(':scope > span')?.textContent || node.textContent?.trim()) === label)
+    ?.querySelector('input')
+  const hotelProperty = popupField('Hotel / Property')
+  const hotelRevenue = popupField('Commissionable Revenue')
+  const hotelCommissionRate = [...hotelPopup.querySelectorAll('label')]
+    .find(label => label.textContent?.startsWith('Commission Rate'))?.querySelector('input')
+  check(hotelProperty && hotelRevenue && hotelCommissionRate?.value === '10',
+    'Add Hotel should show the new financials fields with a 10% default')
+  click('Add Hotel', hotelPopup)
+  check(hotelProperty.required && hotelPopup.querySelector('[role="alert"]')?.textContent === 'Hotel / Property is required.' &&
+    !savedPipelineLine, 'Saving a hotel should require a property name')
+  setText(hotelProperty, 'Fixture Hotel')
+  setText(hotelRevenue, '12000')
+  await tick()
+  check(popupField('Commission Owed')?.value === '1,200', 'The hotel popup should calculate commission from room revenue and rate')
+  const contractInput = popupField('Total Contract Value')
+  check(contractInput && !hotelPopup.textContent?.includes('If different'), 'The contract value should have no disclaimer')
+  setText(contractInput, '15000.75')
+  check(!popupField('Number of Points') && !hotelPopup.querySelector('[aria-label="Hotel loyalty points"]')?.textContent?.includes('Received'),
+    'Unknown points should not show amount or receipt fields')
+  select('Flag', 'Marriott')
+  select('Hotel Points', 'contracted_known')
+  const hotelPointCount = [...hotelPopup.querySelectorAll('label')].find(label => label.textContent === 'Number of Points')?.querySelector('input')
+  check(hotelPointCount && !hotelPopup.querySelector('textarea'), 'Add Hotel should show the points count without a separate point note field')
+  const receivedSelect = [...hotelPopup.querySelectorAll('label')]
+    .find(label => label.querySelector('span')?.textContent === 'Received')?.querySelector('select')
+  check(receivedSelect?.value === 'no' &&
+    Math.abs(receivedSelect.getBoundingClientRect().top - hotelPointCount.getBoundingClientRect().top) < 1,
+    'Received should start at No and sit alongside the points amount')
+  select('Received', 'yes')
+  setText(hotelPointCount, '12000')
+  const editFinancialIcon = hotelPopup.querySelector('[aria-label="Financials"]')?.firstElementChild
+  const editPointsIcon = hotelPopup.querySelector('[aria-label="Hotel loyalty points"]')?.firstElementChild
+  click('Add Hotel', hotelPopup)
+  await tick()
+  check(savedPipelineLine?.commission_amount === '1200.00' && savedPipelineLine.resort_hotel === 'Fixture Hotel' &&
+    savedPipelineLine.total_contract_value === '15000.75' && savedPipelineLine.hotel_flag === 'Marriott' &&
+    savedPipelineLine.hotel_points_status === 'contracted_known' && savedPipelineLine.hotel_points?.point_type === 'Marriott' &&
+    savedPipelineLine.hotel_points.points === 12000 && savedPipelineLine.hotel_points.received === true &&
+    savedPipelineLine.hotel_points.notes === undefined &&
+    savedPipelineLine.hotel_points.request_id === 'placeholder-0' &&
+    newPipelineBooking?.can_earn_points === true && savedPointsFlags.length === 0 &&
+    savedPipelineLine.arrival_date === '2027-09-03' && savedPipelineLine.depart_date === '2027-09-06' &&
+    savedPipelineLine.payment_status === 'pending_booking' && !savedPipelineLine.invoice_sent_date &&
+    addedPipelineLines === 0 && !document.querySelector('dialog[open]') &&
+    getComputedStyle(document.documentElement).overflow !== 'hidden' &&
+    document.querySelector('[aria-label="Booking summary"]')?.textContent?.includes('$1,200') &&
+    !document.querySelector('[aria-label="Booking summary"]')?.textContent?.includes('$1,200.00'),
+    'Adding the first hotel should fill the seeded line, inherit booking dates, and replace the estimate')
+  const newHotelPoints = document.querySelector('[aria-label="Commission lines"] article [aria-label="Available points"]')
+  check(newHotelPoints?.textContent === 'Hotel PointsContracted · amount knownNumber of Points12,000ReceivedYes' &&
+    newHotelPoints.querySelector('dd span')?.getAttribute('style')?.includes('rgb(5, 43, 26)') &&
+    [...(newHotelPoints.closest('article')?.querySelectorAll('[aria-label="Financial figures"] dt') ?? [])]
+      .map(label => label.textContent).join(',') === 'Commissionable Revenue,Commission Rate,Commission Owed',
+    'The Hotel card should show saved points below its financial figures as soon as it is added')
+  const financialIcon = newHotelPoints.closest('article')?.querySelector('[aria-label="Financial figures"] dl')?.previousElementSibling
+  const pointsIcon = newHotelPoints.previousElementSibling
+  check(financialIcon && pointsIcon && editFinancialIcon?.isEqualNode(financialIcon) && editPointsIcon?.isEqualNode(pointsIcon) &&
+    pointsIcon.getBoundingClientRect().right < newHotelPoints.getBoundingClientRect().left,
+    'The financials and points rows should reuse the edit icons to the left of the figures')
+  check(!findButton('Add Hotel', lineActions) && findButton('Add Air', lineActions),
+    'A category’s main Add button should disappear after the first line is saved')
+  check(!document.querySelector('main')?.textContent?.includes('Add Additional Hotel, DMC or Air') && !findButton('add multiple'),
+    'The additional entry control should only appear while editing the booking details')
+  click('Edit booking details')
+  const detailsWithAdditional = document.querySelector('dialog[open]')
+  const addMultiple = detailsWithAdditional && findButton('add multiple', detailsWithAdditional)
+  check(detailsWithAdditional && addMultiple &&
+    addMultiple.previousElementSibling?.textContent?.trim() === 'Other',
+    'The additional-entry control should sit beside Other in Edit Booking Details')
+  check(findButton('Hotel', detailsWithAdditional)?.textContent?.trim() === 'Hotel' &&
+    findButton('DMC', detailsWithAdditional)?.textContent?.trim() === 'DMC',
+    'Consideration chips must omit the count at zero and one')
+  click('add multiple', detailsWithAdditional)
+  const additionalCategories = detailsWithAdditional.querySelector('[aria-label="Additional line categories"]')
+  check(additionalCategories && addMultiple.getAttribute('aria-expanded') === 'true' &&
+    ['Hotel', 'DMC', 'Air', 'Other'].every(label => findButton(label, additionalCategories)?.checkVisibility()),
+    'The additional entry menu should show every category')
+  click('Hotel', additionalCategories)
+  check(findButton('Hotel, 2 planned', detailsWithAdditional), 'Adding another hotel should show a count of two')
+  click('Hotel', additionalCategories)
+  click('DMC', additionalCategories)
+  check(findButton('Hotel, 3 planned', detailsWithAdditional) && findButton('DMC, 2 planned', detailsWithAdditional),
+    'Multiple categories should have independent counts that can exceed two')
+  click('Save changes', detailsWithAdditional)
+  await tick()
+  check(!document.querySelector('dialog[open]') && addedPipelineLines === 0 &&
+    newPipelineBooking?.considerations.filter(type => type === 'hotel').length === 3 &&
+    findButton('Add Hotel (1 of 2)', lineActions) && findButton('Add Hotel (2 of 2)', lineActions) &&
+    findButton('Add DMC (1 of 2)', lineActions) && findButton('Add DMC (2 of 2)', lineActions),
+    'Saving the plan should show one button per unfilled entry and create no vendor lines')
+  click('Add Hotel (1 of 2)', lineActions)
+  const secondHotelPopup = document.querySelector('dialog.ta-lab-dialog-prominent[open]')
+  const secondHotel = secondHotelPopup?.querySelector<HTMLInputElement>('input[placeholder="e.g., Secrets Cap Cana"]')
+  check(secondHotelPopup && secondHotel && ![...secondHotelPopup.querySelectorAll('label')]
+    .some(label => label.textContent === 'Number of Points'), 'A second hotel should start with an independent points status')
+  setText(secondHotel, 'Second Hotel')
+  select('Flag', 'Other')
+  const customFlag = [...secondHotelPopup.querySelectorAll('label')].find(label => label.textContent === 'Other flag')
+  const otherFlag = customFlag?.querySelector('input')
+  check(otherFlag && customFlag?.previousElementSibling?.textContent?.startsWith('Flag'),
+    'The custom flag should render next to the Flag dropdown')
+  setText(otherFlag, 'Fixture Collection')
+  select('Hotel Points', 'negotiating')
+  click('Add Hotel', secondHotelPopup)
+  await tick()
+  check(addedPipelineLines === 1 && findButton('Add Hotel', lineActions) && !findButton('Add Hotel (1 of 2)', lineActions) &&
+    !secondHotelPopup.isConnected && savedPointsFlags.length === 0 && newPipelineBooking?.points.length === 1,
+    'Saving a negotiating hotel should keep the first hotel’s points independent')
+  const savedLines = document.querySelector('main [aria-label="Commission lines"]')
+  const hotelCards = savedLines?.querySelectorAll(':scope > article')
+  check(savedLines && hotelCards?.length === 2 && hotelCards[0].textContent?.includes('Fixture Hotel') &&
+    [...hotelCards[0].querySelectorAll('dd')].some(amount => amount.textContent === '$1,200') &&
+    hotelCards[0].textContent?.includes('$15,000.75') && hotelIcon &&
+    hotelCards[0].querySelector('header svg path')?.getAttribute('d') === hotelIcon &&
+    hotelCards[1].textContent?.includes('Second Hotel') &&
+    hotelCards[0].getBoundingClientRect().width === savedLines.getBoundingClientRect().width,
+    'Saved lines should render full-width with their property and amounts, leaving out blank placeholders')
+  check(savedLines.querySelectorAll('[aria-label="Available points"]').length === 2 &&
+    hotelCards[0].querySelector('[aria-label="Available points"]')?.textContent?.includes('12,000') &&
+    hotelCards[1].textContent?.includes('In negotiations'),
+    'Each hotel card should show the points information saved for that hotel')
+  check(savedLines.parentElement === financials.parentElement &&
+    savedLines.getBoundingClientRect().top >= financials.getBoundingClientRect().bottom,
+    'Saved line cards should appear directly in the Financials column below the green card')
+  const hotelHeader = hotelCards[0].querySelector('header')
+  const hotelFinancials = hotelCards[0].querySelector('[aria-label="Financial figures"]')
+  const hotelAmounts = hotelFinancials?.querySelector('dl')
+  const editHotel = hotelHeader && findButton('Edit Fixture Hotel', hotelHeader)
+  const hotelNotesButton = hotelFinancials && findButton('Financial notes for Fixture Hotel', hotelFinancials)
+  check(hotelHeader && hotelFinancials && hotelAmounts && editHotel && hotelNotesButton && !hotelCards[0].querySelector('footer'),
+    'The Hotel card should place Edit in the header and comments on the financial figures row')
+  check(hotelHeader.textContent?.includes('Total Contract Value') &&
+    hotelHeader.textContent.includes('$15,000.75') && !hotelAmounts.textContent?.includes('Total Contract Value') &&
+    !hotelCards[1].querySelector('header')?.textContent?.includes('Total Contract Value'),
+    'The card header should show Total Contract Value only when entered')
+  const checkHotelActionAlignment = () => {
+    const financialRow = hotelFinancials.getBoundingClientRect()
+    const edit = editHotel.getBoundingClientRect()
+    const notes = hotelNotesButton.getBoundingClientRect()
+    check(Math.abs(edit.right - notes.right) < 1 && edit.bottom < notes.top &&
+      notes.top >= financialRow.top && notes.bottom <= financialRow.bottom &&
+      hotelAmounts.getBoundingClientRect().right < notes.left,
+      'The financial comment icon should align with the figures, with the divider stopping before it')
+  }
+  checkHotelActionAlignment()
+  await fit(1440)
+  checkHotelActionAlignment()
+  const noteButtonOffset = () => hotelNotesButton.getBoundingClientRect().top - hotelCards[0].getBoundingClientRect().top
+  const emptyNoteButtonBounds = hotelNotesButton.getBoundingClientRect()
+  const emptyNoteButtonColor = getComputedStyle(hotelNotesButton).backgroundColor
+  click('Financial notes for Fixture Hotel', hotelCards[0])
+  const hotelNotes = commentPanel(hotelNotesButton)
+  const hotelComposer = hotelNotes?.querySelector('textarea')
+  check(hotelNotes && hotelComposer?.checkVisibility(), 'A saved hotel should open its own note composer')
+  const desktopSidebar = hotelNotes.closest('aside')
+  check(desktopSidebar && desktopSidebar.getBoundingClientRect().left >= hotelCards[0].getBoundingClientRect().right &&
+    Math.abs(desktopSidebar.getBoundingClientRect().top - hotelNotesButton.getBoundingClientRect().top) < 2 &&
+    hotelNotes.querySelector('h2')?.textContent === 'Financial notes for Fixture Hotel',
+    'The desktop comments panel should align with the selected button at the right of the cards')
+  setText(hotelComposer, 'Ask about group check-in.')
+  click('Add note', hotelNotes)
+  await tick()
+  setText(hotelComposer, 'Confirm the room block.')
+  click('Add note', hotelNotes)
+  await tick()
+  const hotelComments = [...hotelNotes.querySelectorAll('article')]
+  check(hotelComments.length === 2 && hotelComments[0].textContent?.includes('Ask about group check-in.') &&
+    hotelComments[1].textContent?.includes('Confirm the room block.') &&
+    Boolean(hotelComments[1].compareDocumentPosition(hotelComposer) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+    findButton('Financial notes for Fixture Hotel (2)', hotelCards[0]) && findButton('Financial notes for Second Hotel', hotelCards[1]) &&
+    findButton('Booking Notes (2)'), 'Hotel notes should be chronological and independent of both the booking and other hotels')
+  const filledNoteButtonBounds = hotelNotesButton.getBoundingClientRect()
+  const countBadgeBounds = hotelNotesButton.querySelector('span')?.getBoundingClientRect()
+  check(countBadgeBounds && filledNoteButtonBounds.width === emptyNoteButtonBounds.width &&
+    filledNoteButtonBounds.height === emptyNoteButtonBounds.height &&
+    countBadgeBounds.top < filledNoteButtonBounds.top && countBadgeBounds.right > filledNoteButtonBounds.right,
+    'The comment count should sit in the upper-right corner without making the button bigger')
+  const checkCommentWidth = () => {
+    const comment = hotelComments[0]
+    const body = comment.querySelector('p')
+    check(body, 'The saved comment should show its full text')
+    const cardStyle = getComputedStyle(comment)
+    const contentWidth = comment.clientWidth - parseFloat(cardStyle.paddingLeft) - parseFloat(cardStyle.paddingRight)
+    const textRange = document.createRange()
+    textRange.selectNodeContents(body)
+    check(Math.abs(body.getBoundingClientRect().width - contentWidth) < 1 && textRange.getClientRects().length === 1,
+      'A short comment should use the full card width and fit on one line')
+  }
+  checkCommentWidth()
+  const commentFrame = window.frameElement as HTMLIFrameElement
+  const commentFrameHeight = commentFrame.height
+  commentFrame.height = '340'
+  await fit(1440)
+  const shortSidebar = desktopSidebar.getBoundingClientRect()
+  check(shortSidebar.top < hotelNotesButton.getBoundingClientRect().top && shortSidebar.bottom <= window.innerHeight - 15,
+    `The sidebar should move up when its button is too close to the viewport bottom (${shortSidebar.top}–${shortSidebar.bottom}, trigger ${hotelNotesButton.getBoundingClientRect().top}, viewport ${window.innerHeight})`)
+  commentFrame.height = commentFrameHeight
+  await fit(320)
+  checkCommentWidth()
+  checkHotelActionAlignment()
+  const openNoteButtonOffset = noteButtonOffset()
+  click('Close comments', hotelNotes)
+  check(hotelNotes.hasAttribute('hidden') && Math.abs(noteButtonOffset() - openNoteButtonOffset) < 1,
+    'Closing a populated note feed should leave the Hotel comment icon in place')
+  check(getComputedStyle(hotelNotesButton).backgroundColor !== emptyNoteButtonColor,
+    'A closed comments button should use a different fill when it has notes')
+  click('Edit Fixture Hotel', hotelHeader)
+  const hotelEditor = document.querySelector('dialog[open]')
+  const editProperty = hotelEditor?.querySelector<HTMLInputElement>('input[placeholder="e.g., Secrets Cap Cana"]')
+  check(hotelEditor?.textContent?.includes('Edit Hotel') && editProperty?.value === 'Fixture Hotel' &&
+    hotelEditor.querySelector('select')?.value === 'Marriott' &&
+    [...hotelEditor.querySelectorAll('input')].some(input => input.value === '15,000.75'),
+    'Editing a saved hotel should open the same form with the saved values')
+  setText(editProperty, 'Renamed Hotel')
+  click('Save', hotelEditor)
+  await tick()
+  check(savedPipelineLine?.resort_hotel === 'Renamed Hotel' && savedPipelineLine?.total_contract_value === '15000.75' &&
+    !savedPipelineLine.hotel_points && addedPipelineLines === 1 && savedLines.querySelectorAll(':scope > article').length === 2 &&
+    savedPointsFlags.length === 0 &&
+    savedLines.querySelector('h2')?.textContent === 'Renamed Hotel' && !document.querySelector('dialog[open]'),
+    'Editing a saved card should update that line in place without creating another line or another points entry')
+  check(hotelCards[0].querySelector('[aria-label="Available points"]')?.textContent?.includes('12,000') &&
+    hotelCards[1].querySelector('[aria-label="Available points"]')?.textContent === 'Hotel PointsIn negotiations',
+    'Each hotel should display its own points status and amount')
+  const pointsFigures = hotelCards[0].querySelector('[aria-label="Points figures"]')
+  const pointsNotesButton = pointsFigures && findButton('Points notes for Renamed Hotel', pointsFigures)
+  check(pointsFigures && pointsNotesButton && Math.abs(pointsNotesButton.getBoundingClientRect().right -
+    hotelNotesButton.getBoundingClientRect().right) < 1, 'Points comments should align with the points row and the other right-aligned controls')
+  await fit(1440)
+  click('Financial notes for Renamed Hotel (2)', hotelFinancials)
+  check(!hotelNotes.hasAttribute('hidden'), 'The financial thread should be visible when selected')
+  click('Points notes for Renamed Hotel', pointsFigures)
+  const hotelPointsNotes = commentPanel(pointsNotesButton)
+  const pointsNoteInput = hotelPointsNotes?.querySelector('textarea')
+  check(pointsNoteInput?.checkVisibility() && hotelPointsNotes &&
+    hotelPointsNotes.closest('aside') === desktopSidebar && hotelNotes.hasAttribute('hidden') &&
+    Math.abs(desktopSidebar.getBoundingClientRect().top - pointsNotesButton.getBoundingClientRect().top) < 2,
+    'Selecting Points should switch the right panel and align it with the points button')
+  setText(pointsNoteInput, 'Confirm the bonus points cap.')
+  click('Add note', hotelPointsNotes)
+  await tick()
+  check(notesByLine.get('placeholder-0:points')?.[0].body === 'Confirm the bonus points cap.' &&
+    findButton('Points notes for Renamed Hotel (1)', pointsFigures) &&
+    findButton('Financial notes for Renamed Hotel (2)', hotelFinancials) &&
+    !hotelNotes.textContent?.includes('Confirm the bonus points cap.'),
+    'Points comments should save separately without changing the financial thread or count')
+  const closePointsComments = findButton('Close comments', hotelPointsNotes)
+  check(closePointsComments, 'Points comments should offer a close control')
+  flushSync(() => closePointsComments.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' })))
+  check(hotelPointsNotes.hidden && document.activeElement === pointsNotesButton, 'Escape should close comments and restore focus')
+  await fit(Number(bookingViewport))
+  click('Edit Renamed Hotel', hotelCards[0])
+  const pointsEditor = document.querySelector('dialog[open]')
+  const editPointCount = [...(pointsEditor?.querySelectorAll('label') ?? [])]
+    .find(label => label.textContent === 'Number of Points')?.querySelector('input')
+  check(pointsEditor && pointsEditor.querySelector('select')?.value === 'Marriott' &&
+    editPointCount?.value === '12000' && !pointsEditor.querySelector('textarea'),
+    'Edit Hotel should prefill the points program and amount without a separate point note field')
+  select('Flag', 'Hilton')
+  setText(editPointCount, '15000')
+  click('Save', pointsEditor)
+  await tick()
+  check(savedPipelineLine?.hotel_points?.request_id === 'placeholder-0' &&
+    newPipelineBooking?.points.length === 1 && newPipelineBooking.points[0].id === 'placeholder-0' && newPipelineBooking.points[0].received &&
+    hotelCards[0].querySelector('[aria-label="Available points"]')?.textContent?.includes('15,000'),
+    'Editing points should update the same record and immediately refresh the Hotel card')
+  click('Edit Renamed Hotel', hotelCards[0])
+  const receiptEditor = document.querySelector('dialog[open]')
+  const savedReceipt = [...(receiptEditor?.querySelectorAll('label') ?? [])]
+    .find(label => label.querySelector('span')?.textContent === 'Received')?.querySelector('select')
+  check(receiptEditor && savedReceipt?.value === 'yes', 'Reopening the hotel should load its saved receipt status')
+  select('Received', 'no')
+  click('Save', receiptEditor)
+  await tick()
+  check(savedPipelineLine?.hotel_points?.received === false && savedPipelineLine.hotel_points.points === undefined &&
+    newPipelineBooking?.points[0].points === 15000 && !newPipelineBooking.points[0].received &&
+    hotelCards[0].querySelector('[aria-label="Available points"] .bg-red-700')?.textContent === 'No',
+    'A receipt-only save should update the same record and preserve the amount')
+  const reopenedBookingHeader = document.querySelector('main h1')?.closest('header')
+  const reopenedNotes = commentPanel(reopenedBookingHeader && findButton('Booking Notes (2)', reopenedBookingHeader))
+  check(reopenedBookingHeader && reopenedNotes?.hidden && reopenedNotes.closest('aside[aria-label="Comments"]'),
+    'Booking Notes should keep their count in the header and use the shared comments sidebar')
+  click('Edit Second Hotel', savedLines)
+  const availabilityEditor = document.querySelector('dialog[open]')
+  check(availabilityEditor, 'An existing hotel can change its points availability')
+  select('Hotel Points', 'unavailable')
+  click('Save', availabilityEditor)
+  await tick()
+  check(!hotelCards[1].querySelector('[aria-label="Points figures"]'),
+    'The card should hide the entire points row when no points are available')
+  click('Edit Second Hotel', savedLines)
+  const secondHotelEditor = document.querySelector('dialog[open]')
+  check(secondHotelEditor && [...secondHotelEditor.querySelectorAll('label')]
+    .find(label => label.querySelector('span')?.textContent === 'Hotel Points')?.querySelector('select')?.value === 'unavailable',
+    'The editor should still show the saved No points available status')
+  const confirmDelete = window.confirm
+  let approveDelete = false
+  let confirmationMessage = ''
+  window.confirm = message => {
+    confirmationMessage = message ?? ''
+    return approveDelete
+  }
+  try {
+    click('Delete', secondHotelEditor)
+    check(confirmationMessage.startsWith('Are you sure') && deletedPipelineLines.length === 0 &&
+      secondHotelEditor.matches(':modal') && savedLines.querySelectorAll(':scope > article').length === 2,
+      'Declining confirmation should leave both entries and the editor intact')
+    approveDelete = true
+    click('Delete', secondHotelEditor)
+    await tick()
+    check(deletedPipelineLines.join(',') === 'additional-hotel' &&
+      savedLines.querySelectorAll(':scope > article').length === 1 && findButton('Edit Renamed Hotel', savedLines) &&
+      !document.querySelector('dialog[open]'),
+      'Confirming deletion should remove only the selected entry and close its editor')
+  } finally {
+    window.confirm = confirmDelete
+  }
+  check(newPipelineBooking, 'Missing pipeline test booking')
+  newPipelineBooking = { ...newPipelineBooking, id: 'prospect-with-actual', meeting_name: 'Prospect with actual',
+    estimated_commission: null,
+    considerations: ['other', 'air', 'dmc', 'hotel', 'other', 'air', 'dmc', 'hotel'],
+    points: [{ ...data[0].points[0], event_id: 'prospect-with-actual', received: true }], line_items: [
+      { ...data[0].line_items[0], id: 'saved-other', line_type: 'other', company_name: 'Fixture Other', commission_amount: null },
+      { ...data[0].line_items[0], id: 'saved-air', line_type: 'air', company_name: 'Fixture Air', commission_amount: null },
+      { ...data[0].line_items[0], id: 'saved-dmc', line_type: 'dmc', company_name: 'Fixture DMC', commission_amount: null },
+      { ...data[0].line_items[0], event_id: 'prospect-with-actual', resort_hotel: 'Fixture hotel', commission_amount: '1800.25' },
+    ] }
+  await render('/commissions/prospect-with-actual', 'Prospect with actual')
+  check([...document.querySelectorAll('[aria-label="Booking details"] [data-line-type]')]
+    .map(badge => badge.getAttribute('data-line-type')).join() === 'hotel,dmc,air,other',
+    'Booking detail icons should use the preferred order for unordered saved considerations')
+  check([...document.querySelectorAll('[aria-label="Add commission lines"] button')]
+    .map(button => button.textContent?.trim()).join() === 'Add Hotel,Add DMC,Add Air,Add Other',
+    'Pending buttons should show in the preferred order')
+  check([...document.querySelectorAll('[aria-label="Commission lines"] article h2')]
+    .map(heading => heading.textContent).join() === 'Fixture hotel,Fixture DMC,Fixture Air,Fixture Other',
+    'Saved cards should show in the preferred order even if Hotel was added last')
+  const actualCard = document.querySelector('[aria-label="Booking summary"]')
+  check(actualCard?.textContent?.includes('$1,800.25') && !actualCard.querySelector('input'),
+    'Financials should show real commission as soon as it exists')
+  const hotelPointsSummary = document.querySelector('[aria-label="Available points"]')
+  check(hotelPointsSummary?.textContent === 'Hotel PointsTo be determined' &&
+    document.querySelectorAll('[aria-label="Available points"]').length === 1,
+    'The hotel card should show its undecided status without displaying legacy points values')
+  click('Edit Fixture hotel')
+  const legacyPointsEditor = document.querySelector('dialog[open]')
+  const legacyPointsCount = [...(legacyPointsEditor?.querySelectorAll('label') ?? [])]
+    .find(label => label.textContent === 'Number of Points')?.querySelector('input')
+  check(legacyPointsEditor && !legacyPointsCount && !legacyPointsEditor.querySelector('select')?.value,
+    'Booking-wide points should not be assigned to a hotel in the editor')
+  click('Save', legacyPointsEditor)
+  await tick()
+  check(!document.querySelector('dialog[open]') &&
+    newPipelineBooking.points.length === 1 && newPipelineBooking.points[0].id === 'spring-points' &&
+    newPipelineBooking.points[0].received && newPipelineBooking.points[0].notes === 'Double rewards offered' &&
+    newPipelineBooking.points[0].points === 900 &&
+    hotelPointsSummary.textContent === 'Hotel PointsTo be determined',
+    'Editing a hotel should preserve the original booking points count, note, and received status')
+  click('Points notes for Fixture hotel (1)')
+  const savedLegacyNote = commentPanel(findButton('Points notes for Fixture hotel (1)'))
+  check(savedLegacyNote?.checkVisibility() && savedLegacyNote.textContent?.includes('Double rewards offered') &&
+    savedLegacyNote.querySelector('textarea'), 'Opening points comments should show the saved point note and a field for new comments')
+  click('Close comments', savedLegacyNote)
+  check(['Fixture DMC', 'Fixture Air', 'Fixture Other'].every(name => findButton(`Financial notes for ${name}`)),
+    'The comment icon should appear on every saved entry category')
+  click('Financial notes for Fixture DMC')
+  const dmcNotes = commentPanel(findButton('Financial notes for Fixture DMC'))
+  const dmcComposer = dmcNotes?.querySelector('textarea')
+  check(dmcNotes && dmcComposer, 'DMC entries should have an independent note composer')
+  setText(dmcComposer, 'Confirm the airport transfer.')
+  click('Add note', dmcNotes)
+  await tick()
+  check(findButton('Financial notes for Fixture DMC (1)') && notesByLine.get('saved-dmc')?.[0].body === 'Confirm the airport transfer.',
+    'Adding a DMC comment should persist it against the DMC line ID')
+  const otherNotes = Array.from({ length: 16 }, (_, index): CommissionNote => ({
+    id: `long-line-note-${index}`, parent_type: 'line_item', parent_id: 'saved-other',
+    body: `Vendor follow-up ${index + 1} with enough detail to wrap across multiple lines in the comments drawer.`,
+    author_id: null, author_name: 'Fixture Admin', created_at: new Date(today.getTime() + index * 60000).toISOString(),
+  }))
+  notesByLine.set('saved-other', otherNotes)
+  newPipelineBooking = { ...newPipelineBooking, id: 'long-vendor-thread', meeting_name: 'Long vendor thread' }
+  await render('/commissions/long-vendor-thread', 'Long vendor thread')
+  const shortFrame = window.frameElement as HTMLIFrameElement
+  const fullHeight = shortFrame.height
+  shortFrame.height = '460'
+  await fit(1440)
+  const longThreadButton = findButton('Financial notes for Fixture Other (16)')
+  check(longThreadButton, 'A booking line at the bottom should show its long thread')
+  longThreadButton.scrollIntoView({ block: 'end' })
+  await tick()
+  flushSync(() => longThreadButton.click())
+  await tick()
+  const longThreadPanel = commentPanel(longThreadButton)
+  const longThreadScroll = longThreadPanel?.querySelector<HTMLElement>('[data-comments-scroll]')
+  check(longThreadPanel && longThreadScroll && longThreadScroll.scrollHeight > longThreadScroll.clientHeight &&
+    longThreadPanel.getBoundingClientRect().top < longThreadButton.getBoundingClientRect().top &&
+    longThreadPanel.getBoundingClientRect().bottom <= window.innerHeight - 15,
+    'Long comments opened near the bottom should move up and scroll within the viewport')
+  longThreadScroll.scrollTop = longThreadScroll.scrollHeight
+  await tick()
+  const lastComposer = longThreadScroll.querySelector('textarea')
+  check(lastComposer && lastComposer.getBoundingClientRect().bottom <= longThreadPanel.getBoundingClientRect().bottom,
+    'The final comment and composer should be reachable by scrolling the panel')
+  click('Close comments', longThreadPanel)
+  shortFrame.height = fullHeight
+  await fit(Number(bookingViewport))
+  newPipelineBooking = { ...newPipelineBooking, id: 'tentative-no-room-counts', meeting_name: 'Tentative booking', booking_status: 'tentative',
+    peak_rooms: null, total_room_nights: null }
+  await render('/commissions/tentative-no-room-counts', 'Tentative booking')
+  check(!document.querySelector('main [aria-label="Booking details"]')?.textContent?.includes('Room counts'),
+    'Room counts should be hidden when both values are missing')
+  click('Booking Status: Tentative')
+  await fit(320)
+  const definiteStatus = [...document.querySelectorAll('main button')].find(button =>
+    button.textContent?.includes('Contracted / booked'))
+  check(definiteStatus?.querySelector('span[style]'), 'The live booking should use the existing colored status picker')
+  flushSync(() => definiteStatus.click())
+  await tick()
+  check(newPipelineBooking.booking_status === 'definite' && findButton('Booking Status: Definite') &&
+    document.querySelector('[role="dialog"][aria-label="Definite!"]') && document.querySelector('[aria-label="Booking details"]') &&
+    !document.querySelector('main a[href$="/edit"]'),
+    'Saving a Definite status should persist the change, keep the new layout, and play the celebration')
+  click('Continue →')
+  click('Booking Status: Definite')
+  const prospectStatus = [...document.querySelectorAll('main button')].find(button =>
+    button.textContent?.includes('Early lead, not yet committed'))
+  check(prospectStatus, 'The full booking view should also offer status changes')
+  flushSync(() => prospectStatus.click())
+  await tick()
+  check(findButton('Booking Status: Prospect') && document.querySelector('main [aria-label="Booking details"]'),
+    'Changing the status back to Prospect should keep the new booking layout')
+  for (const [booking_status, label] of [['on_hold', 'On Hold'], ['cancelled', 'Cancelled'], ['lost', 'Lost']] as const) {
+    newPipelineBooking = { ...newPipelineBooking, id: `historic-${booking_status}`, booking_status, meeting_name: `Historic ${label}` }
+    await render(`/commissions/historic-${booking_status}`, `Historic ${label}`)
+    check(findButton(`Booking Status: ${label}`) && document.querySelector('[aria-label="Booking details"]') &&
+      document.querySelector('[aria-label="Booking summary"]'), `The ${label} booking should use the same new layout`)
+  }
+  const priorInvoiceBooking = newPipelineBooking
+  const invoiceLine = priorInvoiceBooking.line_items.find(line => line.line_type === 'hotel')!
+  for (const [id, booking_status, depart_date] of [
+    ['ended-prospect', 'prospect', dateInDays(-1)],
+    ['definite-ends-today', 'definite', todayDate],
+    ['ended-definite', 'definite', dateInDays(-1)],
+  ] as const) {
+    const eligible = id === 'ended-definite'
+    newPipelineBooking = { ...priorInvoiceBooking, id, booking_status, meeting_name: id,
+      arrival_date: dateInDays(-5), depart_date, line_items: [{
+        ...invoiceLine, payment_status: eligible ? 'pending_booking' : 'invoiced',
+        invoice_sent_date: eligible ? null : dateInDays(-1), paid_date: null,
+      }] }
+    await render(`/commissions/${id}`, id)
+    check(!document.querySelector('[aria-label="Invoice details"]'),
+      'The card should hide pending or ineligible invoices')
+    click('Edit Fixture hotel')
+    const invoiceEditor = document.querySelector('dialog[open]')
+    check(invoiceEditor, 'The test hotel should open for editing')
+    const invoiceBox = invoiceEditor.querySelector('[aria-label="Invoices"]')
+    if (!eligible) {
+      check(!invoiceBox, 'The invoice editor needs a definite booking that ended before today')
+      click('Cancel', invoiceEditor)
+      continue
+    }
+    const invoiceDates = invoiceBox?.querySelectorAll<HTMLInputElement>('input[type="date"]')
+    check(invoiceBox && invoiceDates?.length === 2 &&
+      invoiceBox.previousElementSibling?.getAttribute('aria-label') === 'Financials' &&
+      invoiceBox.nextElementSibling?.getAttribute('aria-label') === 'Hotel loyalty points' &&
+      invoiceBox.querySelector('svg path')?.getAttribute('d') === document.querySelector('a[href="/invoices"] svg path')?.getAttribute('d'),
+      'The eligible editor should show the invoice fields and matching icon between Financials and Points')
+    select('Invoice Status', 'invoiced')
+    check(invoiceDates[0].value === todayDate, 'Invoice Sent should default to today')
+    setText(invoiceDates[0], '')
+    click('Save', invoiceEditor)
+    check(invoiceEditor.querySelector('[role="alert"]')?.textContent?.includes('Invoice Sent'),
+      'Marking an invoice invoiced should require the sent date')
+    setText(invoiceDates[0], dateInDays(-1))
+    select('Invoice Status', 'paid')
+    check(invoiceDates[0].value === dateInDays(-1) && invoiceDates[1].value === todayDate,
+      'Marking an invoice paid should preserve the sent date and default the received date')
+    setText(invoiceDates[1], '')
+    click('Save', invoiceEditor)
+    check(invoiceEditor.querySelector('[role="alert"]')?.textContent?.includes('Payment Received Date'),
+      'Marking an invoice paid should require the received date')
+    setText(invoiceDates[1], todayDate)
+    click('Save', invoiceEditor)
+    await tick()
+    check(!document.querySelector('dialog[open]') && savedPipelineLine?.payment_status === 'paid' &&
+      savedPipelineLine.invoice_sent_date === dateInDays(-1) && savedPipelineLine.paid_date === todayDate &&
+      document.querySelector('[aria-label="Invoice details"]')?.textContent?.includes('Invoice StatusPaid'),
+      'The paid invoice should persist both dates and appear on the hotel card')
+  }
+  newPipelineBooking = { ...priorInvoiceBooking, id: 'vendor-invoices', booking_status: 'definite',
+    meeting_name: 'Vendor invoices', arrival_date: dateInDays(-5), depart_date: dateInDays(-1),
+    line_items: [], considerations: ['dmc', 'air', 'other'], points: [] }
+  await render('/commissions/vendor-invoices', 'Vendor invoices')
+  await fit(1440)
+  for (const [type, category] of [['dmc', 'DMC'], ['air', 'Air'], ['other', 'Other']] as const) {
+    click(`Add ${category}`)
+    const vendorEditor = document.querySelector('dialog[open]')
+    const vendorLabel = [...(vendorEditor?.querySelectorAll('label') ?? [])].find(label => label.textContent === 'Vendor')
+    const propertyLabel = vendorLabel?.nextElementSibling
+    const vendorInput = vendorLabel?.querySelector('input')
+    const propertyInput = propertyLabel?.querySelector('input')
+    const financials = vendorEditor?.querySelector('[aria-label="Financials"]')
+    const invoiceBox = vendorEditor?.querySelector('[aria-label="Invoices"]')
+    check(vendorEditor && vendorInput && propertyInput && propertyLabel?.textContent === 'Property / Destination' &&
+      propertyInput.getBoundingClientRect().top > vendorInput.getBoundingClientRect().bottom &&
+      Math.abs(propertyInput.getBoundingClientRect().left - vendorInput.getBoundingClientRect().left) < 1 &&
+      financials?.nextElementSibling === invoiceBox && financials?.textContent?.includes('Commissionable Revenue') &&
+      invoiceBox?.querySelector('select')?.value === 'pending_booking' &&
+      !vendorEditor.querySelector('[aria-label="Hotel loyalty points"]'),
+      `${category} should stack its identity fields above the common Financials and Invoices sections`)
+    setText(vendorInput, `Fixture ${category}`)
+    setText(propertyInput, 'Fixture destination')
+    click(`Add ${category}`, vendorEditor)
+    await tick()
+    const savedCard = findButton(`Edit Fixture ${category}`)?.closest('article')
+    check(savedCard && !savedCard.querySelector('[aria-label="Invoice details"]'),
+      `A new ${category} card should hide Pending Booking`)
+    click(`Edit Fixture ${category}`, savedCard)
+    const editVendor = document.querySelector('dialog[open]')
+    const invoiceSent = editVendor?.querySelector<HTMLInputElement>('[aria-label="Invoices"] input[type="date"]')
+    check(editVendor && invoiceSent && !editVendor.querySelector('[aria-label="Hotel loyalty points"]'),
+      `${category} should use the same layout when editing`)
+    select('Invoice Status', 'invoiced')
+    check(invoiceSent.value === todayDate, `${category} Invoice Sent should default to today`)
+    setText(invoiceSent, '')
+    click('Save', editVendor)
+    check(editVendor.querySelector('[role="alert"]')?.textContent?.includes('Invoice Sent'),
+      `${category} should require the sent date`)
+    setText(invoiceSent, todayDate)
+    click('Save', editVendor)
+    await tick()
+    check(!document.querySelector('dialog[open]') &&
+      savedPipelineLine?.line_type === type && savedPipelineLine.payment_status === 'invoiced' &&
+      savedCard.querySelector('[aria-label="Invoice details"]')?.textContent?.includes('Invoice StatusInvoiced') &&
+      !savedCard.querySelector('[aria-label="Points figures"]'),
+      `${category} should show the saved invoice with no points row on the card`)
+  }
+  const summaryBooking = {
+    ...priorInvoiceBooking,
+    id: 'summary-mixed',
+    meeting_name: 'Summary with open invoices',
+    booking_status: 'definite' as const,
+    arrival_date: dateInDays(-14),
+    depart_date: dateInDays(-10),
+    can_earn_points: true,
+    line_items: [
+      { ...invoiceLine, id: 'summary-hotel', resort_hotel: 'Cedar Hotel', hotel_flag: 'Hyatt',
+        hotel_points_status: 'contracted_known' as const, payment_status: 'pending_booking' as const,
+        commission_amount: '1100.75', invoice_sent_date: null },
+      { ...invoiceLine, id: 'summary-dmc', line_type: 'dmc' as const, company_name: 'Riviera DMC', resort_hotel: null,
+        payment_status: 'invoiced' as const, commission_amount: '500', invoice_sent_date: dateInDays(-4) },
+      { ...invoiceLine, id: 'summary-points-tbd', resort_hotel: 'Park Hotel', hotel_flag: 'Hilton',
+        hotel_points_status: 'negotiating' as const, payment_status: 'paid' as const, commission_amount: '400' },
+      { ...invoiceLine, id: 'summary-settled', resort_hotel: 'Lake Hotel', hotel_points_status: 'contracted_known' as const,
+        payment_status: 'paid' as const, commission_amount: '200' },
+      { ...invoiceLine, id: 'summary-no-points', resort_hotel: 'Harbor Hotel', hotel_points_status: 'unavailable' as const,
+        payment_status: 'cancelled' as const, commission_amount: '1000' },
+    ],
+    points: [
+      { ...priorInvoiceBooking.points[0], id: 'summary-points', hotel_line_item_id: 'summary-hotel', points: 15000, received: false },
+      { ...priorInvoiceBooking.points[0], id: 'summary-received', hotel_line_item_id: 'summary-settled', points: 7500, received: true },
+    ],
+  }
+  newPipelineBooking = summaryBooking
+  await render('/commissions/summary-mixed', 'Summary with open invoices')
+  const bookingSummary = document.querySelector('[aria-label="Booking summary"]')
+  const [toInvoice, unpaidInvoice] = [...(bookingSummary?.querySelectorAll('[aria-label="Invoice follow-ups"] li') ?? [])]
+  const pointAlerts = bookingSummary?.querySelector('[aria-label="Outstanding points"]')?.textContent
+  check(bookingSummary?.querySelector('[aria-label="Booking lifecycle"]')?.textContent === 'Needs Invoice' &&
+    bookingSummary.textContent?.includes('$2,200.75') &&
+    bookingSummary.querySelectorAll('[aria-label="Invoice follow-ups"] li').length === 2 &&
+    ['Cedar Hotel', '$1,100.75', 'Needs Invoice', '10 days'].every(value => toInvoice?.textContent?.includes(value)) &&
+    ['Riviera DMC', '$500', 'Awaiting Payment', '4 days'].every(value => unpaidInvoice?.textContent?.includes(value)),
+    'The summary should show the lifecycle, total commission, and both unpaid invoice types with their relevant ages')
+  check(pointAlerts && ['Cedar Hotel', 'Hyatt', '15,000 points', 'Park Hotel', 'In negotiations'].every(value => pointAlerts.includes(value)) &&
+    !pointAlerts.includes('Lake Hotel') && !pointAlerts.includes('Harbor Hotel'),
+    'Outstanding points should show each unsettled hotel with its amount or status and omit received or unavailable points')
+  newPipelineBooking = {
+    ...summaryBooking, id: 'summary-awaiting', meeting_name: 'Summary awaiting payment',
+    line_items: summaryBooking.line_items.map(line => line.id === 'summary-hotel'
+      ? { ...line, payment_status: 'invoiced', invoice_sent_date: dateInDays(-2) } : line),
+  }
+  await render('/commissions/summary-awaiting', 'Summary awaiting payment')
+  check(document.querySelector('[aria-label="Booking summary"] [aria-label="Booking lifecycle"]')?.textContent === 'Awaiting Payment' &&
+    document.querySelectorAll('[aria-label="Booking summary"] [aria-label="Invoice follow-ups"] li').length === 2,
+    'Awaiting Payment should keep all unpaid sent invoices in the summary')
+  newPipelineBooking = { ...summaryBooking, id: 'summary-today', meeting_name: 'Summary ending today', depart_date: todayDate }
+  await render('/commissions/summary-today', 'Summary ending today')
+  check(!document.querySelector('[aria-label="Booking summary"] [aria-label="Outstanding points"]') &&
+    !document.querySelector('[aria-label="Booking summary"] [aria-label="Invoice follow-ups"]'),
+    'Follow-ups should remain hidden while the meeting is still operating')
+  commissionApi.getEvent = getBookingEvent
+  commissionApi.updateEvent = updateBookingEvent
+  commissionApi.updateLineItem = updateBookingLine
+  commissionApi.addLineItem = addBookingLine
+  commissionApi.deleteLineItem = deleteBookingLine
+  commissionApi.addEventNote = addBookingNote
+  commissionApi.listEventNotes = listBookingNotes
+  commissionApi.listLineItemNotes = listLineNotes
+  commissionApi.addLineItemNote = addLineNote
   nimbleApi.listAllCompanies = listCompanies
   nimbleApi.listContactsByCompany = lookupCompanyContacts
   commissionApi.createEvent = createEvent
@@ -1055,6 +1965,7 @@ async function run() {
   const homePipelineBookings = [{
     ...data[0], booking_status: 'prospect' as const, arrival_date: dateInDays(16), depart_date: dateInDays(18),
     primary_contact_name: 'Maya Chen', hotels_considered: [hotel('Legacy Selected Grand', 'considered', true)],
+    line_items: [{ ...data[0].line_items[0], resort_hotel: 'Commission Line Hotel' }],
   }, {
     ...data[1], booking_status: 'tentative' as const, arrival_date: dateInDays(24), depart_date: dateInDays(25),
     destinations: [], hotels_considered: [hotel('Candidate Lodge', 'considered')],
@@ -1068,8 +1979,11 @@ async function run() {
     ...data[1], id: 'home-payment', meeting_name: 'Meeting with an unpaid invoice', arrival_date: dateInDays(-60), depart_date: dateInDays(-58),
     line_items: [{ ...data[1].line_items[0], id: 'unpaid-dmc', line_type: 'dmc' as const,
       company_name: 'CONNECT', payment_status: 'invoiced' as const, invoice_sent_date: dateInDays(-28) },
-    { ...data[1].line_items[0], id: 'unpaid-hotel', resort_hotel: 'Fixture Resort',
+    { ...data[1].line_items[0], id: 'unpaid-hotel', resort_hotel: 'Fixture Resort', hotel_flag: 'Hyatt',
+      hotel_points_status: 'contracted_known' as const,
       payment_status: 'invoiced' as const, invoice_sent_date: todayDate }],
+    points: [{ ...data[0].points[0], id: 'home-points', event_id: 'home-payment', hotel_line_item_id: 'unpaid-hotel',
+      points: 12000, received: false }],
   }
   const homeUndatedInvoice = {
     ...homeAwaitingPayment, id: 'home-missing-invoice-date', meeting_name: 'Meeting with no invoice date',
@@ -1077,6 +1991,7 @@ async function run() {
       { ...homeAwaitingPayment.line_items[0], id: 'undated-dmc', company_name: 'AMSTAR', invoice_sent_date: null },
       { ...homeAwaitingPayment.line_items[1], id: 'paid-hotel', resort_hotel: 'Already Paid Hotel', payment_status: 'paid' as const },
     ],
+    points: [],
   }
   commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment, homeUndatedInvoice]
   await render('/dashboard', 'Meeting with an unpaid invoice')
@@ -1086,7 +2001,7 @@ async function run() {
   }), 'Home queue backgrounds should use the shared lifecycle colors')
   const homeSpring = document.querySelector('main a[href="/commissions/spring"]')
   const homeFall = document.querySelector('main a[href="/commissions/fall"]')
-  check(homeSpring?.textContent?.includes('Legacy Selected Grand') && homeFall?.textContent?.includes('Austin, TX') &&
+  check(homeSpring?.textContent?.includes('Commission Line Hotel') && homeFall?.textContent?.includes('Austin, TX') &&
     homeSpring.querySelector('time'), 'The entire pipeline card must link the booking and show its hotel or destination')
   check(!document.querySelector('main .recharts-wrapper') && !document.querySelector('main')?.textContent?.includes('Welcome'),
     'Home must go directly to the operational board')
@@ -1120,9 +2035,15 @@ async function run() {
   }
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
   const newBookingLink = document.querySelector('[aria-label="Invoice follow-ups"] > a[href="/bookings/new"]')
+  const homePoints = document.querySelector('[aria-label="Invoice follow-ups"] [aria-label="Outstanding Points"]')
+  const homeHotelPoints = homePoints?.querySelector('a[href="/commissions/home-payment"]')
+  check(homePoints?.previousElementSibling?.getAttribute('aria-label') === 'Awaiting Payment' &&
+    homeHotelPoints?.textContent?.includes('Fixture Resort · Hyatt') && homeHotelPoints.textContent.includes('12,000 points') &&
+    homePoints.querySelector('header a')?.getAttribute('href') === '/points',
+    'Home should show the matching hotel points and booking link directly below Awaiting Payment')
   check(newBookingLink?.textContent?.trim() === 'Create New Booking' &&
     newBookingLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
-    newBookingLink.previousElementSibling?.getAttribute('aria-label') === 'Awaiting Payment' &&
+    newBookingLink.previousElementSibling === homePoints &&
     newBookingLink.getBoundingClientRect().width === newBookingLink.previousElementSibling.getBoundingClientRect().width,
     'The Create New Booking link must span the right column below Awaiting Payment')
   check(getComputedStyle(newBookingLink).backgroundColor === bookingsCreateColor &&
@@ -1140,10 +2061,11 @@ async function run() {
     })
     return [...document.querySelectorAll('[role="listbox"][aria-label="Matching bookings"] [role="option"]')]
   }
-  for (const query of ['spring summit', 'northstar labs', 'legacy selected grand', 'maya chen']) {
+  for (const query of ['spring summit', 'northstar labs', 'commission line hotel', 'maya chen']) {
     check(searchHome(query).some(option => option.textContent?.includes('Spring summit')), `Booking search did not match ${query}`)
   }
-  check(searchHome('Candidate Lodge').some(option => option.textContent?.includes('Fall summit')), 'Home search did not match a hotel under consideration')
+  check(!searchHome('Candidate Lodge').length && !searchHome('Legacy Selected Grand').length,
+    'Home search should ignore legacy hotel candidates and selections')
   check(searchHome('Fixture Resort').filter(option => option.textContent?.includes('Meeting with an unpaid invoice')).length === 1,
     'Home search must include invoice bookings and list each match once')
   check(searchHome('Maya Chen')[0]?.textContent?.trim().endsWith('In Pipeline') &&
@@ -1160,7 +2082,7 @@ async function run() {
   check(Boolean(homeBookingSearch.getAttribute('aria-activedescendant')), 'Arrow keys should highlight a booking')
   sendSearchKey('Enter')
   await tick()
-  check(!document.querySelector('[aria-label="Invoice follow-ups"]') && document.querySelector('main')?.textContent?.includes('Spring summit'),
+  check(document.querySelector('[aria-label="Booking summary"]') && document.querySelector('main h1')?.textContent === 'Spring summit',
     'Selecting a Home search result should open the booking')
   await fit(1440)
   await render('/invoices?lifecycle=awaiting_payment&test=missing-sent-date', 'Meeting with an unpaid invoice')
@@ -1248,7 +2170,8 @@ async function run() {
   commissionApi.listEvents = async () => [{
     ...data[0], id: 'live-pipeline', meeting_name: 'Live future opportunity', booking_status: 'prospect',
     arrival_date: dateInDays(20), depart_date: dateInDays(23),
-    hotels_considered: [hotel('Selected live hotel', 'winner')],
+    hotels_considered: [hotel('Legacy live hotel', 'winner')],
+    line_items: [{ ...data[0].line_items[0], resort_hotel: 'Commission line live hotel' }],
   }, {
     ...data[1], id: 'live-unbilled', meeting_name: 'Live invoice to send', arrival_date: dateInDays(-8), depart_date: dateInDays(-4),
     line_items: [{ ...data[1].line_items[0], id: 'live-unbilled-line', payment_status: 'upcoming', invoice_sent_date: null }],
@@ -1262,8 +2185,8 @@ async function run() {
     document.querySelector(`main table a[href="${path}"]`)), 'Live preview must link both queues and the pipeline to their actual bookings')
   await chooseHomeDesign('Board + Desk')
   const livePipeline = document.querySelector('[aria-label="Pipeline bookings"]')
-  check(livePipeline?.textContent?.includes('Selected live hotel') && livePipeline?.textContent?.includes('Prospect') &&
-    livePipeline.querySelector('a[href="/commissions/live-pipeline"]'), 'The combined layout must show the selected hotel and link the live booking')
+  check(livePipeline?.textContent?.includes('Commission line live hotel') && livePipeline?.textContent?.includes('Prospect') &&
+    livePipeline.querySelector('a[href="/commissions/live-pipeline"]'), 'The combined layout must show the hotel commission line and link the live booking')
   const pipelineShortcut = document.querySelector<HTMLAnchorElement>('main a[href="/commissions/list?lifecycle=in_pipeline"]')
   check(pipelineShortcut, 'Home lab needs a deep link to the pipeline filter')
   flushSync(() => pipelineShortcut.click())

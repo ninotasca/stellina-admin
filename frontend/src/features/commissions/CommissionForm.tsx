@@ -7,14 +7,17 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
 import { StatusInterstitial, classifyTransition, type InterstitialVariant } from './StatusInterstitial';
 import { BookingStatusSelect } from './BookingStatusSelect';
-import { BookingContactFields, BookingIntakeFields, CONSIDERATION_OPTIONS, bookingIntakeFormClass } from './BookingIntakeFields';
+import { BookingContactFields, BookingIntakeFields, bookingIntakeFormClass } from './BookingIntakeFields';
+import { LINE_TYPE_OPTIONS } from './line-types';
+import { PAYMENT_STATUS_OPTIONS } from './payment-status';
+import { countPlannedLines } from './planned-lines';
 import { CreateBookingAction } from './CreateBookingAction';
 import { PointTypeField } from './PointTypeField';
 import { pointTypeDraft, pointTypeValue, type PointTypeDraft } from './point-types';
-import { nimbleApi, type NimbleCompanyLite, type NimblePersonLite } from '../nimble';
-import { type NimbleSelection, type PickerItem } from '../nimble';
+import { pointsHotelId } from './hotel-points';
+import type { NimbleSelection } from '../nimble';
+import { useBookingContacts } from './useBookingContacts';
 import NoteFeed from './NoteFeed';
-import HotelsConsidered from './HotelsConsidered';
 import CurrencyInput from '../../platform/ui/CurrencyInput';
 import { formatWholeDollars } from '../../platform/ui/currency';
 import type {
@@ -23,7 +26,6 @@ import type {
   CommissionLineItemCreate,
   CommissionNote,
   ConsiderationType,
-  HotelConsidered,
   LineType,
   PaymentStatus,
 } from './types';
@@ -53,15 +55,6 @@ const TONE_BG: Record<Tone, string> = {
   gray: 'bg-gray-50 ring-gray-200',
   darkgray: 'bg-gray-100 ring-gray-300',
 };
-
-const PAYMENT_STATUS_OPTIONS: { value: PaymentStatus; label: string }[] = [
-  { value: 'pending_booking', label: 'Pending Booking' },
-  { value: 'upcoming', label: 'Upcoming' },
-  { value: 'invoiced', label: 'Invoiced' },
-  { value: 'paid', label: 'Paid' },
-  { value: 'on_hold', label: 'On Hold' },
-  { value: 'cancelled', label: 'Cancelled' },
-];
 
 // ---------- Form draft types ----------
 
@@ -163,16 +156,10 @@ const CommissionForm: React.FC = () => {
   const [isTestBooking, setIsTestBooking] = useState(false);
 
   // Server-only data (only meaningful for persisted events)
-  const [hotelsConsidered, setHotelsConsidered] = useState<HotelConsidered[]>([]);
   const [eventNotes, setEventNotes] = useState<CommissionNote[]>([]);
   const [lineItemNotes, setLineItemNotes] = useState<Record<string, CommissionNote[]>>({});
 
-  // Nimble preload
-  const [allCompanies, setAllCompanies] = useState<NimbleCompanyLite[]>([]);
-  const [companiesLoading, setCompaniesLoading] = useState(true);
-  const [companiesUnavailable, setCompaniesUnavailable] = useState(false);
-  const [companyContacts, setCompanyContacts] = useState<NimblePersonLite[]>([]);
-  const [contactsLoading, setContactsLoading] = useState(false);
+  const { companyItems, contactItems, companiesLoading, contactsLoading, companiesUnavailable } = useBookingContacts(company);
 
   const [loading, setLoading] = useState(editing);
   const [saving, setSaving] = useState(false);
@@ -181,6 +168,7 @@ const CommissionForm: React.FC = () => {
   // Track the booking status as it was last saved on the server, so we can
   // detect meaningful transitions on save and trigger an interstitial.
   const priorBookingStatusRef = useRef<BookingStatus | null>(null);
+  const initialPlannedLines = useRef<ReadonlyMap<ConsiderationType, number>>(new Map());
   const initialIsTestBookingRef = useRef(false);
   const [interstitial, setInterstitial] =
     useState<{ variant: InterstitialVariant; targetEventId: string } | null>(null);
@@ -220,6 +208,7 @@ const CommissionForm: React.FC = () => {
         setDepartDate(ev.depart_date || '');
         setDatesFlexible(!!ev.dates_flexible);
         setConsiderations(new Set(ev.considerations || []));
+        initialPlannedLines.current = countPlannedLines(ev.considerations ?? []);
         setPeakRooms(ev.peak_rooms);
         setTotalRNs(ev.total_room_nights);
         setCompany({ id: ev.client_company_id || null, name: ev.client_company_name || '' });
@@ -228,7 +217,6 @@ const CommissionForm: React.FC = () => {
           name: ev.primary_contact_name || '',
           email: ev.primary_contact_email || null,
         });
-        setHotelsConsidered(ev.hotels_considered || []);
         setEventNotes(ev.event_notes || []);
         setLineItems(
           ev.line_items.length === 0 ? [] : ev.line_items.map((li) => liToDraft(li, ev.arrival_date, ev.depart_date))
@@ -236,7 +224,8 @@ const CommissionForm: React.FC = () => {
         setCanEarnPoints(!!ev.can_earn_points);
         setIsTestBooking(!!ev.is_test_booking);
         initialIsTestBookingRef.current = !!ev.is_test_booking;
-        setPointsList((ev.points || []).map((p) => ({
+        const hotelIds = new Set(ev.line_items.filter(line => line.line_type === 'hotel').map(line => line.id));
+        setPointsList((ev.points || []).filter(point => !hotelIds.has(pointsHotelId(point) ?? '')).map(p => ({
           _id: p.id, _persisted: true,
           type: pointTypeDraft(p.point_type),
           notes: p.notes || '',
@@ -251,82 +240,10 @@ const CommissionForm: React.FC = () => {
     })();
   }, [editing, id]);
 
-  // ---------- Nimble preload ----------
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await nimbleApi.listAllCompanies();
-        if (!cancelled) setAllCompanies(data);
-      } catch {
-        if (!cancelled) setCompaniesUnavailable(true);
-      } finally {
-        if (!cancelled) setCompaniesLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    if (!company.id && !company.name) {
-      setCompanyContacts([]);
-      setContactsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      setContactsLoading(true);
-      try {
-        const data = await nimbleApi.listContactsByCompany({
-          company_id: company.id, company: company.id ? null : company.name,
-        });
-        if (!cancelled) setCompanyContacts(data);
-      } catch {
-        if (!cancelled) setCompanyContacts([]);
-      } finally {
-        if (!cancelled) setContactsLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [company.id, company.name]);
-
-  const companyItems: PickerItem[] = allCompanies.map((c) => ({
-    id: c.id, label: c.name, sublabel: [c.industry, c.url || c.domain].filter(Boolean).join(' · '),
-  }));
-  const contactItems: PickerItem[] = companyContacts.map((p) => ({
-    id: p.id, label: p.name, sublabel: [p.title, p.email].filter(Boolean).join(' · '), email: p.email,
-  }));
-
-  // ---------- Hotels considered + event notes ----------
-
-  const reloadHotels = async () => {
-    if (id) setHotelsConsidered(await commissionApi.listHotels(id));
-  };
+  // ---------- Event notes ----------
 
   const reloadEventNotes = async () => {
     if (id) setEventNotes(await commissionApi.listEventNotes(id));
-  };
-
-  const handleAddHotel = async (name: string) => {
-    if (!id) return;
-    await commissionApi.addHotel(id, { name, is_selected: hotelsConsidered.length === 0 });
-    await reloadHotels();
-  };
-
-  const handleSelectHotel = async (hotelId: string) => {
-    await commissionApi.updateHotel(hotelId, { is_selected: true });
-    await reloadHotels();
-  };
-
-  const handleRenameHotel = async (hotelId: string, name: string) => {
-    await commissionApi.updateHotel(hotelId, { name });
-    await reloadHotels();
-  };
-
-  const handleRemoveHotel = async (hotelId: string) => {
-    await commissionApi.deleteHotel(hotelId);
-    await reloadHotels();
   };
 
   const handleAddEventNote = async (body: string) => {
@@ -409,20 +326,6 @@ const CommissionForm: React.FC = () => {
     // Note: we don't auto-uncheck a consideration when its last line item is removed —
     // user may still be considering that category even with no commission line yet.
   }, [lineItems]);
-
-  // Auto-fill hotel line items' vendor from the selected considered hotel
-  useEffect(() => {
-    const selected = hotelsConsidered.find((h) => h.is_selected);
-    if (!selected) return;
-    setLineItems((prev) => prev.map((li) => {
-      if (li.line_type !== 'hotel') return li;
-      // Only auto-fill if blank or matches a previous selected hotel
-      if (!li.company_name || li.company_name.trim() === '') {
-        return { ...li, company_name: selected.name, resort_hotel: selected.name };
-      }
-      return li;
-    }));
-  }, [hotelsConsidered]);
 
   const updateLI = (idx: number, patch: Partial<DraftLineItem>) => {
     setLineItems((prev) => prev.map((li, i) => (i === idx ? { ...li, ...patch } : li)));
@@ -541,7 +444,8 @@ const CommissionForm: React.FC = () => {
         arrival_date: arrivalDate || null,
         depart_date: departDate || null,
         dates_flexible: datesFlexible,
-        considerations: Array.from(considerations),
+        considerations: Array.from(considerations).flatMap(type =>
+          Array<ConsiderationType>(initialPlannedLines.current.get(type) ?? 1).fill(type)),
         peak_rooms: considersHotel ? peakRooms : null,
         total_room_nights: considersHotel ? totalRNs : null,
         client_company_id: company.id,
@@ -573,7 +477,7 @@ const CommissionForm: React.FC = () => {
         const out: CommissionLineItemCreate = {
           line_type: li.line_type,
           company_name: finalCompany,
-          resort_hotel: isHotel ? (li.resort_hotel || li.company_name) : li.resort_hotel,
+          resort_hotel: li.resort_hotel,
           arrival_date: li._arrivalOverride ? li.arrival_date : (arrivalDate || null),
           depart_date: li._departOverride ? li.depart_date : (departDate || null),
           revenue: li.revenue,
@@ -646,6 +550,16 @@ const CommissionForm: React.FC = () => {
     onContactChange={setContact} />;
   const nimbleNotice = companiesUnavailable && <p role="status" className="text-sm text-gray-600">Nimble companies are unavailable. You can enter the company manually.</p>;
 
+  function setNewBookingStartDate(value: string) {
+    setArrivalDate(value);
+    if (!value || departDate) return;
+
+    const end = new Date(`${value}T00:00:00Z`);
+    if (!Number.isFinite(end.getTime())) return;
+    end.setUTCDate(end.getUTCDate() + 3);
+    setDepartDate(end.toISOString().split('T')[0]);
+  }
+
   if (!editing) {
     return (
       <div className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:px-6">
@@ -655,7 +569,7 @@ const CommissionForm: React.FC = () => {
             {nimbleNotice}
             <BookingIntakeFields contactFields={contactFields} arrivalDate={arrivalDate} departDate={departDate}
               destinations={destinations} considerations={considerations} peakRooms={peakRooms} totalRoomNights={totalRNs} nameInput={nameInput} nameConflict={nameConflict}
-              setArrivalDate={setArrivalDate} setDepartDate={setDepartDate}
+              setArrivalDate={setNewBookingStartDate} setDepartDate={setDepartDate}
               setDestinations={setDestinations} toggleConsideration={toggleConsideration}
               setPeakRooms={setPeakRooms} setTotalRoomNights={setTotalRNs}
               setMeetingName={(value) => { setCustomMeetingName(true); setMeetingName(value); }} />
@@ -811,7 +725,7 @@ const CommissionForm: React.FC = () => {
 
               <Field label="Considering">
                 <div className="flex gap-1.5 flex-wrap">
-                  {CONSIDERATION_OPTIONS.map((opt) => {
+                  {LINE_TYPE_OPTIONS.map((opt) => {
                     const on = considerations.has(opt.value);
                     const color = LINE_TYPE_COLOR[opt.value];
                     return (
@@ -904,17 +818,6 @@ const CommissionForm: React.FC = () => {
                 </Field>
               </div>
 
-              <div>
-                <Label>Hotels Being Considered</Label>
-                <HotelsConsidered
-                  hotels={hotelsConsidered}
-                  enabled={true}
-                  onAdd={handleAddHotel}
-                  onSelect={handleSelectHotel}
-                  onRename={handleRenameHotel}
-                  onRemove={handleRemoveHotel}
-                />
-              </div>
             </section>
           )}
 
@@ -945,7 +848,6 @@ const CommissionForm: React.FC = () => {
                   bookingStatus={bookingStatus}
                   eventArrival={arrivalDate}
                   eventDepart={departDate}
-                  selectedHotelName={hotelsConsidered.find((h) => h.is_selected)?.name || null}
                   notes={li._id ? lineItemNotes[li._id] || [] : []}
                   notesLoaded={li._id ? li._id in lineItemNotes : false}
                   onUpdate={(patch) => updateLI(i, patch)}
@@ -1091,7 +993,6 @@ interface LineItemCardProps {
   bookingStatus: BookingStatus;
   eventArrival: string;
   eventDepart: string;
-  selectedHotelName: string | null;
   notes: CommissionNote[];
   notesLoaded: boolean;
   onUpdate: (patch: Partial<DraftLineItem>) => void;
@@ -1110,7 +1011,7 @@ const LINE_TYPE_LABEL: Record<LineType, string> = {
 };
 
 const LineItemCard: React.FC<LineItemCardProps> = ({
-  li, forceOpen, bookingStatus, eventArrival, eventDepart, selectedHotelName,
+  li, forceOpen, bookingStatus, eventArrival, eventDepart,
   notes, notesLoaded, onUpdate, onRemove, onLoadNotes, onAddNote, onEditNote, onDeleteNote,
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -1122,9 +1023,6 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
 
   const arrivalEffective = li._arrivalOverride ? li.arrival_date : (eventArrival || null);
   const departEffective = li._departOverride ? li.depart_date : (eventDepart || null);
-
-  const hotelHint = li.line_type === 'hotel' && selectedHotelName && !li.company_name?.trim()
-    ? `Will use selected hotel: ${selectedHotelName}` : null;
 
   const accent = LINE_TYPE_COLOR[li.line_type];
   // All line items default to expanded; user can collapse manually.
@@ -1215,7 +1113,6 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
                 onChange={(e) => onUpdate({ resort_hotel: e.target.value })}
                 placeholder="e.g., Secrets Cap Cana"
                 className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm" />
-              {hotelHint && <p className="mt-1 text-[11px] text-amber-700">{hotelHint}</p>}
             </Field>
           </div>
         </div>

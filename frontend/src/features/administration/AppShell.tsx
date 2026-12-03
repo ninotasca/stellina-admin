@@ -4,13 +4,14 @@ import { BrandMark } from '../authentication'
 import { NEW_BOOKING_PATH } from '../commissions'
 import { AccountMenu } from './AccountMenu'
 import { applyTheme, storedDarkTheme } from '../../platform/ui/theme'
+import { INVOICE_ICON_PATH } from '../../platform/ui/icon-paths'
 
 const icons = {
   home: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   commission: 'M12 2v20m5-15c0-4-10-4-10 0s10 3 10 7-10 4-10 0',
   hotel: 'M4 21V4h12v17m0-11h4v11M2 21h20M8 8h1m3 0h1m-5 4h1m3 0h1m-5 4h1m3 0h1',
   lifecycle: 'M8 5h12M8 12h12m-12 7h12M4 5h.01M4 12h.01M4 19h.01',
-  invoice: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6m-6 4h6m-6 4h3',
+  invoice: INVOICE_ICON_PATH,
   abacus: 'M3 4h18v16H3z M8 4v16m8-16v16m-2-9h4m-12 5h4m-4-8h4',
   people: 'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m16 0v-2a4 4 0 0 0-3-4M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm3-4a4 4 0 0 1 0 8',
   lab: 'M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4L12 3zm7 12v6m-3-3h6',

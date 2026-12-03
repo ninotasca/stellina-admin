@@ -6,6 +6,7 @@ import { commissionApi } from '../commissions/index';
 import type { HotelResponseView, RFPWithDetails } from './types';
 import type { CommissionEventWithLineItems } from '../commissions/index';
 
+import { formatEnteredDollars } from '../../platform/ui/currency';
 import { parseLocalDate } from '../../platform/ui/date';
 
 const fmtDate = (v?: string | null) =>
@@ -231,7 +232,7 @@ const ResponseComparison: React.FC = () => {
                           const resp = r.room_night_responses.find((x) => x.room_night_id === rn.id);
                           return (
                             <td key={r.invitation_id} className="px-4 py-3 text-sm">
-                              {resp?.single_rate ? `$${resp.single_rate.toFixed(2)}` : '-'}
+                              {resp?.single_rate ? formatEnteredDollars(resp.single_rate) : '-'}
                             </td>
                           );
                         })}
@@ -244,7 +245,7 @@ const ResponseComparison: React.FC = () => {
                           const resp = r.room_night_responses.find((x) => x.room_night_id === rn.id);
                           return (
                             <td key={r.invitation_id} className="px-4 py-3 text-sm">
-                              {resp?.double_rate ? `$${resp.double_rate.toFixed(2)}` : '-'}
+                              {resp?.double_rate ? formatEnteredDollars(resp.double_rate) : '-'}
                             </td>
                           );
                         })}
@@ -300,7 +301,7 @@ const ResponseComparison: React.FC = () => {
                           const resp = r.meeting_room_responses.find((x) => x.meeting_room_id === mr.id);
                           return (
                             <td key={r.invitation_id} className="px-4 py-3 text-sm">
-                              {resp?.setup_fee_per_person ? `$${resp.setup_fee_per_person.toFixed(2)}` : '-'}
+                              {resp?.setup_fee_per_person ? formatEnteredDollars(resp.setup_fee_per_person) : '-'}
                             </td>
                           );
                         })}

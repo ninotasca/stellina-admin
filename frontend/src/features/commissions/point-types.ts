@@ -1,4 +1,6 @@
-export const POINT_TYPE_OPTIONS = ['Marriott', 'Hyatt', 'Hilton', 'IHG', 'Preferred', 'Other'] as const;
+export const POINT_TYPE_OPTIONS = [
+  'Marriott', 'Hyatt', 'Hilton', 'IHG', 'Preferred', 'Accor', 'Wyndham', 'Choice', 'Best Western', 'Other',
+] as const;
 
 export type PointTypeOption = typeof POINT_TYPE_OPTIONS[number];
 export type PointTypeDraft = { selection: PointTypeOption | ''; custom: string };

@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BOOKING_LIFECYCLE_STAGES, CreateBookingAction } from '../commissions'
+import { BOOKING_LIFECYCLE_STAGES, CreateBookingAction, outstandingPointsLabel } from '../commissions'
 import { formatDate } from '../../platform/ui/date'
 import { formatWholeDollars } from '../../platform/ui/currency'
-import { homeQueue, homeQueueStage, type HomeItem, type UpcomingHomeBooking } from './home-work'
+import { homeQueue, homeQueueStage, type HomeItem, type HomePointsBooking, type UpcomingHomeBooking } from './home-work'
 
 const dateFormat = { month: 'short', day: 'numeric', year: 'numeric' } as const
 const cardClass = 'block w-full rounded-lg border border-gray-200 bg-white p-3 text-left hover:border-brand-500 focus-visible:border-brand-500'
@@ -79,8 +79,31 @@ function InvoiceCardDetails({ item }: { item: HomeItem }) {
   </>
 }
 
-export default function HomeBoard({ items, upcoming, inspect, bookingSearch }: {
-  items: HomeItem[]; upcoming: UpcomingHomeBooking[]; inspect?: (item: HomeItem) => void; bookingSearch?: ReactNode
+function OutstandingPointsCard({ booking }: { booking: HomePointsBooking }) {
+  return <HomeCard record={booking}>
+    <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+      <span className="min-w-0 break-words">
+        {booking.context && <span className="block font-semibold text-gray-900">{booking.context}</span>}
+        <span className="block text-sm font-medium text-brand-700">{booking.title}</span>
+      </span>
+      <time dateTime={booking.date ?? undefined} className="whitespace-nowrap text-xs text-gray-600">
+        Ended {formatDate(booking.date, dateFormat)}
+      </time>
+    </span>
+    <span className="mt-2 block space-y-1 border-t border-gray-100 pt-2">
+      {booking.points.map(point => <span key={point.id} className="flex flex-wrap justify-between gap-x-3 text-sm">
+        <span className="min-w-0 break-words">
+          {point.name}{point.flag && <span className="text-xs text-gray-600"> · {point.flag}</span>}
+        </span>
+        <span className="ml-auto text-right font-semibold">{outstandingPointsLabel(point)}</span>
+      </span>)}
+    </span>
+  </HomeCard>
+}
+
+export default function HomeBoard({ items, upcoming, outstandingPoints = [], inspect, bookingSearch }: {
+  items: HomeItem[]; upcoming: UpcomingHomeBooking[]; outstandingPoints?: HomePointsBooking[];
+  inspect?: (item: HomeItem) => void; bookingSearch?: ReactNode
 }) {
   const pipeline = items.filter(item => item.queue === 'in_pipeline')
   const attention = ['needs_invoice', 'awaiting_payment'] as const
@@ -111,6 +134,11 @@ export default function HomeBoard({ items, upcoming, inspect, bookingSearch }: {
         {upcoming.length ? <ul className="space-y-2">{upcoming.map(item => <li key={item.eventId}>
           <HomeCard record={item}><BookingCardDetails item={item} /></HomeCard>
         </li>)}</ul> : <p className="text-sm text-gray-600">No booked meetings are coming up.</p>}
+      </QueueSection>}
+      {outstandingPoints.length > 0 && <QueueSection title="Outstanding Points" color="#b45309" href="/points" linkLabel="See all points">
+        <ul className="space-y-2">{outstandingPoints.map(booking => <li key={booking.eventId}>
+          <OutstandingPointsCard booking={booking} />
+        </li>)}</ul>
       </QueueSection>}
       <CreateBookingAction fullWidth />
     </div>

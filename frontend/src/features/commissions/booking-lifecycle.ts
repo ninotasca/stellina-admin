@@ -109,6 +109,18 @@ function calendarDay(value: string | null): number | null {
   return timestamp
 }
 
+export function calendarDaysSince(value: string | null, today: Date): number | null {
+  const day = calendarDay(value)
+  if (day === null) return null
+  const currentDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  return (currentDay - day) / DAY_MS
+}
+
+export function canInvoiceBooking(booking: Pick<LifecycleBooking, 'booking_status' | 'depart_date'>, today = new Date()): boolean {
+  const age = calendarDaysSince(booking.depart_date, today)
+  return booking.booking_status === 'definite' && age !== null && age > 0
+}
+
 export function bookingLifecycleStage(booking: LifecycleBooking, today: Date): BookingLifecycleStage {
   const { booking_status: status, arrival_date, depart_date, line_items } = booking
   if (status === 'cancelled' || status === 'lost') return 'lost'

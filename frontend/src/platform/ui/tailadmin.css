@@ -10,6 +10,25 @@
 .ta-crm-drawer::backdrop { background: rgb(15 23 42 / 55%); }
 .ta-lab-dialog { width: min(38rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); border-radius: 1rem; }
 .ta-lab-dialog::backdrop { background: rgb(15 23 42 / 55%); }
+.ta-lab-dialog-prominent {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  width: min(46rem, calc(100% - 2rem));
+  max-width: none;
+  height: fit-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  @apply border border-gray-200 bg-white text-gray-900 shadow-2xl;
+}
+.ta-lab-dialog-prominent::backdrop { background: rgb(15 23 42 / 72%); }
+html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
+.ta-lab-dialog-heading {
+  @apply sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-5 py-4 sm:px-7 sm:py-5;
+}
+.dark .ta-shell .ta-lab-dialog-prominent { border-color: #344054; }
+.dark .ta-shell .ta-lab-dialog-heading { background-color: #1d2939; border-color: #344054; }
 .ta-wordmark { display: block; position: relative; width: clamp(5.5rem, 18vw, 6.5rem); aspect-ratio: 1.85; }
 .ta-wordmark img { position: absolute; width: 108%; max-width: none; inset: -5% auto auto -4%; clip-path: polygon(0 0, 100% 0, 100% 86%, 28% 86%, 28% 100%, 0 100%); filter: brightness(0) saturate(100%) invert(28%) sepia(19%) saturate(663%) hue-rotate(146deg) brightness(97%); }
 .ta-main > * { min-width: 0; }
@@ -27,6 +46,48 @@
 }
 .ta-primary { @apply inline-flex min-h-10 items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50; }
 .ta-panel { @apply min-w-0 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5; }
+.ta-booking-notes-layout { container: ta-booking-layout / inline-size; }
+.ta-panel.ta-card-notes-sidebar {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 60;
+  width: min(24rem, 100%);
+  height: 100dvh;
+  border-radius: 0;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 18%);
+}
+.ta-card-notes:not([hidden]) { display: flex; flex-direction: column; max-height: 100%; height: 100%; }
+@container ta-booking-layout (min-width: 62rem) {
+  .ta-booking-columns:has(> .ta-card-notes-sidebar:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(17rem, 21rem);
+    grid-template-rows: max-content auto;
+  }
+  .ta-booking-columns:has(> .ta-card-notes-sidebar:not([hidden])) > .ta-booking-heading {
+    grid-column: 1 / span 2;
+  }
+  .ta-panel.ta-card-notes-sidebar {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    position: relative;
+    inset: var(--ta-comments-offset, 0) auto auto;
+    z-index: auto;
+    width: auto;
+    height: auto;
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+  }
+  .ta-card-notes:not([hidden]) { height: auto; max-height: calc(var(--ta-comments-height, 100dvh - 7rem) - 2px); }
+}
+.ta-note-feed { container: ta-note-feed / inline-size; }
+@container ta-note-feed (max-width: 15rem) {
+  .ta-note-entry { @apply grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 p-2; }
+  .ta-note-entry-actions { @apply col-start-2 justify-self-end; }
+}
+.ta-card-notes .ta-note-entry { @apply grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5; }
+.ta-card-notes .ta-note-entry-content { display: contents; }
+.ta-card-notes .ta-note-entry-meta { @apply col-start-2 row-start-1; }
+.ta-card-notes .ta-note-entry-actions { @apply col-start-3 row-start-1; }
+.ta-card-notes .ta-note-entry-body { @apply col-span-full row-start-2 mt-0; }
 .ta-panel.ta-lifecycle-card { background-color: color-mix(in srgb, var(--ta-lifecycle-accent) 10%, white); }
 .dark .ta-shell .ta-lifecycle-card { background-color: color-mix(in srgb, var(--ta-lifecycle-accent) 20%, #101828); }
 .ta-shell :where(a, button, input, select, textarea, summary):focus-visible,

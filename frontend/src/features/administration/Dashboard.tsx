@@ -2,15 +2,19 @@ import { useMemo } from 'react'
 import { BookingQuickSearch, useCommissionEvents } from '../commissions'
 import { ViewState } from '../../platform/ui'
 import HomeBoard from './HomeBoard'
-import { homeWork, upcomingHomeBookings } from './home-work'
+import { homeOutstandingPoints, homeWork, upcomingHomeBookings } from './home-work'
 
 export default function Dashboard() {
   const resource = useCommissionEvents()
   const today = new Date().setHours(0, 0, 0, 0)
-  const { items, upcoming } = useMemo(() => {
+  const { items, upcoming, outstandingPoints } = useMemo(() => {
     const events = resource.data ?? []
     const date = new Date(today)
-    return { items: homeWork(events, date), upcoming: upcomingHomeBookings(events, date) }
+    return {
+      items: homeWork(events, date),
+      upcoming: upcomingHomeBookings(events, date),
+      outstandingPoints: homeOutstandingPoints(events, date),
+    }
   }, [resource.data, today])
 
   return <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
@@ -18,7 +22,8 @@ export default function Dashboard() {
     {resource.error
       ? <ViewState kind="unavailable" title="Home could not load booking and invoice data"
           action={<button type="button" onClick={resource.refetch}>Try again</button>} />
-      : resource.data ? <HomeBoard items={items} upcoming={upcoming} bookingSearch={<BookingQuickSearch bookings={resource.data} />} />
+      : resource.data ? <HomeBoard items={items} upcoming={upcoming} outstandingPoints={outstandingPoints}
+        bookingSearch={<BookingQuickSearch bookings={resource.data} />} />
         : <ViewState kind="loading" title="Loading bookings and invoices" />}
   </div>
 }

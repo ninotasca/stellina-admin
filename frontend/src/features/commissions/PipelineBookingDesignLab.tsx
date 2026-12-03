@@ -4,7 +4,7 @@ import { BookingLabDialog } from './BookingLabDialog'
 import type { NimbleSelection } from '../nimble'
 import { BookingContactFields, BookingIntakeFields, bookingIntakeFormClass } from './BookingIntakeFields'
 import { BookingStatusSelect } from './BookingStatusSelect'
-import { LineTypeBadge } from './LineTypeBadge'
+import { BookingDetailsCard } from './BookingDetailsCard'
 import { StatusInterstitial, classifyTransition, type InterstitialVariant } from './StatusInterstitial'
 import type { BookingStatus, ConsiderationType } from './types'
 
@@ -38,8 +38,6 @@ const sampleIntake: Intake = {
   company: 'Northstar Labs', contact: 'Maya Chen', meeting: 'Leadership Retreat',
   start: '2027-04-12', end: '2027-04-15', flexible: true, destinations: ['Scottsdale, AZ'], considering: ['hotel', 'dmc'], peakRooms: null, totalRoomNights: null,
 }
-const dateDisplay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-const formatDate = (date: string) => date ? dateDisplay.format(new Date(date)) : ''
 const tasks = [
   { id: 'attendance', label: 'Confirm room count with Maya', detail: 'Needed before requesting final rates' },
   { id: 'proposal', label: 'Follow up on the second hotel proposal', detail: 'Waiting for Canyon Ridge to respond' },
@@ -58,56 +56,6 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   return <section className="ta-panel space-y-3">
     <h3 className="font-semibold">{title}</h3>
     {children}
-  </section>
-}
-
-const intakeIcons = {
-  company: 'M3 21h18M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M9 7h.01M15 7h.01M9 11h.01M15 11h.01M10 21v-5h4v5',
-  contact: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2',
-  dates: 'M8 3v4m8-4v4M4 10h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
-  destination: 'M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Zm-5 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
-  considering: 'M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 3h8v4H8zM8 12h8m-8 4h8',
-}
-
-function IntakeRow({ icon, label, children }: { icon: keyof typeof intakeIcons; label: string; children: ReactNode }) {
-  return <div className="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-3">
-    <dt className="flex h-6 items-center justify-center">
-      <span className="sr-only">{label}</span>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
-        strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px] text-gray-500">
-        <path d={intakeIcons[icon]} />
-      </svg>
-    </dt>
-    <dd className="min-w-0 break-words font-medium">{children}</dd>
-  </div>
-}
-
-function IntakeCard({ intake, onEdit }: { intake: Intake; onEdit: () => void }) {
-  const dates = [formatDate(intake.start), formatDate(intake.end)].filter(Boolean).join(' – ')
-  return <section aria-label="Booking details" className="ta-panel space-y-4">
-    <dl className="grid gap-4 text-base leading-6">
-      <IntakeRow icon="company" label="Company"><span className="text-lg font-semibold">{intake.company}</span></IntakeRow>
-      <IntakeRow icon="contact" label="Primary Contact">{intake.contact || '—'}</IntakeRow>
-      <IntakeRow icon="dates" label="Meeting Dates">
-        {dates || '—'}{intake.flexible && <span className="block text-sm font-normal text-gray-600">Flexible dates</span>}
-      </IntakeRow>
-      <IntakeRow icon="destination" label="Destination">{intake.destinations.join(' · ') || '—'}</IntakeRow>
-      <IntakeRow icon="considering" label="Considering">
-        <span className="flex min-h-6 flex-wrap items-center gap-1.5">{intake.considering.length
-          ? intake.considering.map(type => <LineTypeBadge type={type} key={type} />)
-          : '—'}</span>
-      </IntakeRow>
-    </dl>
-    <footer className="flex justify-end border-t border-gray-200 pt-2">
-      <button type="button" className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm text-gray-600 hover:text-brand-700 hover:underline"
-        aria-label="Edit booking details" onClick={onEdit}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
-          strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-          <path d="m14 6 4 4M4 20l4.2-.8L20 7.4 16.6 4 4.8 15.8 4 20Z" />
-        </svg>
-        Edit
-      </button>
-    </footer>
   </section>
 }
 
@@ -251,7 +199,7 @@ export default function PipelineBookingDesignLab() {
       </header>
       <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="grid min-w-0 gap-4 md:sticky md:top-24">
-          <IntakeCard intake={intake} onEdit={() => setEditing(true)} />
+          <BookingDetailsCard intake={intake} onEdit={() => setEditing(true)} />
           {concept.key === 'timeline' && renderPanel('actions')}
         </div>
         <div role="group" aria-label="Booking work" className="grid min-w-0 gap-4">

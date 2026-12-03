@@ -2,7 +2,7 @@ export type BookingStatus = 'prospect' | 'tentative' | 'definite' | 'on_hold' | 
 export type LineType = 'hotel' | 'dmc' | 'air' | 'other';
 export type ConsiderationType = 'hotel' | 'dmc' | 'air' | 'other';
 export type PaymentStatus = 'pending_booking' | 'upcoming' | 'invoiced' | 'paid' | 'on_hold' | 'cancelled';
-export type NoteParentType = 'event' | 'line_item';
+export type NoteParentType = 'event' | 'line_item' | 'hotel' | 'hotel_points';
 
 export type HotelStatus = 'considered' | 'no_longer_considered' | 'winner';
 
@@ -52,6 +52,8 @@ export interface CommissionNote {
   created_at: string;
 }
 
+export type HotelPointsStatus = 'unavailable' | 'undetermined' | 'negotiating' | 'contracted_tbd' | 'contracted_known';
+
 export interface CommissionLineItem {
   id: string;
   event_id: string;
@@ -63,6 +65,9 @@ export interface CommissionLineItem {
   revenue: string | null;
   commission_pct: string | null;
   commission_amount: string | null;
+  total_contract_value?: string | null;
+  hotel_flag?: string | null;
+  hotel_points_status?: HotelPointsStatus | null;
   payment_status: PaymentStatus;
   invoice_sent_date: string | null;
   paid_date: string | null;
@@ -79,12 +84,17 @@ export interface CommissionLineItemCreate {
   revenue?: string | null;
   commission_pct?: string | null;
   commission_amount?: string | null;
+  total_contract_value?: string | null;
+  hotel_flag?: string | null;
+  hotel_points_status?: HotelPointsStatus | null;
+  hotel_points?: CommissionPointsCreate & { request_id: string };
   payment_status?: PaymentStatus;
   invoice_sent_date?: string | null;
   paid_date?: string | null;
 }
 
 export interface CommissionEvent {
+  estimated_commission?: string | null;
   id: string;
   meeting_name: string;
   booking_status: BookingStatus;
@@ -112,6 +122,7 @@ export interface CommissionEvent {
 export interface CommissionPoints {
   id: string;
   event_id: string;
+  hotel_line_item_id?: string | null;
   point_type: string;
   notes: string;
   points: number | null;
@@ -135,6 +146,10 @@ export interface CommissionPointsUpdate {
 }
 
 export interface CommissionPointsRow extends CommissionPoints {
+  point_record_id?: string | null;
+  hotel_flag?: string | null;
+  hotel_property?: string | null;
+  hotel_points_status?: HotelPointsStatus | null;
   event_meeting_name: string;
   event_arrival_date: string | null;
   event_depart_date: string | null;
@@ -170,6 +185,7 @@ export interface CommissionEventCreate {
 }
 
 export interface CommissionEventUpdate {
+  estimated_commission?: string | null;
   meeting_name?: string;
   booking_status?: BookingStatus;
   destination?: string | null;

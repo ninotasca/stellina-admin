@@ -4,6 +4,16 @@ const USD_WHOLE_DOLLARS = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 0,
 });
 
+const USD_ENTERED_DOLLARS = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  roundingMode: 'floor',
+} as Intl.NumberFormatOptions);
+
+/** Show cents on entered amounts only when the cents are nonzero. */
+export const formatEnteredDollars = (amount: number): string =>
+  USD_ENTERED_DOLLARS.format(amount).replace(/\.00$/, '');
+
 /** Format a dollar amount without cents, always rounding down first. */
 export const formatWholeDollars = (amount: number): string =>
   USD_WHOLE_DOLLARS.format(Math.floor(amount));

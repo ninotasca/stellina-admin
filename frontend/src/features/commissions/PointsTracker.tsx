@@ -5,6 +5,8 @@ import { commissionApi } from './api';
 import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
+import { HOTEL_POINTS_STATUS_LABEL, pointsReceiptStatus } from './hotel-points';
+import { LineNotes, useLineNotes } from './LineNotes';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import { STAGE_COLOR } from './status-colors';
 import type { CommissionPointsRow } from './types';
@@ -19,24 +21,16 @@ const statuses = {
 type PointsStatus = keyof typeof statuses;
 const statusOrder: PointsStatus[] = ['received', 'pending', 'outstanding'];
 const defaultStatuses: PointsStatus[] = ['pending', 'outstanding'];
-const pointTypeOptions = POINT_TYPE_OPTIONS.map(value => ({ value, label: value }));
-
-function pointsStatus(row: CommissionPointsRow, todayStart: number): PointsStatus {
-  if (row.received) return 'received';
-  return row.event_depart_date && parseLocalDate(row.event_depart_date).getTime() < todayStart
-    ? 'outstanding'
-    : 'pending';
-}
+const hotelFlagOptions = POINT_TYPE_OPTIONS.map(value => ({ value, label: value }));
 
 const fmtDate = (v: string | null | undefined): string => {
   if (!v) return '—';
   return parseLocalDate(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
 };
 
-const fmtPoints = (n: number | null): string => {
-  if (n == null) return '—';
-  return n.toLocaleString('en-US');
-};
+function pointsAmountLabel(row: CommissionPointsRow) {
+  return row.points?.toLocaleString('en-US') ?? HOTEL_POINTS_STATUS_LABEL[row.hotel_points_status ?? 'undetermined'];
+}
 
 const PointsTracker: React.FC = () => {
   const navigate = useNavigate();
@@ -55,7 +49,10 @@ const PointsTracker: React.FC = () => {
     (async () => {
       try {
         const data = await commissionApi.listAllPoints();
-        if (!cancelled) setRows(data.map(row => ({ ...row, point_type: pointTypeValue(pointTypeDraft(row.point_type)) })));
+        if (!cancelled) setRows(data.filter(row => row.hotel_points_status !== 'unavailable').map(row => ({
+          ...row,
+          hotel_flag: pointTypeValue(pointTypeDraft(row.hotel_flag || row.point_type)),
+        })));
       } catch (err: any) {
         if (!cancelled) setError(getApiErrorMessage(err, 'Failed to load points'));
       } finally {
@@ -67,9 +64,10 @@ const PointsTracker: React.FC = () => {
 
   const todayStart = new Date().setHours(0, 0, 0, 0);
   const filtered = useMemo(() => {
-    return rows.map(row => ({ ...row, status: pointsStatus(row, todayStart) })).filter((r) => {
+    const today = new Date(todayStart);
+    return rows.map(row => ({ ...row, status: pointsReceiptStatus(row.received, row.event_depart_date, today) })).filter((r) => {
       if (!statusFilter.has(r.status)) return false;
-      const { selection } = pointTypeDraft(r.point_type);
+      const { selection } = pointTypeDraft(r.hotel_flag ?? '');
       return typeFilter === null || (selection !== '' && typeFilter.has(selection));
     });
   }, [rows, typeFilter, statusFilter, todayStart]);
@@ -82,8 +80,11 @@ const PointsTracker: React.FC = () => {
       switch (sortKey) {
         case 'meeting': cmp = a.event_meeting_name.localeCompare(b.event_meeting_name); break;
         case 'end':     return compareDates(a.event_depart_date, b.event_depart_date, sortDir);
-        case 'type':    cmp = (a.point_type || '').localeCompare(b.point_type || ''); break;
-        case 'points':  cmp = (a.points ?? -1) - (b.points ?? -1); break;
+        case 'type':    cmp = (a.hotel_flag || '').localeCompare(b.hotel_flag || ''); break;
+        case 'points':  cmp = a.points == null && b.points == null
+          ? pointsAmountLabel(a).localeCompare(pointsAmountLabel(b))
+          : (a.points ?? -1) - (b.points ?? -1);
+          break;
         case 'status':  cmp = statuses[a.status].priority - statuses[b.status].priority; break;
       }
       return cmp * dir;
@@ -118,7 +119,7 @@ const PointsTracker: React.FC = () => {
               return next;
             }),
           }))} advancedActive={typeFilter !== null}
-            advanced={<CollectionFilter label="Point Type" options={pointTypeOptions} selected={typeFilter} onChange={setTypeFilter} />}
+            advanced={<CollectionFilter label="Hotel Flag" options={hotelFlagOptions} selected={typeFilter} onChange={setTypeFilter} />}
             onClear={() => { setTypeFilter(null); setStatusFilter(new Set(defaultStatuses)); }} />
         </section>
 
@@ -129,7 +130,7 @@ const PointsTracker: React.FC = () => {
         ) : sorted.length === 0 ? (
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-500">
             {rows.length === 0
-              ? "No points yet. Toggle 'I can earn points' on a booking to start tracking."
+              ? 'No points to track yet.'
               : 'No entries match these filters.'}
           </div>
         ) : (
@@ -139,7 +140,7 @@ const PointsTracker: React.FC = () => {
                   <tr role="row">
                     <SortHeader active={sortKey === 'meeting'}  dir={sortDir} onClick={() => onSort('meeting')}>Booking Name</SortHeader>
                     <SortHeader active={sortKey === 'end'}      dir={sortDir} onClick={() => onSort('end')}>Meeting End</SortHeader>
-                    <SortHeader active={sortKey === 'type'}     dir={sortDir} onClick={() => onSort('type')}>Point Type</SortHeader>
+                    <SortHeader active={sortKey === 'type'}     dir={sortDir} onClick={() => onSort('type')}>Hotel Flag</SortHeader>
                     <SortHeader right active={sortKey === 'points'}   dir={sortDir} onClick={() => onSort('points')}>Number of Points</SortHeader>
                     <SortHeader active={sortKey === 'status'} dir={sortDir} onClick={() => onSort('status')}>Status</SortHeader>
                     <th scope="col" role="columnheader">Notes</th>
@@ -155,10 +156,11 @@ const PointsTracker: React.FC = () => {
                         >
                           {r.event_meeting_name}
                         </button>
+                        {r.hotel_property && <div className="text-xs text-gray-600">{r.hotel_property}</div>}
                       </td>
                       <td role="cell" data-label="Meeting End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(r.event_depart_date)}</td>
-                      <td role="cell" data-label="Point Type" className="px-3 py-2 text-gray-700">{r.point_type || <em className="text-gray-400">—</em>}</td>
-                      <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{fmtPoints(r.points)}</td>
+                      <td role="cell" data-label="Hotel Flag" className="px-3 py-2 text-gray-700">{r.hotel_flag || <em className="text-gray-400">—</em>}</td>
+                      <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{pointsAmountLabel(r)}</td>
                       <td role="cell" data-label="Status" className="px-3 py-2">
                         <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${statuses[r.status].badge}`}
                           style={r.status === 'received' ? { backgroundColor: STAGE_COLOR.paid } : undefined}>
@@ -166,7 +168,12 @@ const PointsTracker: React.FC = () => {
                         </span>
                       </td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
-                        {r.notes?.trim() ? <NotesButton count={1} onOpen={() => setSelected(r)} /> : (
+                        {r.hotel_line_item_id ? (
+                          <button type="button" aria-haspopup="dialog"
+                            aria-label={`Points comments for ${r.hotel_property || r.event_meeting_name}`}
+                            className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700"
+                            onClick={() => setSelected(r)}>Comments</button>
+                        ) : r.notes?.trim() ? <NotesButton count={1} onOpen={() => setSelected(r)} /> : (
                           <button type="button" aria-haspopup="dialog" aria-label={`Add points note for ${r.event_meeting_name}`}
                             title="Add points note" className="min-h-8 min-w-8 rounded text-gray-500 hover:bg-gray-50 hover:text-brand-700"
                             onClick={() => setSelected(r)}>—</button>
@@ -179,7 +186,9 @@ const PointsTracker: React.FC = () => {
           </TableFrame>
         )}
       </div>
-      {selected && (
+      {selected?.hotel_line_item_id ? (
+        <HotelPointsComments key={selected.id} row={selected} lineId={selected.hotel_line_item_id} onClose={() => setSelected(null)} />
+      ) : selected && (
         <PointNotesDialog key={selected.id} row={selected} onClose={() => setSelected(null)}
           onSaved={notes => {
             setRows(previous => previous.map(row => row.id === selected.id ? { ...row, notes } : row));
@@ -189,6 +198,14 @@ const PointsTracker: React.FC = () => {
     </div>
   );
 };
+
+function HotelPointsComments({ row, lineId, onClose }: { row: CommissionPointsRow; lineId: string; onClose: () => void }) {
+  const notes = useLineNotes(lineId, 'points');
+  return <NotesDialog label="Points comments" title={row.hotel_property || row.event_meeting_name}
+    details={row.hotel_flag ?? undefined} onClose={onClose}>
+    <LineNotes lineId={lineId} scope="points" notes={notes} savedPointNotes={row.notes?.trim() ? [row] : []} />
+  </NotesDialog>;
+}
 
 function PointNotesDialog({ row, onClose, onSaved }: {
   row: CommissionPointsRow;
@@ -207,7 +224,7 @@ function PointNotesDialog({ row, onClose, onSaved }: {
     setSaving(true);
     setError(null);
     try {
-      const saved = await commissionApi.updatePoint(row.id, { notes: draft.trim() });
+      const saved = await commissionApi.updatePoint(row.point_record_id ?? row.id, { notes: draft.trim() });
       onSaved(saved.notes);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Could not save the points note. Please try again.'));
@@ -216,7 +233,7 @@ function PointNotesDialog({ row, onClose, onSaved }: {
     }
   }
 
-  return <NotesDialog label="Points notes" title={row.event_meeting_name} details={row.point_type}
+  return <NotesDialog label="Points notes" title={row.event_meeting_name} details={row.hotel_flag ?? undefined}
     onClose={onClose} busy={saving}>
     {editing ? <form className="space-y-3" onSubmit={save}>
       <label className="ta-field">Point note

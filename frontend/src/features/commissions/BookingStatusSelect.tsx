@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BookingStatus } from './types';
 
 const BOOKING_STATUS_OPTIONS: { value: BookingStatus; label: string; color: string; description: string }[] = [
@@ -19,27 +19,32 @@ const badgeTones: Record<BookingStatus, string> = {
   lost: 'border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200',
 };
 
-export function BookingStatusSelect({ value, onChange, variant = 'field' }: {
+export function BookingStatusSelect({ value, onChange, variant = 'field', align = 'end', disabled = false, trailingAction }: {
   value: BookingStatus;
   onChange: (value: BookingStatus) => void;
   variant?: 'field' | 'badge';
+  align?: 'start' | 'end';
+  disabled?: boolean;
+  trailingAction?: ReactNode;
 }) {
   const isBadge = variant === 'badge';
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const actionRef = useRef<HTMLDivElement>(null);
   const current = BOOKING_STATUS_OPTIONS.find((o) => o.value === value) || BOOKING_STATUS_OPTIONS[0];
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!containerRef.current?.contains(target) || actionRef.current?.contains(target)) setOpen(false);
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
   }, []);
 
   return (
-    <div className="relative" ref={containerRef} onKeyDown={(event) => {
+    <div className={trailingAction ? 'relative flex items-center gap-2' : 'relative'} ref={containerRef} onKeyDown={(event) => {
       if (open && event.key === 'Escape') {
         event.stopPropagation();
         setOpen(false);
@@ -51,6 +56,7 @@ export function BookingStatusSelect({ value, onChange, variant = 'field' }: {
         ref={triggerRef}
         aria-label={`Booking Status: ${current.label}`}
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         className={isBadge
           ? `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${badgeTones[value]}`
@@ -64,9 +70,10 @@ export function BookingStatusSelect({ value, onChange, variant = 'field' }: {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
+      {trailingAction && <div ref={actionRef}>{trailingAction}</div>}
       {open && (
-        <ul className={`absolute z-30 mt-1 overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg ${
-          isBadge ? 'right-0 w-64 max-w-[calc(100vw-2rem)]' : 'w-full max-w-xs'
+        <ul className={`absolute top-full z-30 mt-1 overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg ${
+          isBadge ? `${align === 'start' ? 'left-0' : 'right-0'} w-64 max-w-[calc(100vw-3rem)]` : 'w-full max-w-xs'
         }`}>
           {BOOKING_STATUS_OPTIONS.map((opt) => (
             <li key={opt.value}>

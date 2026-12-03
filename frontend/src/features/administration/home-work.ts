@@ -1,6 +1,6 @@
 import {
   BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, bookingLocation, invoiceParty, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
-  type CommissionEventWithLineItems,
+  outstandingBookingPoints, type CommissionEventWithLineItems, type OutstandingPointsEntry,
 } from '../commissions'
 import { dateOrder } from '../../platform/ui/TailAdmin'
 
@@ -34,6 +34,21 @@ export type HomeItem = {
 }
 
 export type UpcomingHomeBooking = Pick<HomeItem, 'title' | 'context' | 'location' | 'date'> & { eventId: string }
+
+export type HomePointsBooking = Pick<HomeItem, 'title' | 'context' | 'date'> & {
+  eventId: string
+  points: OutstandingPointsEntry[]
+}
+
+export function homeOutstandingPoints(events: CommissionEventWithLineItems[], today: Date): HomePointsBooking[] {
+  return events.flatMap(event => {
+    const points = outstandingBookingPoints(event, today)
+    return points.length ? [{
+      eventId: event.id, title: event.meeting_name, context: event.client_company_name ?? '',
+      date: event.depart_date, points,
+    }] : []
+  }).sort((a, b) => dateOrder(a.date) - dateOrder(b.date) || a.title.localeCompare(b.title))
+}
 
 const awaitingInvoice = new Set<HomeQueue>(['needs_invoice'])
 const dayMillis = 86_400_000

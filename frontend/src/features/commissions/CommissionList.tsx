@@ -1,5 +1,7 @@
 import { BookingLifecycleDot } from './BookingLifecycleDot';
 import { LineTypeBadge } from './LineTypeBadge';
+import { compareLineTypes, LINE_TYPE_OPTIONS } from './line-types';
+import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_OPTIONS } from './payment-status';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -43,15 +45,6 @@ const PAYMENT_STATUS_BADGE: Record<PaymentStatus, string> = {
   cancelled: 'bg-red-100 text-red-700',
 };
 
-const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
-  pending_booking: 'Pending Booking',
-  upcoming: 'Upcoming',
-  invoiced: 'Invoiced',
-  paid: 'Paid',
-  on_hold: 'On Hold',
-  cancelled: 'Cancelled',
-};
-
 const BOOKING_STATUS_OPTIONS: { value: BookingStatus; label: string }[] = [
   { value: 'definite', label: 'Definite' },
   { value: 'tentative', label: 'Tentative' },
@@ -59,22 +52,6 @@ const BOOKING_STATUS_OPTIONS: { value: BookingStatus; label: string }[] = [
   { value: 'on_hold', label: 'On Hold' },
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'lost', label: 'Lost' },
-];
-
-const LINE_TYPE_OPTIONS: { value: LineType; label: string }[] = [
-  { value: 'hotel', label: 'Hotel' },
-  { value: 'dmc', label: 'DMC' },
-  { value: 'air', label: 'Air' },
-  { value: 'other', label: 'Other' },
-];
-
-const PAYMENT_STATUS_OPTIONS: { value: PaymentStatus; label: string }[] = [
-  { value: 'pending_booking', label: 'Pending Booking' },
-  { value: 'upcoming', label: 'Upcoming' },
-  { value: 'invoiced', label: 'Invoiced' },
-  { value: 'paid', label: 'Paid' },
-  { value: 'on_hold', label: 'On Hold' },
-  { value: 'cancelled', label: 'Cancelled' },
 ];
 
 const fmtMoney = (v: string | number | null | undefined): string => {
@@ -249,7 +226,7 @@ const CommissionList: React.FC = () => {
         if (paymentSel !== null && !paymentSel.has(line.payment_status)) return false;
         if (yearSel !== null && (!line.arrival_date || !yearSel.has(String(new Date(line.arrival_date).getUTCFullYear())))) return false;
         return !query || matchesBookingLineSearch(query, bookingText, line);
-      });
+      }).sort(compareLineTypes);
       const matchesBookingWithoutLines = !event.line_items.length && !hasLineFilters &&
         bookingText.includes(query);
       return lines.length || matchesBookingWithoutLines ? [{ event, lines }] : [];
