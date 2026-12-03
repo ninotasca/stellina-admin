@@ -166,7 +166,11 @@ const PointsTracker: React.FC = () => {
                         </span>
                       </td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
-                        <NotesButton count={r.notes?.trim() ? 1 : 0} onOpen={() => setSelected(r)} />
+                        {r.notes?.trim() ? <NotesButton count={1} onOpen={() => setSelected(r)} /> : (
+                          <button type="button" aria-haspopup="dialog" aria-label={`Add points note for ${r.event_meeting_name}`}
+                            title="Add points note" className="min-h-8 min-w-8 rounded text-gray-500 hover:bg-gray-50 hover:text-brand-700"
+                            onClick={() => setSelected(r)}>—</button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -176,16 +180,62 @@ const PointsTracker: React.FC = () => {
         )}
       </div>
       {selected && (
-        <NotesDialog label="Points notes" title={selected.event_meeting_name} details={selected.point_type}
-          onClose={() => setSelected(null)}>
-          <p className="whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-gray-50/60 p-4 text-sm leading-6 text-gray-800">
-            {selected.notes}
-          </p>
-        </NotesDialog>
+        <PointNotesDialog key={selected.id} row={selected} onClose={() => setSelected(null)}
+          onSaved={notes => {
+            setRows(previous => previous.map(row => row.id === selected.id ? { ...row, notes } : row));
+            setSelected(null);
+          }} />
       )}
     </div>
   );
 };
 
+function PointNotesDialog({ row, onClose, onSaved }: {
+  row: CommissionPointsRow;
+  onClose: () => void;
+  onSaved: (notes: string) => void;
+}) {
+  const [editing, setEditing] = useState(!row.notes?.trim());
+  const [draft, setDraft] = useState(row.notes ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = draft.trim() !== (row.notes ?? '').trim();
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!changed || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await commissionApi.updatePoint(row.id, { notes: draft.trim() });
+      onSaved(saved.notes);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not save the points note. Please try again.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <NotesDialog label="Points notes" title={row.event_meeting_name} details={row.point_type}
+    onClose={onClose} busy={saving}>
+    {editing ? <form className="space-y-3" onSubmit={save}>
+      <label className="ta-field">Point note
+        <textarea className="ta-control w-full resize-y" rows={5} value={draft} disabled={saving}
+          onChange={event => setDraft(event.target.value)} />
+      </label>
+      {error && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{error}</p>}
+      <div className="flex justify-end">
+        <button type="submit" className="ta-primary" disabled={!changed || saving}>{saving ? 'Saving…' : 'Save note'}</button>
+      </div>
+    </form> : <div className="space-y-3">
+      <p className="whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-gray-50/60 p-4 text-sm leading-6 text-gray-800">
+        {row.notes}
+      </p>
+      <div className="flex justify-end">
+        <button type="button" className="ta-control" onClick={() => setEditing(true)}>Edit note</button>
+      </div>
+    </div>}
+  </NotesDialog>;
+}
 
 export default PointsTracker;

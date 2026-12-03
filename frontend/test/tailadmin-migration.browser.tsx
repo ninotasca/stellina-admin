@@ -591,11 +591,29 @@ async function run() {
   }
   await checkNotesDialog('Invoice follow-up')
 
+  const setText = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
+    field.focus()
+    flushSync(() => { setter.call(field, text); field.dispatchEvent(new Event('input', { bubbles: true })) })
+    flushSync(() => field.blur())
+  }
   await render('/points', 'Spring summit')
   check(!document.querySelector('[aria-label="Points filters"] input[type="search"]'), 'Points still has a search field')
   check(document.querySelector('thead')?.textContent?.includes('Meeting End') &&
     !document.querySelector('thead')?.textContent?.includes('Start Date'), 'Points must show only Meeting End')
   await checkNotesDialog('Double rewards offered')
+  click('View 1 note')
+  await tick()
+  const viewPointNote = document.querySelector('dialog[open]')
+  check(viewPointNote, 'The Points Tracker note dialog did not reopen')
+  click('Edit note', viewPointNote)
+  const trackedNoteInput = viewPointNote.querySelector('textarea')
+  check(trackedNoteInput?.value === 'Double rewards offered', 'The tracker should prefill the saved points note')
+  setText(trackedNoteInput, 'Updated from Points Tracker')
+  click('Save note', viewPointNote)
+  await tick()
+  check(lastPointPatch?.notes === 'Updated from Points Tracker', 'The tracker should persist edited points notes')
+  await checkNotesDialog('Updated from Points Tracker')
   check(document.querySelector('[data-label="Point Type"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
   const statusFor = (booking: string) => [...document.querySelectorAll('tbody tr')]
@@ -611,10 +629,23 @@ async function run() {
     'The Received chip must match the Commission Tracker Paid color')
   click('Received', pointsFilters)
   check(statusFor('Fall summit') === 'Received', 'Received should take precedence over the end date')
-  check(noteCells().some(cell => cell.textContent === '—' && !cell.querySelector('button')),
-    'Points entries without notes must show a dash')
+  const emptyPointNotes = findButton('Add points note for Undated meeting')
+  check(emptyPointNotes?.textContent === '—', 'Points entries without notes should still show a dash')
+  click('Add points note for Undated meeting')
+  await tick()
+  const addPointNote = document.querySelector('dialog[open]')
+  check(addPointNote, 'The blank Points Tracker note dialog did not open')
+  const blankNoteInput = addPointNote.querySelector('textarea')
+  check(blankNoteInput?.value === '', 'An empty note should open a blank editor')
+  setText(blankNoteInput, 'New points follow-up')
+  click('Save note', addPointNote)
+  await tick()
+  const newlyNotedRow = findButton('Undated meeting')?.closest('tr')
+  check(lastPointPatch?.notes === 'New points follow-up' && newlyNotedRow && findButton('View 1 note', newlyNotedRow),
+    'Saving the first note should replace the dash with the view action')
   if (!pointsFilters.querySelector('[aria-label="Advanced filter options"]')) click('Advanced filters', pointsFilters)
-  const typeFilter = pointsFilters.querySelector('[aria-label="Advanced filter options"] .ta-multi')!
+  const typeFilter = pointsFilters.querySelector('[aria-label="Advanced filter options"] .ta-multi')
+  check(typeFilter, 'The Points Tracker advanced filters did not open')
   typeFilter.querySelector('summary')?.click()
   click('Select no Point Type', typeFilter)
   const setTypeFilter = (name: string) => flushSync(() =>
@@ -645,18 +676,13 @@ async function run() {
   select('Point Type', 'Other')
   const customType = [...document.querySelectorAll('label')].find(label => label.textContent === 'Other point type name')?.querySelector('input')
   check(customType, 'Other did not display a field for a custom name')
-  const setText = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
-    field.focus()
-    flushSync(() => { setter.call(field, text); field.dispatchEvent(new Event('input', { bubbles: true })) })
-    flushSync(() => field.blur())
-  }
   setText(customType, 'Custom loyalty club')
   await tick()
   check(lastPointPatch?.point_type === 'Custom loyalty club', 'Inline edit did not save the custom point type')
-  const pointsNotes = [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent === 'Notes')?.querySelector('textarea')
+  const pointsNotes = [...document.querySelectorAll('label')].find(label => label.querySelector('span')?.textContent === 'Point note')?.querySelector('textarea')
   check(pointsNotes?.value === 'Double rewards offered', 'Existing points notes did not populate the editor')
   setText(pointsNotes, 'Confirmed the offer')
+  click('Save point note')
   await tick()
   check(lastPointPatch?.notes === 'Confirmed the offer', 'Inline edit did not save points notes')
   click('Use dark theme')

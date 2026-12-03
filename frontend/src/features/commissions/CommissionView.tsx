@@ -612,7 +612,7 @@ const CommissionView: React.FC = () => {
         </section>
 
         {/* Points */}
-        {event.can_earn_points && (
+        {(event.can_earn_points || Boolean(event.points?.length)) && (
           <PointsModule
             points={event.points || []}
             onAdd={async () => {
@@ -2035,6 +2035,8 @@ const PointRow: React.FC<{
 }> = ({ point, onUpdate, onRemove }) => {
   const [typeDraft, setTypeDraft] = useState(() => pointTypeDraft(point.point_type));
   const [notesDraft, setNotesDraft] = useState(point.notes || '');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [pointsDraft, setPointsDraft] = useState<number | null>(point.points);
 
   useEffect(() => { setTypeDraft(pointTypeDraft(point.point_type)); }, [point.point_type]);
@@ -2047,6 +2049,20 @@ const PointRow: React.FC<{
       onFailure?.();
     });
   };
+
+  const noteChanged = notesDraft.trim() !== (point.notes ?? '').trim();
+  async function saveNote() {
+    if (!noteChanged || savingNote) return;
+    setSavingNote(true);
+    setNoteError(null);
+    try {
+      await onUpdate(point.id, { notes: notesDraft.trim() });
+    } catch (err) {
+      setNoteError(getApiErrorMessage(err, 'Could not save the points note. Please try again.'));
+    } finally {
+      setSavingNote(false);
+    }
+  }
 
   return (
     <div className="rounded-lg border border-gray-200 p-3">
@@ -2077,13 +2093,16 @@ const PointRow: React.FC<{
           className="justify-self-start text-sm text-gray-600 hover:text-red-600 sm:mt-8">Remove</button>
       </div>
       <label className="ta-field mt-3">
-        <span>Notes</span>
-        <textarea className="ta-control" rows={2} value={notesDraft} onChange={e => setNotesDraft(e.target.value)}
-          onBlur={() => {
-            const notes = notesDraft.trim();
-            if (notes !== (point.notes || '')) save({ notes }, () => setNotesDraft(point.notes || ''));
-          }} />
+        <span>Point note</span>
+        <textarea className="ta-control" rows={2} value={notesDraft} disabled={savingNote}
+          placeholder="Add a note for this points entry" onChange={e => setNotesDraft(e.target.value)} />
       </label>
+      {noteError && <p className="mt-2 text-sm text-red-700 dark:text-red-300" role="alert">{noteError}</p>}
+      <div className="mt-2 flex justify-end">
+        <button type="button" className="ta-control" disabled={!noteChanged || savingNote} onClick={saveNote}>
+          {savingNote ? 'Saving…' : 'Save point note'}
+        </button>
+      </div>
     </div>
   );
 };
