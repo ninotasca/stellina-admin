@@ -696,8 +696,6 @@ async function run() {
   const airChoice = findButton('Air', newBookingForm)
   check(hotelChoice?.getAttribute('aria-pressed') === 'true' && hotelChoice.style.backgroundColor &&
     airChoice?.getAttribute('aria-pressed') === 'false' && !airChoice.style.backgroundColor, 'Only Hotel should start selected and colored')
-  click('Air', newBookingForm)
-  check(airChoice.getAttribute('aria-pressed') === 'true' && airChoice.style.backgroundColor, 'Selecting Air should color it')
   const formInput = (selector: string) => {
     const input = newBookingForm.querySelector<HTMLInputElement>(selector)
     check(input, `Missing new booking input: ${selector}`)
@@ -713,6 +711,18 @@ async function run() {
   await tick()
   pickNimbleResult(formInput('#booking-contact'), 'Fixture Contact')
   check(contactCompanyId === 'nimble-company', 'Primary Contact is not looking up the selected Nimble company')
+  const roomField = (name: string) => [...newBookingForm.querySelectorAll('label')]
+    .find(label => label.textContent?.trim() === name)?.querySelector('input')
+  click('Hotel', newBookingForm)
+  check(!roomField('Peak Rooms') && !roomField('Total Room Nights'), 'Room counts should be hidden when Hotel is off')
+  click('Hotel', newBookingForm)
+  const peakRoomInput = roomField('Peak Rooms')
+  const roomNightInput = roomField('Total Room Nights')
+  check(peakRoomInput && roomNightInput, 'Selecting Hotel should show both room counts')
+  setText(peakRoomInput, '75')
+  setText(roomNightInput, '220')
+  click('Air', newBookingForm)
+  check(airChoice.getAttribute('aria-pressed') === 'true' && airChoice.style.backgroundColor, 'Selecting Air should color it')
   const newBookingStartDate = formInput('input[aria-label="Meeting start date"]')
   const endDate = formInput('input[aria-label="Meeting end date"]')
   const meetingName = formInput('#booking-meeting-name')
@@ -721,8 +731,30 @@ async function run() {
   setText(endDate, '2027-09-01')
   check(findButton('Create Booking', newBookingForm)?.disabled, 'A reversed date range should block creation')
   setText(endDate, '2027-09-06')
-  flushSync(() => formInput('fieldset input[type="checkbox"]').click())
+  check(!newBookingForm.querySelector('fieldset input[type="checkbox"]'), 'New Booking should not ask whether dates are flexible')
   setText(formInput('input[placeholder="e.g. Cancún, Mexico"]'), 'Cancún, Mexico')
+  click('Add destination', newBookingForm)
+  setText(formInput('input[aria-label="Destination 2"]'), 'Playa del Carmen, Mexico')
+  click('Add destination', newBookingForm)
+  setText(formInput('input[aria-label="Destination 3"]'), 'Remove this city')
+  const originalConfirm = window.confirm
+  let confirmedRemoval = false
+  let confirmationCount = 0
+  window.confirm = () => { confirmationCount++; return confirmedRemoval }
+  try {
+    click('Remove destination 3', newBookingForm)
+    check(formInput('input[aria-label="Destination 3"]').value === 'Remove this city', 'Cancel should keep the destination')
+    confirmedRemoval = true
+    click('Remove destination 3', newBookingForm)
+    check(!newBookingForm.querySelector('input[aria-label="Destination 3"]'), 'Confirmed removal should delete the destination row')
+    click('Add destination', newBookingForm)
+    click('Remove destination 3', newBookingForm)
+    check(confirmationCount === 2 && !newBookingForm.querySelector('input[aria-label="Destination 3"]'),
+      'Removing a blank destination should skip confirmation')
+  } finally {
+    window.confirm = originalConfirm
+  }
+  click('Add destination', newBookingForm)
   click('Create Booking', newBookingForm)
   await tick()
   check(newBookingForm.querySelector('#booking-name-error')?.textContent?.includes('already exists') &&
@@ -736,8 +768,9 @@ async function run() {
   const savedBooking = submittedBookings[1]
   check(savedBooking?.booking_status === 'prospect' && savedBooking.meeting_name === 'Fixture Company Sales Meeting' &&
     savedBooking.client_company_id === 'nimble-company' && savedBooking.primary_contact_id === 'nimble-person' &&
-    savedBooking.destinations?.join('|') === 'Cancún, Mexico' && savedBooking.destination === 'Cancún, Mexico' &&
-    savedBooking.dates_flexible === true && savedBooking.arrival_date === '2027-09-03' &&
+    savedBooking.destinations?.join('|') === 'Cancún, Mexico|Playa del Carmen, Mexico' && savedBooking.destination === 'Cancún, Mexico' &&
+    savedBooking.peak_rooms === 75 && savedBooking.total_room_nights === 220 &&
+    savedBooking.dates_flexible === false && savedBooking.arrival_date === '2027-09-03' &&
     savedBooking.line_items?.map(line => line.line_type).join(',') === 'hotel,air',
     'The creation request lost one or more booking details')
   nimbleApi.listAllCompanies = listCompanies
@@ -880,9 +913,9 @@ async function run() {
   const editIntakeDialog = document.querySelector('dialog[open]')
   const intakeCompany = editIntakeDialog?.querySelector<HTMLInputElement>('#booking-company')
   check(editIntakeDialog && intakeCompany, 'Edit should open intake in a separate dialog')
-  const editLabels = Array.from(editIntakeDialog.querySelector('form')!.children).slice(0, 6)
+  const editLabels = Array.from(editIntakeDialog.querySelector('form')!.children).slice(0, 7)
     .map(field => field.firstElementChild?.textContent?.trim()).join('|')
-  check(editLabels === 'Company *|Primary Contact|Meeting Dates|Destination|Considering|Meeting Name *',
+  check(editLabels === 'Company *|Primary Contact|Meeting Dates|Destination|Considering|Peak Rooms|Meeting Name *',
     'Workbench edit fields should follow the New Booking field order')
   setText(intakeCompany, 'Northstar Events')
   click('Save demo details', editIntakeDialog)

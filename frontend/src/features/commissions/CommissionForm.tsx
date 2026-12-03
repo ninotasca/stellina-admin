@@ -514,8 +514,7 @@ const CommissionForm: React.FC = () => {
     if (v) { setError(v); return; }
     setSaving(true);
     try {
-      const destination = destinationDraft.trim();
-      const savedDestinations = editing ? destinations : destination ? [destination] : [];
+      const savedDestinations = editing ? destinations : destinations.map(value => value.trim()).filter(Boolean);
       const eventBody: {
         meeting_name: string;
         booking_status: BookingStatus;
@@ -654,10 +653,11 @@ const CommissionForm: React.FC = () => {
         <form className={`ta-panel sm:!p-7 ${bookingIntakeFormClass}`} onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-6">
             {nimbleNotice}
-            <BookingIntakeFields contactFields={contactFields} arrivalDate={arrivalDate} departDate={departDate} datesFlexible={datesFlexible}
-              destinationDraft={destinationDraft} considerations={considerations} nameInput={nameInput} nameConflict={nameConflict}
-              setArrivalDate={setArrivalDate} setDepartDate={setDepartDate} setDatesFlexible={setDatesFlexible}
-              setDestinationDraft={setDestinationDraft} toggleConsideration={toggleConsideration}
+            <BookingIntakeFields contactFields={contactFields} arrivalDate={arrivalDate} departDate={departDate}
+              destinations={destinations} considerations={considerations} peakRooms={peakRooms} totalRoomNights={totalRNs} nameInput={nameInput} nameConflict={nameConflict}
+              setArrivalDate={setArrivalDate} setDepartDate={setDepartDate}
+              setDestinations={setDestinations} toggleConsideration={toggleConsideration}
+              setPeakRooms={setPeakRooms} setTotalRoomNights={setTotalRNs}
               setMeetingName={(value) => { setCustomMeetingName(true); setMeetingName(value); }} />
 
             {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}

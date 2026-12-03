@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { NimbleTypeahead, type NimbleSelection, type PickerItem } from '../nimble';
 import { LINE_TYPE_COLOR } from './LineTypeBadge';
 import type { ConsiderationType } from './types';
@@ -63,53 +63,80 @@ interface IntakeFieldsProps {
   contactFields: ReactNode;
   arrivalDate: string;
   departDate: string;
-  datesFlexible: boolean;
-  destinationDraft: string;
+  destinations: string[];
   considerations: ReadonlySet<ConsiderationType>;
+  peakRooms: number | null;
+  totalRoomNights: number | null;
   nameInput: string;
   nameConflict?: boolean;
   setArrivalDate: (value: string) => void;
   setDepartDate: (value: string) => void;
-  setDatesFlexible: (value: boolean) => void;
-  setDestinationDraft: (value: string) => void;
+  setDestinations: (value: string[]) => void;
   toggleConsideration: (value: ConsiderationType) => void;
+  setPeakRooms: (value: number | null) => void;
+  setTotalRoomNights: (value: number | null) => void;
   setMeetingName: (value: string) => void;
 }
 
 export function BookingIntakeFields({
-  contactFields, arrivalDate, departDate, datesFlexible, destinationDraft, considerations, nameInput, nameConflict,
-  setArrivalDate, setDepartDate, setDatesFlexible, setDestinationDraft, toggleConsideration, setMeetingName,
+  contactFields, arrivalDate, departDate, destinations, considerations, peakRooms, totalRoomNights, nameInput, nameConflict,
+  setArrivalDate, setDepartDate, setDestinations, toggleConsideration, setPeakRooms, setTotalRoomNights, setMeetingName,
 }: IntakeFieldsProps) {
+  const destinationId = useId();
+  const destinationRows = destinations.length ? destinations : [''];
   const datesReversed = Boolean(arrivalDate && departDate && departDate < arrivalDate);
   return <>
     {contactFields}
 
     <fieldset className="min-w-0">
       <legend className="mb-1.5 text-base font-medium text-gray-700">Meeting Dates</legend>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="grid min-w-0 flex-[1_1_14rem] grid-cols-2 gap-2">
-          <input type="date" aria-label="Meeting start date" className="ta-control w-full px-2"
-            value={arrivalDate} onChange={(event) => setArrivalDate(event.target.value)} />
-          <input type="date" aria-label="Meeting end date" className="ta-control w-full px-2"
-            aria-invalid={datesReversed} aria-describedby={datesReversed ? 'booking-date-error' : undefined}
-            value={departDate} onChange={(event) => setDepartDate(event.target.value)} />
-        </div>
-        <label className="inline-flex min-h-11 shrink-0 items-center gap-2 text-base">
-          <input type="checkbox" className="accent-brand-700" checked={datesFlexible}
-            onChange={(event) => setDatesFlexible(event.target.checked)} />
-          Flexible?
-        </label>
+      <div className="grid grid-cols-2 gap-2">
+        <input type="date" aria-label="Meeting start date" className="ta-control w-full px-2"
+          value={arrivalDate} onChange={(event) => setArrivalDate(event.target.value)} />
+        <input type="date" aria-label="Meeting end date" className="ta-control w-full px-2"
+          aria-invalid={datesReversed} aria-describedby={datesReversed ? 'booking-date-error' : undefined}
+          value={departDate} onChange={(event) => setDepartDate(event.target.value)} />
       </div>
       {datesReversed && <p id="booking-date-error" role="alert" className="mt-1 text-sm text-red-700 dark:text-red-300">
         The end date must be on or after the start date.
       </p>}
     </fieldset>
 
-    <label className="ta-field">
-      <span>Destination</span>
-      <input className="ta-control w-full" placeholder="e.g. Cancún, Mexico" value={destinationDraft}
-        onChange={(event) => setDestinationDraft(event.target.value)} />
-    </label>
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="text-base font-medium text-gray-700">Destination</legend>
+      {destinationRows.map((value, index) => (
+        <div key={index} className="flex items-center gap-2">
+          <input id={`${destinationId}-${index}`} aria-label={index === 0 ? 'Destination' : `Destination ${index + 1}`}
+            className="ta-control w-full" placeholder={index === 0 ? 'e.g. Cancún, Mexico' : 'Another destination'} value={value}
+            onChange={(event) => setDestinations(destinationRows.map((row, i) => i === index ? event.target.value : row))} />
+          {index === 0 ? (
+            <button type="button" className="ta-icon-button !h-11 !w-11" aria-label="Add destination" title="Add destination"
+              onClick={() => {
+                setDestinations([...destinationRows, '']);
+                const newInput = `${destinationId}-${destinationRows.length}`;
+                requestAnimationFrame(() => document.getElementById(newInput)?.focus());
+              }}>
+              <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+          ) : (
+            <button type="button" className="ta-icon-button !h-11 !w-11 hover:text-red-700 dark:hover:text-red-300"
+              aria-label={`Remove destination ${index + 1}`} title="Remove destination"
+              onClick={() => {
+                const destination = value.trim();
+                if (!destination || window.confirm(`Remove "${destination}" from this booking?`)) {
+                  setDestinations(destinationRows.filter((_, i) => i !== index));
+                }
+              }}>
+              <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" />
+              </svg>
+            </button>
+          )}
+        </div>
+      ))}
+    </fieldset>
 
     <fieldset>
       <legend className="mb-1.5 text-base font-medium text-gray-700">Considering</legend>
@@ -125,6 +152,21 @@ export function BookingIntakeFields({
         })}
       </div>
     </fieldset>
+
+    {considerations.has('hotel') && (
+      <div className="grid grid-cols-2 gap-2">
+        <label className="ta-field">
+          Peak Rooms
+          <input type="number" min={0} className="ta-control w-full" value={peakRooms ?? ''}
+            onChange={event => setPeakRooms(event.target.value === '' ? null : event.target.valueAsNumber)} />
+        </label>
+        <label className="ta-field">
+          Total Room Nights
+          <input type="number" min={0} className="ta-control w-full" value={totalRoomNights ?? ''}
+            onChange={event => setTotalRoomNights(event.target.value === '' ? null : event.target.valueAsNumber)} />
+        </label>
+      </div>
+    )}
 
     <div className="ta-field">
       <label htmlFor="booking-meeting-name">Meeting Name *</label>

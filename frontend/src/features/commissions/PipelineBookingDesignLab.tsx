@@ -29,12 +29,14 @@ type Intake = {
   start: string
   end: string
   flexible: boolean
-  destination: string
+  destinations: string[]
   considering: ConsiderationType[]
+  peakRooms: number | null
+  totalRoomNights: number | null
 }
 const sampleIntake: Intake = {
   company: 'Northstar Labs', contact: 'Maya Chen', meeting: 'Leadership Retreat',
-  start: '2027-04-12', end: '2027-04-15', flexible: true, destination: 'Scottsdale, AZ', considering: ['hotel', 'dmc'],
+  start: '2027-04-12', end: '2027-04-15', flexible: true, destinations: ['Scottsdale, AZ'], considering: ['hotel', 'dmc'], peakRooms: null, totalRoomNights: null,
 }
 const dateDisplay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 const formatDate = (date: string) => date ? dateDisplay.format(new Date(date)) : ''
@@ -89,7 +91,7 @@ function IntakeCard({ intake, onEdit }: { intake: Intake; onEdit: () => void }) 
       <IntakeRow icon="dates" label="Meeting Dates">
         {dates || '—'}{intake.flexible && <span className="block text-sm font-normal text-gray-600">Flexible dates</span>}
       </IntakeRow>
-      <IntakeRow icon="destination" label="Destination">{intake.destination || '—'}</IntakeRow>
+      <IntakeRow icon="destination" label="Destination">{intake.destinations.join(' · ') || '—'}</IntakeRow>
       <IntakeRow icon="considering" label="Considering">
         <span className="flex min-h-6 flex-wrap items-center gap-1.5">{intake.considering.length
           ? intake.considering.map(type => <LineTypeBadge type={type} key={type} />)
@@ -130,16 +132,20 @@ function EditIntake({ intake, onSave, onCancel }: { intake: Intake; onSave: (int
     event.preventDefault()
     if (canSave) {
       onSave({ ...draft, company: company.name.trim(), contact: contact.name.trim(),
-        meeting: draft.meeting.trim(), destination: draft.destination.trim() })
+        peakRooms: draft.considering.includes('hotel') ? draft.peakRooms : null,
+        totalRoomNights: draft.considering.includes('hotel') ? draft.totalRoomNights : null,
+        meeting: draft.meeting.trim(), destinations: draft.destinations.map(value => value.trim()).filter(Boolean) })
     }
   }}>
-    <BookingIntakeFields contactFields={contactFields} arrivalDate={draft.start} departDate={draft.end} datesFlexible={draft.flexible}
-      destinationDraft={draft.destination} considerations={new Set(draft.considering)} nameInput={draft.meeting}
+    <BookingIntakeFields contactFields={contactFields} arrivalDate={draft.start} departDate={draft.end}
+      destinations={draft.destinations} considerations={new Set(draft.considering)}
+      peakRooms={draft.peakRooms} totalRoomNights={draft.totalRoomNights} nameInput={draft.meeting}
       setArrivalDate={value => update('start', value)} setDepartDate={value => update('end', value)}
-      setDatesFlexible={value => update('flexible', value)} setDestinationDraft={value => update('destination', value)}
+      setDestinations={value => update('destinations', value)}
       toggleConsideration={type => update('considering', draft.considering.includes(type)
         ? draft.considering.filter(item => item !== type)
         : [...draft.considering, type])}
+      setPeakRooms={value => update('peakRooms', value)} setTotalRoomNights={value => update('totalRoomNights', value)}
       setMeetingName={value => update('meeting', value)} />
     <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-5">
       <button type="button" className="ta-control !min-h-11 !text-base" onClick={onCancel}>Cancel</button>
