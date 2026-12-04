@@ -4,6 +4,7 @@ export const LINE_TYPE_COLOR: Record<LineType, string> = {
   hotel: '#a14a20',
   dmc: '#4f46e5',
   air: '#0369a1',
+  cruise: '#0f766e',
   other: '#475569',
 }
 

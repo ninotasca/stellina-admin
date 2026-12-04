@@ -8,7 +8,7 @@ import { commissionApi } from './api';
 import { StatusInterstitial, classifyTransition, type InterstitialVariant } from './StatusInterstitial';
 import { BookingStatusSelect } from './BookingStatusSelect';
 import { BookingContactFields, BookingIntakeFields, bookingIntakeFormClass } from './BookingIntakeFields';
-import { LINE_TYPE_OPTIONS } from './line-types';
+import { LINE_TYPE_LABEL, LINE_TYPE_OPTIONS, LINE_TYPE_ORDER } from './line-types';
 import { PAYMENT_STATUS_OPTIONS } from './payment-status';
 import { countPlannedLines } from './planned-lines';
 import { CreateBookingAction } from './CreateBookingAction';
@@ -31,6 +31,15 @@ import type {
 } from './types';
 
 const TEST_BOOKINGS_ENABLED = publicConfig.switches.includeTestBookings;
+
+function suggestedBookingEndDate(start: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return '';
+  const end = new Date(`${start}T00:00:00Z`);
+  if (!Number.isFinite(end.getTime()) || end.toISOString().slice(0, 10) !== start) return '';
+  end.setUTCDate(end.getUTCDate() + 3);
+  const next = end.toISOString().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(next) ? next : '';
+}
 
 // ---------- Considerations & line types ----------
 
@@ -139,6 +148,7 @@ const CommissionForm: React.FC = () => {
   const [destinations, setDestinations] = useState<string[]>([]);
   const [destinationDraft, setDestinationDraft] = useState('');
   const [arrivalDate, setArrivalDate] = useState('');
+  const defaultedDeparture = useRef<string | null>(null);
   const [departDate, setDepartDate] = useState('');
   const [datesFlexible, setDatesFlexible] = useState(false);
   const [considerations, setConsiderations] = useState<Set<ConsiderationType>>(new Set(['hotel']));
@@ -418,6 +428,8 @@ const CommissionForm: React.FC = () => {
     setSaving(true);
     try {
       const savedDestinations = editing ? destinations : destinations.map(value => value.trim()).filter(Boolean);
+      const savedDeparture = editing || (departDate && departDate !== defaultedDeparture.current)
+        ? departDate : suggestedBookingEndDate(arrivalDate);
       const eventBody: {
         meeting_name: string;
         booking_status: BookingStatus;
@@ -442,7 +454,7 @@ const CommissionForm: React.FC = () => {
         destinations: savedDestinations,
         destination: savedDestinations[0] || null,
         arrival_date: arrivalDate || null,
-        depart_date: departDate || null,
+        depart_date: savedDeparture || null,
         dates_flexible: datesFlexible,
         considerations: Array.from(considerations).flatMap(type =>
           Array<ConsiderationType>(initialPlannedLines.current.get(type) ?? 1).fill(type)),
@@ -479,7 +491,7 @@ const CommissionForm: React.FC = () => {
           company_name: finalCompany,
           resort_hotel: li.resort_hotel,
           arrival_date: li._arrivalOverride ? li.arrival_date : (arrivalDate || null),
-          depart_date: li._departOverride ? li.depart_date : (departDate || null),
+          depart_date: li._departOverride ? li.depart_date : (savedDeparture || null),
           revenue: li.revenue,
           commission_pct: li.commission_pct,
           commission_amount: li.commission_amount ?? computeCommission(li.revenue, li.commission_pct),
@@ -550,14 +562,11 @@ const CommissionForm: React.FC = () => {
     onContactChange={setContact} />;
   const nimbleNotice = companiesUnavailable && <p role="status" className="text-sm text-gray-600">Nimble companies are unavailable. You can enter the company manually.</p>;
 
-  function setNewBookingStartDate(value: string) {
-    setArrivalDate(value);
-    if (!value || departDate) return;
-
-    const end = new Date(`${value}T00:00:00Z`);
-    if (!Number.isFinite(end.getTime())) return;
-    end.setUTCDate(end.getUTCDate() + 3);
-    setDepartDate(end.toISOString().split('T')[0]);
+  function defaultNewBookingEndDate(value: string) {
+    if (departDate && departDate !== defaultedDeparture.current) return;
+    const next = suggestedBookingEndDate(value);
+    defaultedDeparture.current = next || null;
+    setDepartDate(next);
   }
 
   if (!editing) {
@@ -569,7 +578,10 @@ const CommissionForm: React.FC = () => {
             {nimbleNotice}
             <BookingIntakeFields contactFields={contactFields} arrivalDate={arrivalDate} departDate={departDate}
               destinations={destinations} considerations={considerations} peakRooms={peakRooms} totalRoomNights={totalRNs} nameInput={nameInput} nameConflict={nameConflict}
-              setArrivalDate={setNewBookingStartDate} setDepartDate={setDepartDate}
+              setArrivalDate={setArrivalDate} onArrivalBlur={defaultNewBookingEndDate} setDepartDate={value => {
+                defaultedDeparture.current = null;
+                setDepartDate(value);
+              }}
               setDestinations={setDestinations} toggleConsideration={toggleConsideration}
               setPeakRooms={setPeakRooms} setTotalRoomNights={setTotalRNs}
               setMeetingName={(value) => { setCustomMeetingName(true); setMeetingName(value); }} />
@@ -826,7 +838,7 @@ const CommissionForm: React.FC = () => {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-gray-900">Commission Line Items</h2>
               <div className="flex flex-wrap gap-1.5">
-                {(['hotel', 'dmc', 'air', 'other'] as LineType[]).map((t) => (
+                {LINE_TYPE_ORDER.map((t) => (
                   <button type="button" key={t} onClick={() => addLI(t)}
                     className="px-2.5 py-1 text-xs uppercase tracking-wider bg-white border rounded hover:bg-gray-50 font-medium"
                     style={{ borderColor: LINE_TYPE_COLOR[t], color: LINE_TYPE_COLOR[t] }}>
@@ -1003,13 +1015,6 @@ interface LineItemCardProps {
   onDeleteNote: (noteId: string) => Promise<void>;
 }
 
-const LINE_TYPE_LABEL: Record<LineType, string> = {
-  hotel: 'Hotel',
-  dmc: 'DMC',
-  air: 'Air',
-  other: 'Other',
-};
-
 const LineItemCard: React.FC<LineItemCardProps> = ({
   li, forceOpen, bookingStatus, eventArrival, eventDepart,
   notes, notesLoaded, onUpdate, onRemove, onLoadNotes, onAddNote, onEditNote, onDeleteNote,
@@ -1101,10 +1106,7 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
           <Field label="Type">
             <select value={li.line_type} onChange={(e) => onUpdate({ line_type: e.target.value as LineType })}
               className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm">
-              <option value="hotel">Hotel</option>
-              <option value="dmc">DMC</option>
-              <option value="air">Air</option>
-              <option value="other">Other</option>
+              {LINE_TYPE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>
           <div className="md:col-span-2">
@@ -1121,10 +1123,7 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
           <Field label="Type">
             <select value={li.line_type} onChange={(e) => onUpdate({ line_type: e.target.value as LineType })}
               className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm">
-              <option value="hotel">Hotel</option>
-              <option value="dmc">DMC</option>
-              <option value="air">Air</option>
-              <option value="other">Other</option>
+              {LINE_TYPE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>
           <Field label="Vendor">

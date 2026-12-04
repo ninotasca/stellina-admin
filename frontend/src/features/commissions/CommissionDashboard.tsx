@@ -6,9 +6,10 @@ import {
 } from 'recharts';
 import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { commissionApi } from './api';
-import { hasActualCommission } from './commission-amounts';
+import { hasActualCommission, LINE_FINANCIAL_LABEL } from './commission-amounts';
 import { GroupingFooter } from './GroupingControls';
 import { LineTypeBadge } from './LineTypeBadge';
+import { LINE_TYPE_OPTIONS, LINE_TYPE_ORDER } from './line-types';
 import { STAGE_COLOR } from './status-colors';
 import { DATE_BASIS_LABEL, defaultCommissionYears, periodKey, periodLabel, type DateBasis, type Grouping } from './grouping';
 import { formatWholeDollars, formatWholeDollarsCompact } from '../../platform/ui/currency';
@@ -25,7 +26,6 @@ type Stage = 'paid' | 'invoiced' | 'booked' | 'tentative' | 'prospect' | 'on_hol
 const STAGE_ORDER: Stage[] = ['paid', 'invoiced', 'booked', 'tentative', 'prospect', 'on_hold', 'cancelled', 'lost'];
 
 const ACTIVE_STAGES: Stage[] = ['paid', 'invoiced', 'booked', 'tentative', 'prospect', 'on_hold'];
-const LINE_TYPES: LineType[] = ['hotel', 'dmc', 'air', 'other'];
 const OTHER_STAGES = STAGE_ORDER.slice(3);
 const PIPELINE_STAGES: readonly Stage[] = ['tentative', 'prospect'];
 const QUICK_STAGES: { label: string; stages: Stage[] }[] = [
@@ -96,6 +96,13 @@ function buildPeriodAxis(years: number[], g: Grouping): string[] {
 const fmtMoney0 = formatWholeDollars;
 const fmtMoneyK = formatWholeDollarsCompact;
 
+const chartMeasureLabels = {
+  commission: 'Commission',
+  contractValue: LINE_FINANCIAL_LABEL.total_contract_value,
+  revenue: LINE_FINANCIAL_LABEL.revenue,
+};
+type ChartMeasure = keyof typeof chartMeasureLabels;
+
 // ---------- Component ----------
 
 interface FlatRow {
@@ -104,6 +111,8 @@ interface FlatRow {
   event: CommissionEventWithLineItems;
   stage: Stage;
   commission: number;
+  contractValue: number | null;
+  revenue: number | null;
   basisDate: string | null;
   period: string;
 }
@@ -132,6 +141,7 @@ const CommissionDashboard: React.FC = () => {
 
   const [grouping, setGrouping] = useState<Grouping>('year');
   const [dateBasis, setDateBasis] = useState<DateBasis>('start_date');
+  const [chartMeasure, setChartMeasure] = useState<ChartMeasure>('commission');
   const [stageFilter, setStageFilter] = useState<Set<Stage> | null>(new Set(ACTIVE_STAGES));
   const [typeFilter, setTypeFilter] = useState<Set<LineType> | null>(null);
   const [yearFilter, setYearFilter] = useState<Set<string> | null>();
@@ -167,6 +177,8 @@ const CommissionDashboard: React.FC = () => {
           event: ev,
           stage,
           commission: Number(li.commission_amount || 0),
+          contractValue: li.total_contract_value == null ? null : Number(li.total_contract_value),
+          revenue: li.revenue == null ? null : Number(li.revenue),
           basisDate,
           period: periodKey(basisDate, grouping),
         });
@@ -183,6 +195,8 @@ const CommissionDashboard: React.FC = () => {
           event: ev,
           stage: ev.booking_status,
           commission,
+          contractValue: null,
+          revenue: null,
           basisDate,
           period: periodKey(basisDate, grouping),
         });
@@ -235,9 +249,10 @@ const CommissionDashboard: React.FC = () => {
   const chartData = useMemo(() => {
     const byPeriod = new Map<string, Record<string, number>>();
     for (const r of visibleRows) {
-      if (r.period === 'Unscheduled') continue;
+      const amount = r[chartMeasure];
+      if (r.period === 'Unscheduled' || amount == null || !Number.isFinite(amount)) continue;
       const cur = byPeriod.get(r.period) || {};
-      cur[r.stage] = (cur[r.stage] || 0) + r.commission;
+      cur[r.stage] = (cur[r.stage] || 0) + amount;
       byPeriod.set(r.period, cur);
     }
     return axis.map(p => Object.assign(
@@ -247,7 +262,7 @@ const CommissionDashboard: React.FC = () => {
         return acc;
       }, {}),
     ));
-  }, [visibleRows, grouping, axis]);
+  }, [visibleRows, grouping, axis, chartMeasure]);
   const plottedStages = STAGE_ORDER.filter(stage => chartData.some(row => Number.isFinite(row[stage]) && row[stage] !== 0));
 
   // Period rollup — one row per period (Paid / Invoiced / Booked / In Pipeline / Total)
@@ -354,7 +369,7 @@ const CommissionDashboard: React.FC = () => {
                     selectionSummary={yearSummary} />
                   <CollectionFilter label="Deal Stage" options={STAGE_ORDER.map(value => ({ value, label: STAGE_LABEL[value] }))}
                     selected={stageFilter} onChange={setStageFilter} />
-                  <CollectionFilter label="Line Type" options={LINE_TYPES.map(value => ({ value, label: { hotel: 'Hotel', dmc: 'DMC', air: 'Air', other: 'Other' }[value] }))}
+                  <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS}
                     selected={typeFilter} onChange={setTypeFilter} />
                 </>} onClear={clearFilters} />
             </section>
@@ -373,7 +388,7 @@ const CommissionDashboard: React.FC = () => {
             <div className="ta-panel max-w-full overflow-hidden">
               <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-semibold text-gray-900">
-                  Commission by {DATE_BASIS_LABEL[dateBasis]} / {grouping === 'month' ? 'Month' : grouping === 'quarter' ? 'Quarter' : 'Year'}
+                  {chartMeasureLabels[chartMeasure]} by {DATE_BASIS_LABEL[dateBasis]} / {grouping === 'month' ? 'Month' : grouping === 'quarter' ? 'Quarter' : 'Year'}
                 </h2>
                 <span className="text-xs text-gray-500">stacked by lifecycle stage</span>
               </div>
@@ -406,6 +421,10 @@ const CommissionDashboard: React.FC = () => {
                 label: 'Period',
                 options: [{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }],
                 value: grouping, onChange: setGrouping,
+              }} measureChoices={{
+                label: 'Chart measure',
+                options: (Object.keys(chartMeasureLabels) as ChartMeasure[]).map(value => ({ value, label: chartMeasureLabels[value] })),
+                value: chartMeasure, onChange: setChartMeasure,
               }} />
             </div>
 
@@ -473,10 +492,10 @@ const CommissionDashboard: React.FC = () => {
 };
 
 function expandLines(lines: FlatRow[]): FlatRow[] {
-  const TYPE_ORDER: Record<string, number> = { hotel: 0, dmc: 1, air: 2, other: 3 };
+  const typeOrder = (type: LineType | null) => type ? LINE_TYPE_ORDER.indexOf(type) : LINE_TYPE_ORDER.length;
   return [...lines].sort((a, b) => compareDates(a.basisDate, b.basisDate, 'asc')
     || a.event.meeting_name.localeCompare(b.event.meeting_name)
-    || (a.line_type ? TYPE_ORDER[a.line_type] : 99) - (b.line_type ? TYPE_ORDER[b.line_type] : 99));
+    || typeOrder(a.line_type) - typeOrder(b.line_type));
 }
 
 const Kpi: React.FC<{ label: string; value: string; sub?: string; tone?: 'green' | 'blue' | 'indigo' | 'yellow' }> = ({ label, value, sub, tone }) => {

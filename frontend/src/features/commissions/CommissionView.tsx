@@ -567,6 +567,7 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
         <LineSectionIcon section="financials" />
         <div className="grid grid-cols-2 gap-3">
           <MoneyField label={LINE_FINANCIAL_LABEL.total_contract_value} value={contractValue} onChange={setContractValue} />
+          <MoneyField label={LINE_FINANCIAL_LABEL.revenue} value={revenue} onChange={setRevenue} />
           <label className="ta-field min-w-0">{LINE_FINANCIAL_LABEL.commission_pct}
             <span className="relative">
               <input type="text" inputMode="decimal" value={commissionPct} className="ta-control w-full !pr-8 tabular-nums"
@@ -574,7 +575,6 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
               <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-gray-500">%</span>
             </span>
           </label>
-          <MoneyField label={LINE_FINANCIAL_LABEL.revenue} value={revenue} onChange={setRevenue} />
           <MoneyField label={LINE_FINANCIAL_LABEL.commission_amount} value={commissionAmount}
             onChange={value => { setCommissionAmount(value); setAmountManual(Boolean(value)); }} />
         </div>

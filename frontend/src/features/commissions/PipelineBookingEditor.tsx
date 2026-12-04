@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { getApiErrorMessage } from '../../platform/http'
 import type { NimbleSelection } from '../nimble'
 import { commissionApi } from './api'
@@ -14,6 +15,7 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
   onClose: () => void
   onSave: (value: CommissionEvent) => void
 }) {
+  const navigate = useNavigate()
   const [company, setCompany] = useState<NimbleSelection>({ id: event.client_company_id ?? null, name: event.client_company_name ?? '' })
   const [contact, setContact] = useState<NimbleSelection>({
     id: event.primary_contact_id ?? null, name: event.primary_contact_name ?? '', email: event.primary_contact_email,
@@ -30,6 +32,10 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
   const [totalRoomNights, setTotalRoomNights] = useState(event.total_room_nights)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const canSave = Boolean(name.trim() && company.name.trim() && !(arrival && departure && departure < arrival))
 
   async function submit(formEvent: FormEvent<HTMLFormElement>) {
@@ -62,7 +68,22 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
     }
   }
 
-  return <BookingLabDialog title="Edit booking details" onClose={onClose} busy={saving}>
+  async function deleteBooking(formEvent: FormEvent<HTMLFormElement>) {
+    formEvent.preventDefault()
+    if (confirmation !== 'DELETE ME' || deleting) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await commissionApi.deleteEvent(event.id)
+      navigate('/commissions/list', { replace: true })
+    } catch (err) {
+      setDeleteError(getApiErrorMessage(err, 'Could not delete the booking. Please try again.'))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return <><BookingLabDialog title="Edit booking details" onClose={onClose} busy={saving || confirmingDelete}>
     <form className={bookingIntakeFormClass} onSubmit={submit}>
       <fieldset disabled={saving} className="min-w-0 space-y-6">
         {contacts.companiesUnavailable && <p role="status" className="text-sm text-gray-600">Nimble companies are unavailable. You can enter the company manually.</p>}
@@ -89,10 +110,30 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
           }}
           setPeakRooms={setPeakRooms} setTotalRoomNights={setTotalRoomNights} setMeetingName={setName} />
         {error && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{error}</p>}
-        <div className="flex justify-end border-t border-gray-200 pt-5">
+        <div className="flex flex-wrap justify-between gap-2 border-t border-gray-200 pt-5">
+          <button type="button" className="ta-control !border-red-300 !bg-white !text-red-700 hover:!bg-red-50
+            dark:!border-red-800 dark:!bg-gray-900 dark:!text-red-300 dark:hover:!bg-red-950"
+            onClick={() => { setConfirmation(''); setDeleteError(null); setConfirmingDelete(true) }}>Delete Booking</button>
           <button type="submit" className="ta-primary" disabled={!canSave || saving}>{saving ? 'Saving…' : 'Save changes'}</button>
         </div>
       </fieldset>
     </form>
   </BookingLabDialog>
+  {confirmingDelete && <BookingLabDialog title="Delete this booking?" onClose={() => setConfirmingDelete(false)} busy={deleting}>
+    <form className="space-y-4" onSubmit={deleteBooking}>
+      <p className="text-sm text-gray-700 dark:text-gray-300">
+        Are you sure you want to delete <strong>{event.meeting_name}</strong>? This permanently deletes the booking and its associated records.
+      </p>
+      <label className="ta-field">Type DELETE ME to confirm
+        <input className="ta-control w-full" value={confirmation} autoComplete="off" spellCheck={false}
+          autoFocus disabled={deleting} onChange={event => setConfirmation(event.target.value)} />
+      </label>
+      {deleteError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{deleteError}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="ta-control" disabled={deleting} onClick={() => setConfirmingDelete(false)}>Cancel</button>
+        <button type="submit" className="ta-primary !bg-red-700 hover:!bg-red-800"
+          disabled={confirmation !== 'DELETE ME' || deleting}>{deleting ? 'Deleting…' : 'Delete Booking Permanently'}</button>
+      </div>
+    </form>
+  </BookingLabDialog>}</>
 }

@@ -54,11 +54,8 @@ function InvoiceCardDetails({ item }: { item: HomeItem }) {
   return <>
     <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
       <span className="min-w-0 break-words">
-        <span className="block font-semibold text-gray-900">{item.context || 'Payer not recorded'}</span>
-        <span className="block text-sm font-medium text-brand-700">{item.title}</span>
-        {item.client && item.client !== item.context && (
-          <span className="block text-xs text-gray-600">Client · {item.client}</span>
-        )}
+        <span className="block text-base font-semibold text-gray-900">{item.title}</span>
+        <span className="block text-sm font-medium text-brand-700">{item.context || 'Payer not recorded'}</span>
       </span>
       {amount && <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900">{amount}</span>}
     </span>
@@ -122,6 +119,7 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
     </QueueSection>
     <div className="grid gap-4" aria-label="Invoice follow-ups" role="group">
       {bookingSearch}
+      <CreateBookingAction fullWidth />
       {invoiceQueues.length ? invoiceQueues.map(({ queue, rows }) => {
         const { label, color } = homeQueueStage(queue)
         return <QueueSection key={queue} title={label} color={color} href={homeQueue[queue].href} linkLabel="See all invoices">
@@ -140,7 +138,6 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
           <OutstandingPointsCard booking={booking} />
         </li>)}</ul>
       </QueueSection>}
-      <CreateBookingAction fullWidth />
     </div>
   </div>
 }

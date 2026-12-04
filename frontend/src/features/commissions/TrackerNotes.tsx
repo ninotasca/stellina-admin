@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { CommentIcon } from './CommentIcon';
 
-export function NotesButton({ count, onOpen }: { count: number; onOpen: () => void }) {
+export function NotesButton({ count, onOpen, label }: { count: number; onOpen: () => void; label?: string }) {
   if (!count) return <span className="text-gray-400">—</span>;
+  const name = label ?? `View ${count} ${count === 1 ? 'note' : 'notes'}`;
 
   return (
-    <button type="button" aria-haspopup="dialog" onClick={onOpen}
-      className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100">
-      View {count} {count === 1 ? 'note' : 'notes'}
+    <button type="button" aria-haspopup="dialog" aria-label={name} title={name} onClick={onOpen}
+      className="relative inline-grid h-9 w-9 place-items-center rounded-lg border border-blue-200 bg-blue-100 text-blue-800 hover:bg-blue-200 dark:border-blue-800 dark:bg-blue-900 dark:text-blue-100 dark:hover:bg-blue-800">
+      <CommentIcon count={count} compact />
     </button>
   );
 }

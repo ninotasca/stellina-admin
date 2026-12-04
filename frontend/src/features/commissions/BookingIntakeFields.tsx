@@ -64,6 +64,7 @@ interface IntakeFieldsProps {
   nameInput: string;
   nameConflict?: boolean;
   setArrivalDate: (value: string) => void;
+  onArrivalBlur?: (value: string) => void;
   setDepartDate: (value: string) => void;
   setDestinations: (value: string[]) => void;
   toggleConsideration: (value: ConsiderationType) => void;
@@ -76,7 +77,7 @@ interface IntakeFieldsProps {
 
 export function BookingIntakeFields({
   contactFields, arrivalDate, departDate, destinations, considerations, peakRooms, totalRoomNights, nameInput, nameConflict,
-  setArrivalDate, setDepartDate, setDestinations, toggleConsideration, considerationCounts, onAddMultiple,
+  setArrivalDate, onArrivalBlur, setDepartDate, setDestinations, toggleConsideration, considerationCounts, onAddMultiple,
   setPeakRooms, setTotalRoomNights, setMeetingName,
 }: IntakeFieldsProps) {
   const destinationId = useId();
@@ -91,7 +92,8 @@ export function BookingIntakeFields({
       <legend className="mb-1.5 text-base font-medium text-gray-700">Meeting Dates</legend>
       <div className="grid grid-cols-2 gap-2">
         <input type="date" aria-label="Meeting start date" className="ta-control w-full px-2"
-          value={arrivalDate} onChange={(event) => setArrivalDate(event.target.value)} />
+          value={arrivalDate} onChange={event => setArrivalDate(event.target.value)}
+          onBlur={event => onArrivalBlur?.(event.currentTarget.value)} />
         <input type="date" aria-label="Meeting end date" className="ta-control w-full px-2"
           aria-invalid={datesReversed} aria-describedby={datesReversed ? 'booking-date-error' : undefined}
           value={departDate} onChange={(event) => setDepartDate(event.target.value)} />

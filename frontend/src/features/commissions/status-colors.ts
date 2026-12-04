@@ -1,5 +1,5 @@
 export const STAGE_COLOR = {
-  paid: '#052b1a',
+  paid: '#15803d',
   invoiced: '#3b82f6',
   booked: '#16a34a',
   tentative: '#eab308',

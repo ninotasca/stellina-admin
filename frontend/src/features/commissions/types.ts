@@ -1,6 +1,6 @@
 export type BookingStatus = 'prospect' | 'tentative' | 'definite' | 'on_hold' | 'cancelled' | 'lost';
-export type LineType = 'hotel' | 'dmc' | 'air' | 'other';
-export type ConsiderationType = 'hotel' | 'dmc' | 'air' | 'other';
+export type LineType = 'hotel' | 'dmc' | 'air' | 'cruise' | 'other';
+export type ConsiderationType = LineType;
 export type PaymentStatus = 'pending_booking' | 'upcoming' | 'invoiced' | 'paid' | 'on_hold' | 'cancelled';
 export type NoteParentType = 'event' | 'line_item' | 'hotel' | 'hotel_points';
 

@@ -1,11 +1,12 @@
 import type { LineType } from './types'
 
-export const LINE_TYPE_ORDER: readonly LineType[] = ['hotel', 'dmc', 'air', 'other']
+export const LINE_TYPE_ORDER: readonly LineType[] = ['hotel', 'dmc', 'air', 'cruise', 'other']
 
 export const LINE_TYPE_LABEL: Record<LineType, string> = {
   hotel: 'Hotel',
   dmc: 'DMC',
   air: 'Air',
+  cruise: 'Cruise',
   other: 'Other',
 }
 

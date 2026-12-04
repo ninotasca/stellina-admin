@@ -169,15 +169,8 @@ const PointsTracker: React.FC = () => {
                       </td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
                         {r.hotel_line_item_id ? (
-                          <button type="button" aria-haspopup="dialog"
-                            aria-label={`Points comments for ${r.hotel_property || r.event_meeting_name}`}
-                            className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700"
-                            onClick={() => setSelected(r)}>Comments</button>
-                        ) : r.notes?.trim() ? <NotesButton count={1} onOpen={() => setSelected(r)} /> : (
-                          <button type="button" aria-haspopup="dialog" aria-label={`Add points note for ${r.event_meeting_name}`}
-                            title="Add points note" className="min-h-8 min-w-8 rounded text-gray-500 hover:bg-gray-50 hover:text-brand-700"
-                            onClick={() => setSelected(r)}>—</button>
-                        )}
+                          <HotelPointsNotesCell row={r} lineId={r.hotel_line_item_id} />
+                        ) : <NotesButton count={r.notes?.trim() ? 1 : 0} onOpen={() => setSelected(r)} />}
                       </td>
                     </tr>
                   ))}
@@ -186,9 +179,7 @@ const PointsTracker: React.FC = () => {
           </TableFrame>
         )}
       </div>
-      {selected?.hotel_line_item_id ? (
-        <HotelPointsComments key={selected.id} row={selected} lineId={selected.hotel_line_item_id} onClose={() => setSelected(null)} />
-      ) : selected && (
+      {selected && (
         <PointNotesDialog key={selected.id} row={selected} onClose={() => setSelected(null)}
           onSaved={notes => {
             setRows(previous => previous.map(row => row.id === selected.id ? { ...row, notes } : row));
@@ -199,12 +190,18 @@ const PointsTracker: React.FC = () => {
   );
 };
 
-function HotelPointsComments({ row, lineId, onClose }: { row: CommissionPointsRow; lineId: string; onClose: () => void }) {
+function HotelPointsNotesCell({ row, lineId }: { row: CommissionPointsRow; lineId: string }) {
   const notes = useLineNotes(lineId, 'points');
-  return <NotesDialog label="Points comments" title={row.hotel_property || row.event_meeting_name}
-    details={row.hotel_flag ?? undefined} onClose={onClose}>
-    <LineNotes lineId={lineId} scope="points" notes={notes} savedPointNotes={row.notes?.trim() ? [row] : []} />
-  </NotesDialog>;
+  const [open, setOpen] = useState(false);
+  const saved = row.notes?.trim() ? [row] : [];
+  const count = (notes.data?.length ?? 0) + saved.length;
+  const title = row.hotel_property || row.event_meeting_name;
+  return <>
+    <NotesButton count={count} label={`Points comments for ${title} (${count})`} onOpen={() => setOpen(true)} />
+    {open && <NotesDialog label="Points comments" title={title} details={row.hotel_flag ?? undefined} onClose={() => setOpen(false)}>
+      <LineNotes lineId={lineId} scope="points" notes={notes} savedPointNotes={saved} />
+    </NotesDialog>}
+  </>;
 }
 
 function PointNotesDialog({ row, onClose, onSaved }: {

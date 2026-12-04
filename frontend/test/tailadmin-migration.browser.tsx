@@ -42,6 +42,7 @@ commissionApi.updatePoint = async (_id, patch) => {
 commissionApi.listEvents = async () => data
 commissionApi.getEvent = async id => data.find(event => event.id === id) ?? data[0]
 commissionApi.listLineItemNotes = async () => []
+commissionApi.listEventNotes = async () => []
 nimbleApi.listAllCompanies = async () => []
 nimbleApi.listContactsByCompany = async () => []
 rfpApi.listRFPsForEvent = async () => []
@@ -430,7 +431,7 @@ async function run() {
     'Year should offer only individual years in chronological order')
   const periodLabels = () => [...document.querySelectorAll('tbody > tr > [data-label="Period"]')]
     .map(cell => cell.firstChild?.textContent).join(',')
-  check(document.querySelector<HTMLSelectElement>('[aria-label="Chart grouping controls"] label:last-child select')?.value === 'year' &&
+  check(document.querySelector<HTMLSelectElement>('[aria-label="Chart grouping controls"] label:nth-child(2) select')?.value === 'year' &&
     periodLabels() === `${year},${year + 2},${year + 4}`, 'Default annual periods must include only the current year and populated future years')
   yearControl.querySelector('summary')?.click()
   const toggleYear = (label: string) => flushSync(() => [...yearControl.querySelectorAll('label')]
@@ -516,6 +517,10 @@ async function run() {
   const chart = document.querySelector('.recharts-wrapper')
   check(footer && chart && Boolean(chart.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING),
     'Chart grouping controls must follow the chart')
+  const measure = footer.querySelector<HTMLSelectElement>('label:last-child select')
+  check(measure?.value === 'commission' &&
+    [...measure.options].map(option => option.textContent).join(',') === 'Commission,Total Contract Value,Commissionable Revenue',
+    'The dollar control should offer the three chart measures and default to Commission')
   click('Period', document.querySelector('table')!)
   check(document.querySelector('th[aria-sort=descending]')?.textContent?.trim() === 'Period', 'Commission period did not sort via its header')
   check(periodLabels() === `${year + 4},${year + 2},${year}`, 'Commission years did not sort chronologically')
@@ -538,6 +543,14 @@ async function run() {
   check(estimateDetail?.textContent?.includes('Estimate') && estimateDetail.querySelector('[data-label="In Pipeline"]')?.textContent === '$3,000' &&
     findButton('Retreat with actual commission')?.closest('tr')?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,800',
     'The breakdown should label estimates and report actual commission without double counting')
+  select('Chart measure', 'contractValue')
+  check(document.querySelector('main h2')?.textContent?.startsWith('Total Contract Value by') && !legend().length &&
+    forecastTotal() === '$4,800', 'Contract value must ignore commission estimates and keep the commission breakdown intact')
+  select('Chart measure', 'revenue')
+  await tick()
+  check(document.querySelector('main h2')?.textContent?.startsWith('Commissionable Revenue by') &&
+    legend().some(node => node.textContent === 'Prospect'), 'Commissionable revenue must plot stored line revenue')
+  select('Chart measure', 'commission')
   select('Group Bookings By', 'paid_date')
   check(!legend().some(node => node.textContent === 'Prospect'), 'Planning estimates should not appear under paid dates')
   await fit(1440)
@@ -614,6 +627,8 @@ async function run() {
     'Invoices without notes must show a dash')
   async function checkNotesDialog(text: string) {
     check(!document.querySelector('tbody')?.textContent?.includes(text), 'The full note must stay out of the table')
+    const notesButton = findButton('View 1 note')
+    check(notesButton?.querySelector('svg') && notesButton.textContent === '1', 'The tracker should use the shared comment icon and count')
     click('View 1 note')
     const dialog = document.querySelector<HTMLDialogElement>('dialog[open]')
     check(dialog?.textContent?.includes(text), 'The notes dialog did not show the full note')
@@ -655,7 +670,10 @@ async function run() {
     'The tracker should use the hotel flag and points status and omit hotels with no points available')
   const priorListLineNotes = commissionApi.listLineItemNotes
   const priorAddLineNote = commissionApi.addLineItemNote
-  let trackerComment: CommissionNote | undefined
+  let trackerComment: CommissionNote = {
+    id: 'existing-tracker-note', parent_type: 'hotel_points', parent_id: 'negotiating-line', body: 'Existing hotel points comment',
+    author_id: null, author_name: 'Fixture Admin', created_at: today.toISOString(),
+  }
   commissionApi.listLineItemNotes = async (line, _signal, scope) =>
     line === 'negotiating-line' && scope === 'points' && trackerComment ? [trackerComment] : []
   commissionApi.addLineItemNote = async (line, body, scope) => {
@@ -664,7 +682,12 @@ async function run() {
       author_id: null, author_name: 'Fixture Admin', created_at: today.toISOString() }
     return trackerComment
   }
-  click('Points comments for Negotiating property', negotiatingHotel)
+  await render('/points?test=hotel-comments', 'Negotiating hotel')
+  await tick()
+  const countedNotes = findButton('Points comments for Negotiating property (1)')
+  check(countedNotes?.querySelector('svg') && countedNotes.textContent === '1',
+    'The Points Tracker should use the comment bubble and badge for real hotel comments')
+  click('Points comments for Negotiating property (1)')
   await tick()
   const trackerComments = document.querySelector('dialog[open]')
   const trackerComposer = trackerComments?.querySelector('textarea')
@@ -690,20 +713,9 @@ async function run() {
     'The Received chip must match the Commission Tracker Paid color')
   click('Received', pointsFilters)
   check(statusFor('Fall summit') === 'Received', 'Received should take precedence over the end date')
-  const emptyPointNotes = findButton('Add points note for Undated meeting')
-  check(emptyPointNotes?.textContent === '—', 'Points entries without notes should still show a dash')
-  click('Add points note for Undated meeting')
-  await tick()
-  const addPointNote = document.querySelector('dialog[open]')
-  check(addPointNote, 'The blank Points Tracker note dialog did not open')
-  const blankNoteInput = addPointNote.querySelector('textarea')
-  check(blankNoteInput?.value === '', 'An empty note should open a blank editor')
-  setText(blankNoteInput, 'New points follow-up')
-  click('Save note', addPointNote)
-  await tick()
-  const newlyNotedRow = findButton('Undated meeting')?.closest('tr')
-  check(lastPointPatch?.notes === 'New points follow-up' && newlyNotedRow && findButton('View 1 note', newlyNotedRow),
-    'Saving the first note should replace the dash with the view action')
+  const emptyPointNotes = findButton('Undated meeting')?.closest('tr')?.querySelector('[data-label="Notes"]')
+  check(emptyPointNotes?.textContent === '—' && !emptyPointNotes.querySelector('button'),
+    'Points entries without notes should show a non-interactive dash')
   if (!pointsFilters.querySelector('[aria-label="Advanced filter options"]')) click('Advanced filters', pointsFilters)
   const typeFilter = pointsFilters.querySelector('[aria-label="Advanced filter options"] .ta-multi')
   check(typeFilter, 'The Points Tracker advanced filters did not open')
@@ -918,7 +930,14 @@ async function run() {
   const newBookingStartDate = formInput('input[aria-label="Meeting start date"]')
   const endDate = formInput('input[aria-label="Meeting end date"]')
   const meetingName = formInput('#booking-meeting-name')
-  setText(newBookingStartDate, '2027-08-30')
+  newBookingStartDate.focus()
+  const nativeDateSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  flushSync(() => {
+    nativeDateSetter.call(newBookingStartDate, '2027-08-30')
+    newBookingStartDate.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  check(endDate.value === '', 'Changing a focused start date should not update the end date')
+  flushSync(() => newBookingStartDate.blur())
   check(endDate.value === '2027-09-02', 'An empty end date should default to three days after start across months')
   setText(endDate, '')
   setText(newBookingStartDate, '2027-09-04')
@@ -927,6 +946,9 @@ async function run() {
   setText(endDate, '2027-09-01')
   check(findButton('Create Booking', newBookingForm)?.disabled, 'A reversed date range should block creation')
   setText(endDate, '2027-09-06')
+  setText(newBookingStartDate, '2027-09-05')
+  check(endDate.value === '2027-09-06', 'A manually entered end date should survive later start-date edits')
+  setText(newBookingStartDate, '2027-09-04')
   check(!newBookingForm.querySelector('fieldset input[type="checkbox"]'), 'New Booking should not ask whether dates are flexible')
   setText(formInput('input[placeholder="e.g. Cancún, Mexico"]'), 'Cancún, Mexico')
   click('Add destination', newBookingForm)
@@ -960,14 +982,16 @@ async function run() {
   setText(newBookingStartDate, '2027-09-03')
   check(endDate.value === '2027-09-06', 'An existing end date should stay as entered')
   check(meetingName.value === 'Fixture Company Sales Meeting', 'Changing dates should preserve a custom name')
-  click('Create Booking', newBookingForm)
+  setText(endDate, '')
+  newBookingStartDate.focus()
+  flushSync(() => newBookingForm.requestSubmit())
   await tick()
   const savedBooking = submittedBookings[1]
   check(savedBooking?.booking_status === 'prospect' && savedBooking.meeting_name === 'Fixture Company Sales Meeting' &&
     savedBooking.client_company_id === 'nimble-company' && savedBooking.primary_contact_id === 'nimble-person' &&
     savedBooking.destinations?.join('|') === 'Cancún, Mexico|Playa del Carmen, Mexico' && savedBooking.destination === 'Cancún, Mexico' &&
     savedBooking.peak_rooms === 75 && savedBooking.total_room_nights === 220 &&
-    savedBooking.dates_flexible === false && savedBooking.arrival_date === '2027-09-03' &&
+    savedBooking.dates_flexible === false && savedBooking.arrival_date === '2027-09-03' && savedBooking.depart_date === '2027-09-06' &&
     savedBooking.line_items?.map(line => line.line_type).join(',') === 'hotel,air',
     'The creation request lost one or more booking details')
   const liveBookingCard = document.querySelector<HTMLElement>('main [aria-label="Booking details"]')
@@ -1115,6 +1139,10 @@ async function run() {
     .find(label => label.textContent?.startsWith('Commission Rate'))?.querySelector('input')
   check(hotelProperty && hotelRevenue && hotelCommissionRate?.value === '10',
     'Add Hotel should show the new financials fields with a 10% default')
+  check([...hotelPopup.querySelectorAll('[aria-label="Financials"] label')].map(label =>
+    label.textContent?.replace(/[$%]/g, '').trim()).join(',') ===
+    'Total Contract Value,Commissionable Revenue,Commission Rate,Commission Owed',
+    'Financials should put contract value and revenue on the first row, then commission rate and owed')
   click('Add Hotel', hotelPopup)
   check(hotelProperty.required && hotelPopup.querySelector('[role="alert"]')?.textContent === 'Hotel / Property is required.' &&
     !savedPipelineLine, 'Saving a hotel should require a property name')
@@ -1158,7 +1186,7 @@ async function run() {
     'Adding the first hotel should fill the seeded line, inherit booking dates, and replace the estimate')
   const newHotelPoints = document.querySelector('[aria-label="Commission lines"] article [aria-label="Available points"]')
   check(newHotelPoints?.textContent === 'Hotel PointsContracted · amount knownNumber of Points12,000ReceivedYes' &&
-    newHotelPoints.querySelector('dd span')?.getAttribute('style')?.includes('rgb(5, 43, 26)') &&
+    newHotelPoints.querySelector('dd span')?.getAttribute('style')?.includes('rgb(21, 128, 61)') &&
     [...(newHotelPoints.closest('article')?.querySelectorAll('[aria-label="Financial figures"] dt') ?? [])]
       .map(label => label.textContent).join(',') === 'Commissionable Revenue,Commission Rate,Commission Owed',
     'The Hotel card should show saved points below its financial figures as soon as it is added')
@@ -1183,8 +1211,8 @@ async function run() {
   click('add multiple', detailsWithAdditional)
   const additionalCategories = detailsWithAdditional.querySelector('[aria-label="Additional line categories"]')
   check(additionalCategories && addMultiple.getAttribute('aria-expanded') === 'true' &&
-    ['Hotel', 'DMC', 'Air', 'Other'].every(label => findButton(label, additionalCategories)?.checkVisibility()),
-    'The additional entry menu should show every category')
+    [...additionalCategories.querySelectorAll('button')].map(button => button.textContent?.trim()).join() === 'Hotel,DMC,Air,Cruise,Other',
+    'The additional entry menu should show Cruise directly before Other')
   click('Hotel', additionalCategories)
   check(findButton('Hotel, 2 planned', detailsWithAdditional), 'Adding another hotel should show a count of two')
   click('Hotel', additionalCategories)
@@ -1600,10 +1628,12 @@ async function run() {
   }
   newPipelineBooking = { ...priorInvoiceBooking, id: 'vendor-invoices', booking_status: 'definite',
     meeting_name: 'Vendor invoices', arrival_date: dateInDays(-5), depart_date: dateInDays(-1),
-    line_items: [], considerations: ['dmc', 'air', 'other'], points: [] }
+    line_items: [], considerations: ['other', 'cruise', 'air', 'dmc'], points: [] }
   await render('/commissions/vendor-invoices', 'Vendor invoices')
   await fit(1440)
-  for (const [type, category] of [['dmc', 'DMC'], ['air', 'Air'], ['other', 'Other']] as const) {
+  check([...document.querySelectorAll('[aria-label="Add commission lines"] button')].map(button => button.textContent?.trim()).join() ===
+    'Add DMC,Add Air,Add Cruise,Add Other', 'Cruise should appear before Other in the booking actions')
+  for (const [type, category] of [['dmc', 'DMC'], ['air', 'Air'], ['cruise', 'Cruise'], ['other', 'Other']] as const) {
     click(`Add ${category}`)
     const vendorEditor = document.querySelector('dialog[open]')
     const vendorLabel = [...(vendorEditor?.querySelectorAll('label') ?? [])].find(label => label.textContent === 'Vendor')
@@ -1700,6 +1730,33 @@ async function run() {
   check(!document.querySelector('[aria-label="Booking summary"] [aria-label="Outstanding points"]') &&
     !document.querySelector('[aria-label="Booking summary"] [aria-label="Invoice follow-ups"]'),
     'Follow-ups should remain hidden while the meeting is still operating')
+  newPipelineBooking = { ...summaryBooking, id: 'delete-booking-fixture', meeting_name: 'Booking to delete' }
+  const deleteEvent = commissionApi.deleteEvent
+  let deletedEventId: string | undefined
+  commissionApi.deleteEvent = async id => { deletedEventId = id }
+  await render('/commissions/delete-booking-fixture', 'Booking to delete')
+  click('Edit booking details')
+  const bookingEditor = document.querySelector('dialog[open]')
+  const deleteBookingButton = bookingEditor && findButton('Delete Booking', bookingEditor)
+  check(bookingEditor && deleteBookingButton && findButton('Save changes', bookingEditor) &&
+    deleteBookingButton.getBoundingClientRect().left < findButton('Save changes', bookingEditor)!.getBoundingClientRect().left,
+    'The Delete Booking button should sit at the lower left of the edit dialog')
+  click('Delete Booking', bookingEditor)
+  const confirmationDialog = [...document.querySelectorAll('dialog[open]')].at(-1)
+  const confirmationInput = confirmationDialog?.querySelector('input')
+  check(confirmationDialog && confirmationDialog !== bookingEditor && confirmationInput &&
+    findButton('Delete Booking Permanently', confirmationDialog)?.disabled,
+    'Deleting should open a separate confirmation with the dangerous action disabled')
+  setText(confirmationInput, 'delete me')
+  check(findButton('Delete Booking Permanently', confirmationDialog)?.disabled && !deletedEventId,
+    'Deletion should require the exact confirmation phrase')
+  setText(confirmationInput, 'DELETE ME')
+  click('Delete Booking Permanently', confirmationDialog)
+  await tick()
+  check(deletedEventId === 'delete-booking-fixture' && !document.querySelector('dialog[open]') &&
+    document.querySelector('main h1')?.textContent === 'Bookings',
+    'Confirmed deletion should target the current booking and return to the Bookings list')
+  commissionApi.deleteEvent = deleteEvent
   commissionApi.getEvent = getBookingEvent
   commissionApi.updateEvent = updateBookingEvent
   commissionApi.updateLineItem = updateBookingLine
@@ -1947,7 +2004,7 @@ async function run() {
     new Set(accents()).size === cards.length, 'Every stage must have a rule and a distinct color')
   const lightAccents = accents().join(',')
   check(cards.map(card => getComputedStyle(card).getPropertyValue('--ta-lifecycle-accent').trim()).join(',') ===
-    '#052b1a,#3b82f6,#dc2626,#7c3aed,#0d9488,#16a34a,#eab308,#f97316,#080808,#7f1538',
+    '#15803d,#3b82f6,#dc2626,#7c3aed,#0d9488,#16a34a,#eab308,#f97316,#080808,#7f1538',
     'The lifecycle reference should use the shared booking palettes')
   const backgrounds = () => cards.map(card => getComputedStyle(card).backgroundColor)
   const lightBackgrounds = backgrounds()
@@ -2007,18 +2064,18 @@ async function run() {
     'Home must go directly to the operational board')
   const needsInvoiceCard = document.querySelector('[aria-label="Needs Invoice"] li > a[href="/commissions/home-needs-invoice"]')
   const awaitingPaymentCard = document.querySelector('[aria-label="Awaiting Payment"] li > a[href="/commissions/home-payment"]')
-  check(needsInvoiceCard?.textContent?.startsWith('Coastal Meetings') &&
-    awaitingPaymentCard?.textContent?.startsWith('CONNECT') &&
-    awaitingPaymentCard.textContent.includes('Northstar Labs') &&
+  check(needsInvoiceCard?.textContent?.startsWith('Meeting to invoiceCoastal Meetings') &&
+    awaitingPaymentCard?.textContent?.startsWith('Meeting with an unpaid invoiceCONNECT') &&
+    !awaitingPaymentCard.textContent.includes('Northstar Labs') && !needsInvoiceCard.textContent?.includes('Client ·') &&
     [...awaitingPaymentCard.querySelectorAll('time')].map(time => time.dateTime).join(',') === `${dateInDays(-58)},${dateInDays(-28)}`,
-    'Clickable invoice cards must lead with the payer and show the client, meeting end, and invoiced date')
+    'Invoice cards must show the meeting name and payer without a redundant client line')
   const sameMeetingCards = [...document.querySelectorAll('[aria-label="Awaiting Payment"] li > a[href="/commissions/home-payment"]')]
-  check(sameMeetingCards.length === 2 && sameMeetingCards[1].textContent?.startsWith('Fixture Resort') &&
+  check(sameMeetingCards.length === 2 && sameMeetingCards[1].textContent?.startsWith('Meeting with an unpaid invoiceFixture Resort') &&
     sameMeetingCards[1].lastElementChild?.lastElementChild?.textContent === 'Age0 days',
     'Home must show a separate Awaiting Payment card for a hotel invoiced today')
   const undatedLink = 'li > a[href="/commissions/home-missing-invoice-date"]'
   const undatedCards = [...document.querySelectorAll(`[aria-label="Needs Invoice"] ${undatedLink}`)]
-  check(undatedCards.length === 1 && undatedCards[0].textContent?.startsWith('AMSTAR') &&
+  check(undatedCards.length === 1 && undatedCards[0].textContent?.startsWith('Meeting with no invoice dateAMSTAR') &&
     undatedCards[0].querySelectorAll('time')[1]?.textContent === '—' &&
     !document.querySelector(`[aria-label="Awaiting Payment"] ${undatedLink}`),
     'An ended booking line with no invoice sent date belongs in Needs Invoice on Home')
@@ -2043,9 +2100,10 @@ async function run() {
     'Home should show the matching hotel points and booking link directly below Awaiting Payment')
   check(newBookingLink?.textContent?.trim() === 'Create New Booking' &&
     newBookingLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
-    newBookingLink.previousElementSibling === homePoints &&
-    newBookingLink.getBoundingClientRect().width === newBookingLink.previousElementSibling.getBoundingClientRect().width,
-    'The Create New Booking link must span the right column below Awaiting Payment')
+    newBookingLink.previousElementSibling?.querySelector('[role="combobox"]') &&
+    newBookingLink.nextElementSibling?.getAttribute('aria-label') === 'Needs Invoice' &&
+    newBookingLink.getBoundingClientRect().width === newBookingLink.nextElementSibling.getBoundingClientRect().width,
+    'The Create New Booking link must span the right column between booking search and Needs Invoice')
   check(getComputedStyle(newBookingLink).backgroundColor === bookingsCreateColor &&
     newBookingLink.querySelector('svg')?.outerHTML === bookingsCreateIcon,
     'Home and Bookings must use the same Create New Booking color and icon')

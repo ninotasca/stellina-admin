@@ -50,7 +50,7 @@ const daysSince = (value: string | null, todayStart: number): number | null => {
 const InvoiceTracker: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [events, setEvents] = useState<CommissionEventWithLineItems[]>([]);
-  const [notesByLine, setNotesByLine] = useState<Record<string, CommissionNote[]>>({});
+  const [notesByParent, setNotesByParent] = useState<Record<string, CommissionNote[]>>({});
   const noteRequests = useRef(new Map<string, Promise<CommissionNote[]>>());
   const [noteError, setNoteError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -86,18 +86,23 @@ const InvoiceTracker: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     const requests = noteRequests.current;
-    const pending = visibleRows.map(({ line }) => {
-      const request = requests.get(line.id) ?? commissionApi.listLineItemNotes(line.id).catch((err: unknown) => {
-        requests.delete(line.id);
+    const loadNotes = (key: string, load: () => Promise<CommissionNote[]>) => {
+      const request = requests.get(key) ?? load().catch((err: unknown) => {
+        requests.delete(key);
         throw err;
       });
-      requests.set(line.id, request);
-      return request.then(notes => [line.id, notes] as const);
-    });
+      requests.set(key, request);
+      return request.then(notes => [key, notes] as const);
+    };
+    const eventIds = new Set(visibleRows.map(({ event }) => event.id));
+    const pending = [
+      ...visibleRows.map(({ line }) => loadNotes(line.id, () => commissionApi.listLineItemNotes(line.id))),
+      ...[...eventIds].map(id => loadNotes(`event:${id}`, () => commissionApi.listEventNotes(id))),
+    ];
     void Promise.allSettled(pending).then(results => {
       if (cancelled) return;
       const notes = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-      setNotesByLine(previous => ({ ...previous, ...Object.fromEntries(notes) }));
+      setNotesByParent(previous => ({ ...previous, ...Object.fromEntries(notes) }));
       const failure = results.find(result => result.status === 'rejected');
       setNoteError(failure ? getApiErrorMessage(failure.reason, 'Some invoice notes could not be loaded') : null);
     });
@@ -125,6 +130,7 @@ const InvoiceTracker: React.FC = () => {
   }, [visibleRows, sort]);
 
   const today = new Date(todayStart);
+  const meetingNotes = (event: CommissionEventWithLineItems) => notesByParent[`event:${event.id}`] ?? event.event_notes;
   const outstanding = allRows.filter(({ line }) => isAwaitingInvoicePayment(line));
   const totalOutstanding = outstanding.reduce((sum, { line }) => sum + Number(line.commission_amount || 0), 0);
   const overdueCount = outstanding.filter(({ age }) => age !== null && age >= 30).length;
@@ -182,7 +188,8 @@ const InvoiceTracker: React.FC = () => {
                 {rows.map((row) => {
                   const party = invoiceParty(row.line);
                   const { age } = row;
-                  const noteCount = (notesByLine[row.line.id]?.length ?? 0) + row.event.event_notes.length;
+                  const noteCount = (notesByParent[row.line.id]?.length ?? 0) + meetingNotes(row.event).length +
+                    (row.event.notes?.trim() ? 1 : 0);
                   return (
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
@@ -231,7 +238,8 @@ const InvoiceTracker: React.FC = () => {
         )}
       </section>
 
-      {selected && <NotesOverlay row={selected} lineNotes={notesByLine[selected.line.id] ?? []} onClose={() => setSelected(null)} />}
+      {selected && <NotesOverlay row={selected} lineNotes={notesByParent[selected.line.id] ?? []}
+        meetingNotes={meetingNotes(selected.event)} onClose={() => setSelected(null)} />}
     </div>
   );
 };
@@ -244,17 +252,22 @@ const SummaryCard: React.FC<{ label: string; value: string; tone?: 'blue' | 'amb
 );
 
 
-const NotesOverlay: React.FC<{ row: InvoiceRow; lineNotes: CommissionNote[]; onClose: () => void }> = ({ row, lineNotes, onClose }) => {
+const NotesOverlay: React.FC<{ row: InvoiceRow; lineNotes: CommissionNote[]; meetingNotes: CommissionNote[]; onClose: () => void }> =
+({ row, lineNotes, meetingNotes, onClose }) => {
   const party = invoiceParty(row.line);
   const notes = [
     ...lineNotes.map((note) => ({ ...note, source: 'Invoice' })),
-    ...row.event.event_notes.map((note) => ({ ...note, source: 'Meeting' })),
+    ...meetingNotes.map((note) => ({ ...note, source: 'Meeting' })),
   ].sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   return (
     <NotesDialog label="Invoice notes" title={party.name} onClose={onClose}
       details={`${row.event.meeting_name} · ${formatWholeDollars(Number(row.line.commission_amount || 0))}`}>
       <div className="space-y-3">
+        {row.event.notes?.trim() && <article className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">
+          <p className="text-xs font-semibold text-gray-700">Saved booking note</p>
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-gray-800">{row.event.notes}</p>
+        </article>}
         {notes.map((note) => (
           <article key={`${note.source}-${note.id}`} className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">
             <div className="flex flex-wrap items-center gap-2 text-xs">
