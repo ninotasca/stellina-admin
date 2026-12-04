@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
-import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, queueViewFilters, RowDisclosureButton, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { commissionApi } from './api';
 import { hasActualCommission, LINE_FINANCIAL_LABEL } from './commission-amounts';
 import { GroupingFooter } from './GroupingControls';
@@ -23,15 +23,16 @@ import type {
 
 type Stage = 'paid' | 'invoiced' | 'booked' | 'tentative' | 'prospect' | 'on_hold' | 'cancelled' | 'lost';
 
-const STAGE_ORDER: Stage[] = ['paid', 'invoiced', 'booked', 'tentative', 'prospect', 'on_hold', 'cancelled', 'lost'];
+const TRACKED_STAGES = ['paid', 'invoiced', 'booked', 'tentative', 'prospect'] as const;
+const STAGE_ORDER: Stage[] = [...TRACKED_STAGES, 'on_hold', 'cancelled', 'lost'];
 
-const ACTIVE_STAGES: Stage[] = ['paid', 'invoiced', 'booked', 'tentative', 'prospect', 'on_hold'];
-const OTHER_STAGES = STAGE_ORDER.slice(3);
 const PIPELINE_STAGES: readonly Stage[] = ['tentative', 'prospect'];
-const QUICK_STAGES: { label: string; stages: Stage[] }[] = [
-  { label: 'Paid', stages: ['paid'] }, { label: 'Invoiced', stages: ['invoiced'] },
-  { label: 'Booked', stages: ['booked'] }, { label: 'Other', stages: OTHER_STAGES },
-];
+const QUICK_STAGES = [
+  { label: 'Paid', values: ['paid'], colors: [STAGE_COLOR.paid] },
+  { label: 'Invoiced', values: ['invoiced'], colors: [STAGE_COLOR.invoiced] },
+  { label: 'Booked', values: ['booked'], colors: [STAGE_COLOR.booked] },
+  { label: 'In Pipeline', values: PIPELINE_STAGES, colors: PIPELINE_STAGES.map(stage => STAGE_COLOR[stage]) },
+] satisfies { label: string; values: readonly Stage[]; colors: readonly string[] }[];
 
 const STAGE_LABEL: Record<Stage, string> = {
   paid: 'Paid',
@@ -45,20 +46,21 @@ const STAGE_LABEL: Record<Stage, string> = {
 };
 
 const amountColumns = [
-  { key: 'paid', label: 'Paid', color: STAGE_COLOR.paid },
-  { key: 'invoiced', label: 'Invoiced', color: STAGE_COLOR.invoiced },
-  { key: 'booked', label: 'Booked', color: STAGE_COLOR.booked },
-  { key: 'pipeline', label: 'In Pipeline', color: STAGE_COLOR.tentative },
+  ...TRACKED_STAGES.map(key => ({ key, label: STAGE_LABEL[key], color: STAGE_COLOR[key] })),
   { key: 'other', label: 'Other', color: STAGE_COLOR.on_hold },
   { key: 'total', label: 'Total', color: null },
 ] as const;
 type AmountKey = typeof amountColumns[number]['key'];
 type PeriodSortKey = 'period' | AmountKey;
+const zeroAmounts: Record<AmountKey, number> = {
+  paid: 0, invoiced: 0, booked: 0, tentative: 0, prospect: 0, other: 0, total: 0,
+};
 
 function amountBucket(stage: Stage): Exclude<AmountKey, 'total'> {
-  if (stage === 'paid' || stage === 'invoiced' || stage === 'booked') return stage;
-  return PIPELINE_STAGES.includes(stage) ? 'pipeline' : 'other';
+  return TRACKED_STAGES.find(tracked => tracked === stage) ?? 'other';
 }
+
+const stageRank = (dataKey: unknown) => STAGE_ORDER.findIndex(stage => stage === dataKey);
 
 function amountText(amount: number, color: string | null) {
   return amount === 0 ? <span className="text-gray-500">—</span>
@@ -142,7 +144,7 @@ const CommissionDashboard: React.FC = () => {
   const [grouping, setGrouping] = useState<Grouping>('year');
   const [dateBasis, setDateBasis] = useState<DateBasis>('start_date');
   const [chartMeasure, setChartMeasure] = useState<ChartMeasure>('commission');
-  const [stageFilter, setStageFilter] = useState<Set<Stage> | null>(new Set(ACTIVE_STAGES));
+  const [stageFilter, setStageFilter] = useState<Set<Stage> | null>(() => new Set(TRACKED_STAGES));
   const [typeFilter, setTypeFilter] = useState<Set<LineType> | null>(null);
   const [yearFilter, setYearFilter] = useState<Set<string> | null>();
   const [sort, setSort] = useState<{ key: PeriodSortKey; dir: SortDirection }>({ key: 'period', dir: 'asc' });
@@ -210,25 +212,26 @@ const CommissionDashboard: React.FC = () => {
   const yearOptions = [...new Set([...availableYears.map(String), ...(yearFilter ?? [])])]
     .sort().map(year => ({ value: year, label: year }));
 
-  const matchingRows = useMemo(() => {
+  const candidates = useMemo(() => {
     return allRows.filter((r) => {
       if (dateBasis === 'booked_at' && r.event.booking_status !== 'definite') return false;
       if (dateBasis === 'paid_date' && r.stage !== 'paid') return false;
-      if (stageFilter !== null && !stageFilter.has(r.stage)) return false;
       if (typeFilter !== null && (r.line_type === null || !typeFilter.has(r.line_type))) return false;
       return true;
     });
-  }, [allRows, dateBasis, stageFilter, typeFilter]);
+  }, [allRows, dateBasis, typeFilter]);
 
-  const activityYears = useMemo(() => commissionYears(matchingRows), [matchingRows]);
+  const activityYears = useMemo(() => commissionYears(candidates.filter(row => amountBucket(row.stage) !== 'other')), [candidates]);
   const defaultYears = useMemo(() => defaultCommissionYears(currentYear, activityYears), [currentYear, activityYears]);
   const selectedYears = yearFilter === undefined ? defaultYears : yearFilter;
   const yearSummary = selectedYears && selectedYears.size > 0 && selectedYears.size <= 4
     ? [...selectedYears].sort().join(', ') : undefined;
   const yearChanged = selectedYears?.size !== defaultYears.size || [...defaultYears].some(year => !selectedYears.has(year));
 
-  const visibleRows = useMemo(() => selectedYears === null ? matchingRows
-    : matchingRows.filter(row => selectedYears.has(String(commissionYear(row)))), [matchingRows, selectedYears]);
+  const yearRows = useMemo(() => selectedYears === null ? candidates
+    : candidates.filter(row => selectedYears.has(String(commissionYear(row)))), [candidates, selectedYears]);
+  const visibleRows = useMemo(() => stageFilter === null ? yearRows
+    : yearRows.filter(row => stageFilter.has(row.stage)), [yearRows, stageFilter]);
   const axis = useMemo(() => buildPeriodAxis(selectedYears === null ? availableYears : [...selectedYears].map(Number), grouping),
     [availableYears, grouping, selectedYears]);
 
@@ -265,7 +268,7 @@ const CommissionDashboard: React.FC = () => {
   }, [visibleRows, grouping, axis, chartMeasure]);
   const plottedStages = STAGE_ORDER.filter(stage => chartData.some(row => Number.isFinite(row[stage]) && row[stage] !== 0));
 
-  // Period rollup — one row per period (Paid / Invoiced / Booked / In Pipeline / Total)
+  // Period rollup follows the chart's tracked-stage order.
   type PeriodRow = Record<AmountKey, number> & {
     period: string;
     label: string;
@@ -281,7 +284,7 @@ const CommissionDashboard: React.FC = () => {
     }
 
     const buildRow = (period: string, lines: FlatRow[]): PeriodRow => {
-      const amounts = { paid: 0, invoiced: 0, booked: 0, pipeline: 0, other: 0, total: 0 };
+      const amounts = { ...zeroAmounts };
       for (const r of lines) {
         amounts[amountBucket(r.stage)] += r.commission;
         amounts.total += r.commission;
@@ -303,29 +306,20 @@ const CommissionDashboard: React.FC = () => {
   }, [visibleRows, grouping, axis]);
 
   const grandTotals = useMemo(() => {
-    return periodRollup.reduce(
-      (acc, p) => ({
-        paid: acc.paid + p.paid,
-        invoiced: acc.invoiced + p.invoiced,
-        booked: acc.booked + p.booked,
-        pipeline: acc.pipeline + p.pipeline,
-        other: acc.other + p.other,
-        total: acc.total + p.total,
-      }),
-      { paid: 0, invoiced: 0, booked: 0, pipeline: 0, other: 0, total: 0 }
-    );
+    return periodRollup.reduce((totals, period) => {
+      for (const { key } of amountColumns) totals[key] += period[key];
+      return totals;
+    }, { ...zeroAmounts });
   }, [periodRollup]);
 
   // Which period row is expanded (only one at a time)
   const [expandedPeriod, setExpandedPeriod] = useState<string | null>(null);
 
-  const stageSelection = stageFilter ?? new Set(STAGE_ORDER);
-  function toggleStages(group: Stage[]) {
-    const next = new Set(stageSelection);
-    const active = group.some(stage => next.has(stage));
-    group.forEach(stage => active ? next.delete(stage) : next.add(stage));
-    setStageFilter(next.size === STAGE_ORDER.length ? null : next);
-  }
+  const { filters: stageViews, customSelection } = queueViewFilters({
+    label: 'Tracked', defaults: TRACKED_STAGES, shortcuts: QUICK_STAGES,
+    selected: stageFilter ?? new Set(STAGE_ORDER), onChange: setStageFilter,
+    hasResults: stage => yearRows.some(row => row.stage === stage),
+  });
 
   const orderedPeriods = [...periodRollup].sort((left, right) => {
     if (sort.key === 'period') {
@@ -341,7 +335,7 @@ const CommissionDashboard: React.FC = () => {
   }
   const clearFilters = () => {
     setYearFilter(undefined);
-    setStageFilter(new Set(ACTIVE_STAGES));
+    setStageFilter(new Set(TRACKED_STAGES));
     setTypeFilter(null);
   };
 
@@ -358,12 +352,7 @@ const CommissionDashboard: React.FC = () => {
         {!loading && (
           <>
             <section className="ta-panel" aria-label="Commission filters">
-              <CollectionFilterBar filters={QUICK_STAGES.map(({ label, stages }) => ({
-                label, colors: stages.map(stage => STAGE_COLOR[stage]), active: stages.some(stage => stageSelection.has(stage)),
-                changed: stages.some(stage => stageSelection.has(stage) !== ACTIVE_STAGES.includes(stage)),
-                onClick: () => toggleStages(stages),
-              }))} advancedActive={yearChanged || typeFilter !== null ||
-                stageFilter === null || stageFilter.size !== ACTIVE_STAGES.length || ACTIVE_STAGES.some(stage => !stageSelection.has(stage))}
+              <CollectionFilterBar filters={stageViews} dividerAfterFirst advancedActive={yearChanged || typeFilter !== null || customSelection}
                 advanced={<>
                   <CollectionFilter label="Year" options={yearOptions} selected={selectedYears} onChange={setYearFilter}
                     selectionSummary={yearSummary} />
@@ -396,16 +385,17 @@ const CommissionDashboard: React.FC = () => {
                 <p className="text-sm text-gray-500 py-12 text-center">No data — try widening filters.</p>
               ) : (
                 <ResponsiveContainer width="100%" height={340}>
-                  <BarChart data={chartData} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
+                  <BarChart data={chartData} reverseStackOrder={false} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--ta-chart-grid, #f1f5f9)" />
                     <XAxis dataKey="label" tick={{ fontSize: 12 }} />
                     <YAxis tickFormatter={fmtMoneyK} tick={{ fontSize: 12 }} width={60} />
                     <Tooltip
+                      itemSorter={item => stageRank(item.dataKey)}
                       cursor={{ fill: 'var(--ta-chart-grid, #f8fafc)' }}
                       formatter={(v: any) => fmtMoney0(Number(v))}
                       contentStyle={{ borderRadius: 8, border: '1px solid var(--ta-chart-grid, #e5e7eb)', backgroundColor: 'var(--ta-chart-surface, white)', fontSize: 12 }}
                     />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Legend itemSorter={item => stageRank(item.dataKey)} wrapperStyle={{ fontSize: 12 }} />
                     {plottedStages.map((s) => (
                       <Bar key={s} dataKey={s} stackId="a" name={STAGE_LABEL[s]} fill={STAGE_COLOR[s]}
                         stroke={s === 'paid' || s === 'lost' ? 'var(--ta-chart-stage-outline, transparent)' : undefined} />

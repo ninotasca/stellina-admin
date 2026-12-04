@@ -168,12 +168,12 @@ const InvoiceTracker: React.FC = () => {
           </div>
         ) : (
           <TableFrame label="Invoice line items">
-            <table className="ta-table" role="table">
+            <table className="ta-table ta-invoices-table" role="table">
               <thead role="rowgroup" className="bg-gray-50">
                 <tr role="row">
-                  {invoiceColumns.map(([key, label]) => <SortHeader key={key} right={key === 'amount'} active={sort.key === key} dir={sort.dir}
+                  {invoiceColumns.map(([key, label]) => <SortHeader key={key} columnLabel={label} right={key === 'amount'} active={sort.key === key} dir={sort.dir}
                     onClick={() => setSort(previous => ({ key, dir: previous.key === key && previous.dir === 'asc' ? 'desc' : 'asc' }))}>{label}</SortHeader>)}
-                  <th scope="col" role="columnheader">Notes</th>
+                  <th scope="col" role="columnheader" data-label="Notes">Notes</th>
                 </tr>
               </thead>
               <tbody role="rowgroup" className="divide-y divide-gray-100">

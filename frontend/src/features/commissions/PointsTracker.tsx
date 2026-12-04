@@ -136,15 +136,15 @@ const PointsTracker: React.FC = () => {
           </div>
         ) : (
           <TableFrame label="Points results">
-              <table className="ta-table" role="table">
+              <table className="ta-table ta-points-table" role="table">
                 <thead role="rowgroup" className="bg-gray-50">
                   <tr role="row">
                     <SortHeader active={sortKey === 'meeting'}  dir={sortDir} onClick={() => onSort('meeting')}>Booking Name</SortHeader>
-                    <SortHeader active={sortKey === 'end'}      dir={sortDir} onClick={() => onSort('end')}>Meeting End</SortHeader>
-                    <SortHeader active={sortKey === 'type'}     dir={sortDir} onClick={() => onSort('type')}>Hotel Flag</SortHeader>
-                    <SortHeader right active={sortKey === 'points'}   dir={sortDir} onClick={() => onSort('points')}>Number of Points</SortHeader>
+                    <SortHeader columnLabel="Meeting End" active={sortKey === 'end'} dir={sortDir} onClick={() => onSort('end')}>Meeting End</SortHeader>
+                    <SortHeader columnLabel="Hotel Flag" active={sortKey === 'type'} dir={sortDir} onClick={() => onSort('type')}>Hotel Flag</SortHeader>
+                    <SortHeader columnLabel="Number of Points" right active={sortKey === 'points'} dir={sortDir} onClick={() => onSort('points')}>Number of Points</SortHeader>
                     <SortHeader active={sortKey === 'status'} dir={sortDir} onClick={() => onSort('status')}>Status</SortHeader>
-                    <th scope="col" role="columnheader">Notes</th>
+                    <th scope="col" role="columnheader" data-label="Notes">Notes</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup" className="divide-y divide-gray-200">

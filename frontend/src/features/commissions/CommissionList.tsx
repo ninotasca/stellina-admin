@@ -396,13 +396,13 @@ const BookingsTable: React.FC<{
           </colgroup>
           <thead role="rowgroup" className="bg-gray-50">
             <tr role="row">
-              <SortHeader active={sort.key === 'company'} dir={sort.dir} onClick={() => onSort('company')}>Company Name</SortHeader>
+              <SortHeader columnLabel="Company Name" active={sort.key === 'company'} dir={sort.dir} onClick={() => onSort('company')}>Company Name</SortHeader>
               <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting Name</SortHeader>
               <SortHeader active={sort.key === 'status'} dir={sort.dir} onClick={() => onSort('status')}>Status</SortHeader>
               <SortHeader active={sort.key === 'start'} dir={sort.dir} onClick={() => onSort('start')}>Start</SortHeader>
-              <SortHeader active={sort.key === 'location'} dir={sort.dir} onClick={() => onSort('location')}>Location</SortHeader>
-              <SortHeader active={sort.key === 'lineCount'} dir={sort.dir} onClick={() => onSort('lineCount')}>Lines</SortHeader>
-              <SortHeader right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>
+              <SortHeader columnLabel="Location" active={sort.key === 'location'} dir={sort.dir} onClick={() => onSort('location')}>Location</SortHeader>
+              <SortHeader columnLabel="Lines" active={sort.key === 'lineCount'} dir={sort.dir} onClick={() => onSort('lineCount')}>Lines</SortHeader>
+              <SortHeader columnLabel="Total" right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>
                 <span className="whitespace-nowrap">{totalLabel}</span>
               </SortHeader>
               <th scope="col" role="columnheader" className="ta-row-toggle-cell"><span className="sr-only">Details</span></th>
@@ -435,6 +435,7 @@ const BookingsTable: React.FC<{
                       </span>
                     </td>
                     <th scope="row" role="rowheader" data-label="Meeting Name">
+                      <span className="ta-booking-compact-lifecycle"><BookingLifecycleDot stage={stage} /></span>
                       <button type="button" onClick={event => { event.stopPropagation(); onNavigateEvent(ev.id); }}
                         className={bookingNameClass}>
                         {ev.meeting_name}

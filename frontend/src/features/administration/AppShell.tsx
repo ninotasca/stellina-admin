@@ -93,16 +93,16 @@ export default function AppShell() {
       <nav aria-label="Primary navigation" className="overflow-y-auto pb-5">
         <p className={`mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500 ${showText ? '' : 'text-center'}`}>{showText ? 'Workspace' : '•••'}</p>
         <ul className="space-y-1">
-          {navigation.map(([to, label, icon]) => <li key={to}>
+          {navigation.filter(([to]) => !mobile || (to !== '/nimble' && to !== '/commissions/lifecycle')).map(([to, label, icon]) => <li key={to}>
             <NavLink to={to} end aria-label={label} title={showText ? undefined : label} onClick={close}
               data-current={label === 'Bookings' && pathname === NEW_BOOKING_PATH ? true : undefined}
               className={`ta-menu-item ${showText ? '' : 'justify-center'}`}>
               <Icon name={icon} />{showText && <span>{label}</span>}
             </NavLink>
           </li>)}
-          <li>
+          {!mobile && <li>
             <button type="button" aria-label="Experimental" title="Experimental"
-              aria-expanded={experimentExpanded && showText} aria-controls={mobile ? 'mobile-experiments' : 'desktop-experiments'}
+              aria-expanded={experimentExpanded && showText} aria-controls="desktop-experiments"
               data-current={hasExperimentalPage} className={`ta-menu-item w-full ${showText ? '' : 'justify-center'}`}
               onClick={() => {
                 if (!showText) setCollapsed(false)
@@ -110,10 +110,10 @@ export default function AppShell() {
               }}>
               <Icon name="lab" />{showText && <><span>Experimental</span><Icon name="chevron" className={`ml-auto h-4 w-4 ${experimentExpanded ? 'rotate-180' : ''}`} /></>}
             </button>
-            <ul id={mobile ? 'mobile-experiments' : 'desktop-experiments'} hidden={!showText || !experimentExpanded} className="ml-7 mt-1 space-y-1">
+            <ul id="desktop-experiments" hidden={!showText || !experimentExpanded} className="ml-7 mt-1 space-y-1">
               {experimental.map(([to, label]) => <li key={to}><NavLink to={to} onClick={close} className="ta-menu-item">{label}</NavLink></li>)}
             </ul>
-          </li>
+          </li>}
         </ul>
       </nav>
     </>

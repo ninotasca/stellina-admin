@@ -143,6 +143,35 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
   .ta-table > :is(tbody, tfoot) > tr > [colspan] { grid-column: 1 / -1; }
 }
 .ta-table-wide .ta-table { table-layout: fixed; }
+.ta-booking-compact-lifecycle { display: none; }
+/* Tracker tiers are based on the results container, including when the sidebar is open. */
+@container ta-collection (max-width: 900px) {
+  .ta-bookings-table > :is(thead, tbody) > tr > [data-label="Lines"],
+  :is(.ta-invoices-table, .ta-points-table) > :is(thead, tbody) > tr > [data-label="Notes"] { display: none; }
+}
+@container ta-collection (max-width: 760px) {
+  .ta-bookings-table > :is(thead, tbody) > tr > [data-label="Company Name"],
+  .ta-invoices-table > :is(thead, tbody) > tr > [data-label="Meeting end date"],
+  .ta-points-table > :is(thead, tbody) > tr > [data-label="Meeting End"] { display: none; }
+  .ta-booking-compact-lifecycle { display: inline-flex; margin-inline-end: 0.375rem; }
+}
+@container ta-collection (max-width: 640px) {
+  .ta-bookings-table > :is(thead, tbody) > tr > [data-label="Location"],
+  .ta-invoices-table > :is(thead, tbody) > tr > [data-label="Invoice type"],
+  .ta-points-table > :is(thead, tbody) > tr > [data-label="Hotel Flag"] { display: none; }
+}
+@container ta-collection (max-width: 560px) {
+  .ta-invoices-table > :is(thead, tbody) > tr > [data-label="Date invoiced"] { display: none; }
+}
+@container ta-collection (max-width: 500px) {
+  .ta-bookings-table > :is(thead, tbody) > tr > [data-label="Total"], .ta-bookings-table > tfoot,
+  .ta-invoices-table > :is(thead, tbody) > tr > [data-label="Age"],
+  .ta-points-table > :is(thead, tbody) > tr > [data-label="Number of Points"] { display: none; }
+  :is(.ta-bookings-table, .ta-invoices-table, .ta-points-table) > tbody > tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ta-bookings-table > tbody > tr > [data-label="Meeting Name"] { grid-column: 1 / -1; }
+}
 @container ta-collection (width > 900px) {
   .ta-bookings-fixed-column { width: 7rem; }
 }

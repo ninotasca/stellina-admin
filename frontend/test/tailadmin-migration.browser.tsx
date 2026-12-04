@@ -147,6 +147,9 @@ async function fit(width: number) {
   }
 }
 
+const visibleResultColumns = (row: ParentNode) => [...row.querySelectorAll(':scope > [data-label]')]
+  .filter(cell => cell.checkVisibility()).map(cell => cell.getAttribute('data-label')).join(',')
+
 async function run() {
   await render('/login', 'Sign in with Google', 'anonymous')
   await fit(320)
@@ -375,13 +378,19 @@ async function run() {
   check(bookingColumns() === closedColumns, 'Closing booking lines shifted the parent columns')
   click('Expand lines for Spring summit', springRow)
   const reopenedDetails = springRow.nextElementSibling!.querySelector('table')!
+  const bookingFrame = springRow.closest<HTMLElement>('.ta-table-frame')!
+  bookingFrame.style.maxWidth = '850px'
+  check(visibleResultColumns(springRow) === 'Company Name,Meeting Name,Status,Start,Location,Total',
+    'A narrower results container must drop Lines first, even at a fixed viewport')
+  bookingFrame.style.maxWidth = ''
   await fit(320)
   const detailsScroll = reopenedDetails.parentElement!
   check(detailsScroll.scrollWidth > detailsScroll.clientWidth && getComputedStyle(detailsScroll).overflowX === 'auto' &&
     getComputedStyle(reopenedDetails.tHead!).display === 'table-header-group',
     'The narrow booking detail table must scroll within the row and keep its header')
-  checkCompactBadges()
-  checkBookingTotals()
+  check(visibleResultColumns(springRow) === 'Meeting Name,Status,Start' && bookingMeetingButton.checkVisibility() &&
+    springRow.querySelector('[data-label="Meeting Name"] [role="img"]')?.checkVisibility() && !grandTotal?.checkVisibility(),
+    'Mobile bookings must keep the meeting action, lifecycle marker, status and start date')
   check(singleLineCells.every(cell => getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'),
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
@@ -402,10 +411,10 @@ async function run() {
   check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')
   click('Open navigation')
   check(document.querySelector('dialog[open]'), 'Drawer did not open')
-  click('Experimental', document.querySelector('dialog[open]')!)
-  check(document.querySelector('dialog[open] a[href="/experimental/booking-designs"]'), 'Booking lab is absent from Experimental')
-  check(document.querySelector('dialog[open] a[href="/experimental/pipeline-booking-designs"]')?.textContent === 'Pipeline Booking Design Lab',
-    'Pipeline booking designs are absent from Experimental')
+  const mobileNav = document.querySelector('dialog[open] nav')!
+  check(!mobileNav.querySelector('[aria-label="CRM"], [aria-label="Booking Lifecycle"], [aria-label="Experimental"]') &&
+    ['Home', 'Commissions', 'Bookings', 'Invoices', 'Points'].every(label => mobileNav.querySelector(`[aria-label="${label}"]`)),
+    'The mobile drawer must keep the main workflow and omit the three desktop links')
   click('Close navigation', document.querySelector('dialog[open]')!)
   await tick()
   check(document.activeElement?.getAttribute('aria-label') === 'Open navigation', 'Drawer did not restore focus')
@@ -471,6 +480,9 @@ async function run() {
   const filterArea = document.querySelector('[aria-label="Commission filters"]')!
   const icon = filterArea.querySelector('[data-quick-filter-icon]')
   check(icon?.getAttribute('aria-hidden') === 'true' && !icon.hasAttribute('tabindex'), 'FUX-FLT-003: the leading funnel must be decorative')
+  check([...filterArea.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'Tracked,Paid,Invoiced,In Pipeline' &&
+    findButton('Tracked', filterArea)?.getAttribute('aria-pressed') === 'true',
+    'Tracked should be selected first and the empty Booked shortcut should be hidden')
   check(!filterArea.querySelector('details'), 'Year must be tucked under Advanced Filters on desktop')
   click('Advanced filters', filterArea)
   const advanced = filterArea.querySelector('[aria-label="Advanced filter options"]')!
@@ -497,7 +509,7 @@ async function run() {
   check(periodLabels() === String(year), 'Deselecting both future years should leave the current year')
   toggleYear(String(year + 2))
   const pipelineRow = [...document.querySelectorAll('tbody > tr')].find(row => row.querySelector('[data-label="Period"]')?.firstChild?.textContent === String(year + 2))
-  check(pipelineRow?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,250' &&
+  check(pipelineRow?.querySelector('[data-label="Tentative"]')?.textContent === '$1,250' &&
     pipelineRow.querySelector('[data-label="Other"]')?.textContent === '—', 'Pipeline and Other double-counted a tentative commission')
   check([...advanced.querySelectorAll('summary > span')].map(node => node.textContent).join(',') === 'Year,Deal Stage,Line Type',
     'The year, stage, and line type filters must all be in Advanced')
@@ -507,17 +519,24 @@ async function run() {
   click('Advanced filters', filterArea)
   const legend = () => [...document.querySelectorAll<HTMLElement>('.recharts-legend-item-text')]
   for (let i = 0; i < 20 && legend().length === 0; i++) await tick()
-  check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Paid,Tentative',
-    'Chart legend includes a stage with no plotted data')
+  check(legend().map(node => node.textContent).join(',') === 'Paid,Invoiced,Tentative',
+    'Chart legend must keep the stack order and omit stages without plotted data')
   for (const item of legend()) {
-    const chip = findButton(item.textContent === 'Tentative' ? 'Other' : item.textContent || '', filterArea)
+    const chip = findButton(item.textContent === 'Tentative' ? 'In Pipeline' : item.textContent || '', filterArea)
     check([...chip?.querySelectorAll<HTMLElement>('.ta-chip-swatches > span') ?? []]
       .some(swatch => swatch.style.backgroundColor === item.style.color), 'Quick-filter and chart colors do not match')
   }
   click('Paid', filterArea)
   await tick()
-  check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Tentative', 'Chart legend did not update with the selected stages')
+  check(legend().map(node => node.textContent).join(',') === 'Paid' && periodLabels() === `${year},${year + 2},${year + 4}`,
+    'Paid must replace the combined view and preserve the selected years')
   click('Paid', filterArea)
+  check(findButton('Paid', filterArea)?.getAttribute('aria-pressed') === 'true', 'Clicking the same stage must keep it selected')
+  click('In Pipeline', filterArea)
+  await tick()
+  check(legend().map(node => node.textContent).join(',') === 'Tentative' &&
+    findButton('In Pipeline', filterArea)?.getAttribute('aria-pressed') === 'true', 'In Pipeline should isolate the pipeline stages')
+  click('Tracked', filterArea)
   await fit(320)
   const periodRow = document.querySelector<HTMLTableRowElement>('.ta-expandable-row')!
   const expander = periodRow.querySelector<HTMLButtonElement>('.ta-row-toggle')!
@@ -586,13 +605,13 @@ async function run() {
       depart_date: estimatedBooking.depart_date, payment_status: 'upcoming', commission_amount: '1800' }],
   }]
   await render('/commissions?test=estimate', '$4,800')
-  const forecastTotal = () => document.querySelector('tfoot [data-label="In Pipeline"]')?.textContent
+  const forecastTotal = () => document.querySelector('tfoot [data-label="Prospect"]')?.textContent
   check(forecastTotal() === '$4,800' && legend().some(node => node.textContent === 'Prospect'),
-    'An estimate should chart and roll up under In Pipeline only when there is no actual commission')
+    'A prospect estimate should chart and roll up under Prospect only when there is no actual commission')
   click(`Expand ${year + 1}`)
   const estimateDetail = findButton('Estimate-only retreat')?.closest('tr')
-  check(estimateDetail?.textContent?.includes('Estimate') && estimateDetail.querySelector('[data-label="In Pipeline"]')?.textContent === '$3,000' &&
-    findButton('Retreat with actual commission')?.closest('tr')?.querySelector('[data-label="In Pipeline"]')?.textContent === '$1,800',
+  check(estimateDetail?.textContent?.includes('Estimate') && estimateDetail.querySelector('[data-label="Prospect"]')?.textContent === '$3,000' &&
+    findButton('Retreat with actual commission')?.closest('tr')?.querySelector('[data-label="Prospect"]')?.textContent === '$1,800',
     'The breakdown should label estimates and report actual commission without double counting')
   select('Chart measure', 'contractValue')
   check(document.querySelector('main h2')?.textContent?.startsWith('Total Contract Value by') && !legend().length &&
@@ -605,6 +624,44 @@ async function run() {
   select('Group Bookings By', 'paid_date')
   check(!legend().some(node => node.textContent === 'Prospect'), 'Planning estimates should not appear under paid dates')
   await fit(1440)
+  const stackStages = [
+    ['Prospect', 'prospect', 'upcoming'], ['Tentative', 'tentative', 'upcoming'], ['Booked', 'definite', 'upcoming'],
+    ['Invoiced', 'definite', 'invoiced'], ['Paid', 'definite', 'paid'],
+  ] as const
+  commissionApi.listEvents = async () => [year, year + 1].flatMap(y => stackStages.map(([stage, booking_status, payment_status], index) => ({
+    ...data[0], id: `stack-${y}-${index}`, meeting_name: `Stack ${stage}`, booking_status,
+    line_items: [{ ...data[0].line_items[0], id: `stack-line-${y}-${index}`, arrival_date: `${y}-02-12`, payment_status }],
+  })))
+  const matchMedia = window.matchMedia.bind(window)
+  window.matchMedia = query => {
+    const result = matchMedia(query)
+    if (query === '(prefers-reduced-motion: reduce)') Object.defineProperty(result, 'matches', { value: true })
+    return result
+  }
+  try {
+    await render('/commissions?test=stack-order', '$12,500')
+  } finally {
+    window.matchMedia = matchMedia
+  }
+  const expectedStack = 'Paid,Invoiced,Booked,Tentative,Prospect'
+  const stackedBars = () => [...document.querySelectorAll<SVGPathElement>('.recharts-bar-rectangle path')]
+    .map(path => ({ color: getComputedStyle(path).fill, bounds: path.getBoundingClientRect() }))
+    .filter(({ bounds }) => bounds.height > 1)
+  for (let i = 0; i < 35 && stackedBars().length < 10; i++) await tick()
+  const plotted = legend()
+  check(plotted.map(item => item.textContent).join(',') === expectedStack, 'The legend must list all five stages in stack order')
+  const bars = stackedBars()
+  const xPositions = [...new Set(bars.map(({ bounds }) => Math.round(bounds.x)))];
+  const stackOrders = xPositions.map(x => bars.filter(({ bounds }) => Math.round(bounds.x) === x)
+    .sort((a, b) => b.bounds.y - a.bounds.y).map(bar => plotted.find(item => item.style.color === bar.color)?.textContent ?? bar.color)
+    .join(','))
+  check(stackOrders.length === 2 && stackOrders.every(order => order === expectedStack),
+    `Each period bar must stack the five stages from Paid to Prospect. Found: ${stackOrders.join(' | ')}`)
+  const breakdown = document.querySelector('table')!
+  check([...breakdown.querySelectorAll('thead th button')].map(header => header.textContent).join(',') === `Period,${expectedStack},Other,Total` &&
+    [...breakdown.querySelectorAll('tbody tr, tfoot tr')].every(row => [...row.querySelectorAll('td[data-label]')]
+      .map(cell => cell.getAttribute('data-label')).join(',') === `${expectedStack},Other,Total`),
+    'The breakdown header, period rows and footer must use the same stage order as the chart')
   commissionApi.listEvents = async () => [{
     ...data[0], arrival_date: dateInDays(-40), depart_date: dateInDays(-35), line_items: [{
       ...data[0].line_items[0], resort_hotel: 'Fixture hotel', company_name: 'Fixture hotel vendor',
@@ -683,6 +740,11 @@ async function run() {
   await fit(320)
   click('Amount')
   check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount', 'Invoice sorting is missing')
+  check(visibleResultColumns(invoiceRows()[0]) === 'Who owes you,Meeting,Amount' && meetingLink?.checkVisibility(),
+    'Mobile invoices must retain the payer, linked meeting and amount')
+  await fit(1440)
+  check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount' &&
+    visibleResultColumns(invoiceRows()[0]).includes('Date invoiced'), 'Widening invoices must restore detail and preserve sort')
   const noteCells = () => [...document.querySelectorAll('tbody [data-label="Notes"]')]
   check(noteCells().some(cell => cell.textContent === '—' && !cell.querySelector('button')),
     'Invoices without notes must show a dash')
@@ -722,7 +784,7 @@ async function run() {
   await tick()
   check(lastPointPatch?.notes === 'Updated from Points Tracker', 'The tracker should persist edited points notes')
   await checkNotesDialog('Updated from Points Tracker')
-  check(document.querySelector('[data-label="Hotel Flag"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
+  check(document.querySelector('tbody [data-label="Hotel Flag"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
   const negotiatingHotel = findButton('Negotiating hotel')?.closest('tr')
   check(negotiatingHotel?.querySelector('[data-label="Hotel Flag"]')?.textContent === 'Hyatt' &&
     negotiatingHotel.querySelector('[data-label="Number of Points"]')?.textContent === 'In negotiations' &&
@@ -798,6 +860,9 @@ async function run() {
   setTypeFilter('Marriott')
   check(document.querySelector('tbody')?.textContent?.includes('Spring summit'), 'Point type multi-select did not add Marriott')
   await fit(320)
+  const mobilePointsRow = findButton('Spring summit')?.closest('tr')
+  check(mobilePointsRow && visibleResultColumns(mobilePointsRow) === 'Booking Name,Status' && findButton('Spring summit')?.checkVisibility(),
+    'Mobile points must retain the booking action and status')
 
   await render('/commissions/projections', 'Weighted Commission')
   await fit(320)
@@ -2055,15 +2120,14 @@ async function run() {
   click('Done', grouping)
   check(!grouping.querySelector('dialog[open]') && summary().includes('month buckets'), 'The settings drawer did not apply the period')
 
-  click('Open navigation')
-  const lifecycleLink = document.querySelector<HTMLAnchorElement>('dialog[open] a[href="/commissions/lifecycle"]')
+  await fit(1440)
+  const lifecycleLink = document.querySelector<HTMLAnchorElement>('aside a[href="/commissions/lifecycle"]')
   check(lifecycleLink?.getAttribute('aria-label') === 'Booking Lifecycle', 'Booking Lifecycle is missing from primary navigation')
   check(lifecycleLink.closest('li')?.nextElementSibling?.querySelector('button[aria-label="Experimental"]'),
     'Booking Lifecycle must sit directly above Experimental')
   flushSync(() => lifecycleLink!.click())
   await tick()
-  check(document.querySelector('main h1')?.textContent === 'Booking Lifecycle' &&
-    !document.querySelector('dialog[open]'), 'The Booking Lifecycle link did not navigate and close the drawer')
+  check(document.querySelector('main h1')?.textContent === 'Booking Lifecycle', 'The desktop Booking Lifecycle link did not navigate')
   const cards = [...document.querySelectorAll('[aria-label="Booking lifecycle stages"] article')]
   check(cards.map(card => card.querySelector('h2')?.textContent).join(',') ===
     'Completed,Awaiting Payment,Needs Invoice,Operating,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Review',
@@ -2233,11 +2297,16 @@ async function run() {
     document.querySelector('[aria-label="Upcoming meetings"] header a')?.textContent === 'See all Bookings',
     'With no invoice work, Home must show the next five booked meetings in order')
 
-  await fit(320)
-  click('Open navigation')
-  click('Experimental', document.querySelector('dialog[open]')!)
-  const homeLabLink = document.querySelector<HTMLAnchorElement>('dialog[open] a[href="/experimental/home-designs"]')
+  await fit(1440)
+  const desktopNav = document.querySelector('aside nav')!
+  check(desktopNav.querySelector('[aria-label="CRM"]'), 'CRM must remain in desktop navigation')
+  const experiments = findButton('Experimental', desktopNav)!
+  if (experiments.getAttribute('aria-expanded') !== 'true') click('Experimental', desktopNav)
+  const homeLabLink = desktopNav.querySelector<HTMLAnchorElement>('a[href="/experimental/home-designs"]')
   check(homeLabLink?.textContent === 'Home Design Lab', 'The Home lab must appear under Experimental')
+  check(desktopNav.querySelector('a[href="/experimental/booking-designs"]')?.checkVisibility() &&
+    desktopNav.querySelector('a[href="/experimental/pipeline-booking-designs"]')?.checkVisibility(),
+    'Desktop Experimental must retain both Booking design labs')
   flushSync(() => homeLabLink!.click())
   await tick()
   const homeConcepts = document.querySelector('[aria-label="Home design concepts"]')!

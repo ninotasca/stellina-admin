@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 export type SortDirection = 'asc' | 'desc'
-export function SortHeader({ active, dir, onClick, right, children }: {
-  active: boolean; dir: SortDirection; onClick: () => void; right?: boolean; children: ReactNode
+export function SortHeader({ active, dir, onClick, right, columnLabel, children }: {
+  active: boolean; dir: SortDirection; onClick: () => void; right?: boolean; columnLabel?: string; children: ReactNode
 }) {
-  return <th scope="col" role="columnheader" aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+  return <th scope="col" role="columnheader" data-label={columnLabel} aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
     <button className={`ta-sort ${right ? 'ta-sort-number' : ''}`} type="button" onClick={onClick}>
       <span>{children}</span><span aria-hidden="true" className="ta-sort-arrows">
         <i className={active && dir === 'asc' ? 'active' : ''} /><i className={active && dir === 'desc' ? 'active' : ''} />
@@ -93,18 +93,22 @@ type QuickFilter = {
 }
 
 export function queueViewFilters<T extends string>({ label, defaults, shortcuts, selected, hasResults, onChange }: {
-  label: string; defaults: readonly T[]; shortcuts: readonly (Option<T> & { color?: string })[];
+  label: string; defaults: readonly T[];
+  shortcuts: readonly ((Option<T> & { color?: string }) | { label: string; values: readonly T[]; colors?: readonly string[] })[];
   selected: ReadonlySet<T>; hasResults: (value: T) => boolean; onChange: (value: Set<T>) => void
 }) {
-  const defaultSelected = selected.size === defaults.length && defaults.every(value => selected.has(value))
-  const soloSelected = (value: T) => selected.size === 1 && selected.has(value)
+  const matches = (values: readonly T[]) => selected.size === values.length && values.every(value => selected.has(value))
+  const defaultSelected = matches(defaults)
+  const views = shortcuts.map(shortcut => 'values' in shortcut ? shortcut : {
+    label: shortcut.label, values: [shortcut.value], colors: shortcut.color ? [shortcut.color] : undefined,
+  })
   const filters: QuickFilter[] = defaults.some(hasResults) ? [
     { label, active: defaultSelected, onClick: () => onChange(new Set(defaults)) },
-    ...shortcuts.filter(({ value }) => hasResults(value)).map(({ label: name, value, color }) => ({
-      label: name, colors: color ? [color] : undefined, active: soloSelected(value), onClick: () => onChange(new Set([value])),
+    ...views.filter(({ values }) => values.some(hasResults)).map(({ label: name, values, colors }) => ({
+      label: name, colors, active: matches(values), onClick: () => onChange(new Set(values)),
     })),
   ] : []
-  return { filters, customSelection: !defaultSelected && !shortcuts.some(({ value }) => soloSelected(value)) }
+  return { filters, customSelection: !defaultSelected && !views.some(({ values }) => matches(values)) }
 }
 
 function quickFilterLabel(filter: QuickFilter) {
