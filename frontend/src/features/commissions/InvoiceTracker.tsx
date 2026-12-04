@@ -9,11 +9,10 @@ import { invoiceParty } from './invoice-party';
 import { getApiErrorMessage } from '../../platform/http/index';
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote } from './types';
 import { formatWholeDollars } from '../../platform/ui/currency';
-import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, queueViewFilters, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
 import {
-  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, invoiceLifecycleStage, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
-  type BookingLifecycleStage,
+  BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, invoiceLifecycleStage, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
 } from './booking-lifecycle';
 
 const invoiceColumns = [
@@ -22,12 +21,8 @@ const invoiceColumns = [
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
 const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label, color }) => ({ value: key, label, color }));
-const defaultLifecycleStages = ['awaiting_payment', 'needs_invoice'] as const;
-const invoiceFilterDescriptions: Partial<Record<BookingLifecycleStage, string>> = {
-  completed: 'Commission lines marked Paid.',
-  awaiting_payment: 'Unpaid invoices with a recorded sent date, including those sent before the meeting ends.',
-  needs_invoice: 'Unpaid commission lines with no recorded invoice sent date after a Definite meeting ends.',
-};
+const defaultLifecycleStages = ['needs_invoice', 'awaiting_payment'] as const;
+const shortcutLifecycleOptions = defaultLifecycleStages.flatMap(stage => lifecycleOptions.filter(option => option.value === stage));
 
 interface InvoiceRow {
   event: CommissionEventWithLineItems;
@@ -130,6 +125,13 @@ const InvoiceTracker: React.FC = () => {
   }, [visibleRows, sort]);
 
   const today = new Date(todayStart);
+  const { filters: lifecycleViews, customSelection } = queueViewFilters({
+    label: 'Priority Invoices', defaults: defaultLifecycleStages, shortcuts: shortcutLifecycleOptions,
+    selected: lifecycle, onChange: setLifecycle, hasResults: stage => {
+      const selection = new Set([stage]);
+      return allRows.some(({ event, line }) => matchesInvoiceLifecycle(event, line, today, selection));
+    },
+  });
   const meetingNotes = (event: CommissionEventWithLineItems) => notesByParent[`event:${event.id}`] ?? event.event_notes;
   const outstanding = allRows.filter(({ line }) => isAwaitingInvoicePayment(line));
   const totalOutstanding = outstanding.reduce((sum, { line }) => sum + Number(line.commission_amount || 0), 0);
@@ -148,17 +150,7 @@ const InvoiceTracker: React.FC = () => {
       </section>
 
       <section className="ta-panel" aria-label="Invoice filters">
-        <CollectionFilterBar wrap filters={QUICK_BOOKING_LIFECYCLE_STAGES.map(({ key, label, color, rule }) => ({
-          label,
-          description: invoiceFilterDescriptions[key] ?? rule,
-          colors: [color],
-          active: lifecycle.has(key),
-          onClick: () => setLifecycle(previous => {
-            const next = new Set(previous);
-            if (next.has(key)) next.delete(key); else next.add(key);
-            return next;
-          }),
-        }))} advancedActive={lifecycle.size !== defaultLifecycleStages.length || defaultLifecycleStages.some(stage => !lifecycle.has(stage))}
+        <CollectionFilterBar filters={lifecycleViews} dividerAfterFirst advancedActive={customSelection}
           advanced={<CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
             onChange={selection => setLifecycle(selection ?? new Set(lifecycleOptions.map(({ value }) => value)))} />}
           onClear={() => setLifecycle(new Set(defaultLifecycleStages))} />

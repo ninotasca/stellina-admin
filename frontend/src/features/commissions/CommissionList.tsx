@@ -8,12 +8,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
 import { CreateBookingAction } from './CreateBookingAction';
 import {
-  BOOKING_LIFECYCLE_STAGES, QUICK_BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, initialLifecycleSelection,
+  BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, initialLifecycleSelection,
   matchesBookingLifecycle,
 } from './booking-lifecycle';
 import { bookingLocation } from './booking-location';
 import { bookingSearchText, matchesBookingLineSearch } from './booking-search';
-import { CollectionFilter, CollectionFilterBar, compareDates, RowDisclosureButton, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, queueViewFilters, RowDisclosureButton, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
 import { downloadCSV, timestampedFilename } from './csv';
 import { formatWholeDollars } from '../../platform/ui/currency';
 import { parseLocalDate } from '../../platform/ui/date';
@@ -151,7 +151,9 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
 // ---------- Component ----------
 
 const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label, color }) => ({ value: key, label, color }));
-const defaultLifecycleStages = lifecycleOptions.filter(({ value }) => value !== 'completed').map(({ value }) => value);
+const shortcutLifecycleStages = ['in_pipeline', 'awaiting_payment', 'needs_invoice', 'operating'] as const;
+const priorityLifecycleStages = [...shortcutLifecycleStages, 'needs_review'] as const;
+const shortcutLifecycleOptions = shortcutLifecycleStages.flatMap(stage => lifecycleOptions.filter(option => option.value === stage));
 
 
 type EventSortKey = 'meeting' | 'company' | 'status' | 'location' | 'start' | 'lineCount' | 'total';
@@ -173,7 +175,7 @@ const CommissionList: React.FC = () => {
     const y = searchParams.get('year');
     return y ? new Set([y]) : null;
   });
-  const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), defaultLifecycleStages));
+  const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), priorityLifecycleStages));
 
   // Years available across the loaded data (line item arrival dates)
   const yearOptions = useMemo(() => {
@@ -206,20 +208,15 @@ const CommissionList: React.FC = () => {
 
   // ---------- Filtering ----------
 
-  type EventVisible = { event: CommissionEventWithLineItems; lines: CommissionLineItem[] };
   const todayStart = new Date().setHours(0, 0, 0, 0);
   const query = search.trim().toLowerCase();
   const hasLineFilters = typeSel !== null || paymentSel !== null || yearSel !== null;
 
-  const visibleEvents: EventVisible[] = useMemo(() => {
+  // Availability uses the other filters, so changing lifecycle views never hides another matching shortcut.
+  const lifecycleCandidates = useMemo(() => {
     const today = new Date(todayStart);
     return events.flatMap(event => {
       if (statusSel !== null && !statusSel.has(event.booking_status)) return [];
-      if (lifecycle.size !== lifecycleOptions.length) {
-        const stage = bookingLifecycleStage(event, today);
-        if (!matchesBookingLifecycle(stage, lifecycle)) return [];
-      }
-
       const bookingText = query ? bookingSearchText(event) : '';
       const lines = event.line_items.filter(line => {
         if (typeSel !== null && !typeSel.has(line.line_type)) return false;
@@ -229,9 +226,17 @@ const CommissionList: React.FC = () => {
       }).sort(compareLineTypes);
       const matchesBookingWithoutLines = !event.line_items.length && !hasLineFilters &&
         bookingText.includes(query);
-      return lines.length || matchesBookingWithoutLines ? [{ event, lines }] : [];
+      return lines.length || matchesBookingWithoutLines ? [{ event, lines, stage: bookingLifecycleStage(event, today) }] : [];
     });
-  }, [events, statusSel, typeSel, paymentSel, yearSel, query, lifecycle, todayStart, hasLineFilters]);
+  }, [events, statusSel, typeSel, paymentSel, yearSel, query, todayStart, hasLineFilters]);
+
+  const availableStages = useMemo(() => new Set(lifecycleCandidates.map(({ stage }) => stage)), [lifecycleCandidates]);
+  const visibleEvents = useMemo(() => lifecycleCandidates.filter(({ stage }) => matchesBookingLifecycle(stage, lifecycle)),
+    [lifecycleCandidates, lifecycle]);
+  const { filters: lifecycleViews, customSelection } = queueViewFilters({
+    label: 'Priority Bookings', defaults: priorityLifecycleStages, shortcuts: shortcutLifecycleOptions,
+    selected: lifecycle, hasResults: stage => availableStages.has(stage), onChange: setLifecycle,
+  });
 
   const hasLineScopedFilters = hasLineFilters || Boolean(query);
 
@@ -307,14 +312,7 @@ const CommissionList: React.FC = () => {
         <section className="ta-panel space-y-3" aria-label="Booking filters">
           <label className="ta-field max-w-lg"><span>Search bookings</span><input type="search" className="ta-control"
             value={search} onChange={event => setSearch(event.target.value)} placeholder="Meeting, company, hotel or person" /></label>
-          <CollectionFilterBar wrap filters={QUICK_BOOKING_LIFECYCLE_STAGES.map(({ key, label, color, rule }) => ({
-            label, colors: [color], description: rule, active: lifecycle.has(key),
-            onClick: () => setLifecycle(previous => {
-              const next = new Set(previous);
-              if (next.has(key)) next.delete(key); else next.add(key);
-              return next;
-            }),
-          }))} advancedActive={lifecycle.size !== defaultLifecycleStages.length || lifecycle.has('completed') ||
+          <CollectionFilterBar filters={lifecycleViews} dividerAfterFirst advancedActive={customSelection ||
             yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
             advanced={<>
               <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
@@ -324,7 +322,7 @@ const CommissionList: React.FC = () => {
               <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
               <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
             </>} onClear={() => {
-              setSearch(''); setLifecycle(new Set(defaultLifecycleStages)); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
+              setSearch(''); setLifecycle(new Set(priorityLifecycleStages)); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
             }} />
         </section>
 

@@ -92,6 +92,21 @@ type QuickFilter = {
   colors?: readonly string[]
 }
 
+export function queueViewFilters<T extends string>({ label, defaults, shortcuts, selected, hasResults, onChange }: {
+  label: string; defaults: readonly T[]; shortcuts: readonly (Option<T> & { color?: string })[];
+  selected: ReadonlySet<T>; hasResults: (value: T) => boolean; onChange: (value: Set<T>) => void
+}) {
+  const defaultSelected = selected.size === defaults.length && defaults.every(value => selected.has(value))
+  const soloSelected = (value: T) => selected.size === 1 && selected.has(value)
+  const filters: QuickFilter[] = defaults.some(hasResults) ? [
+    { label, active: defaultSelected, onClick: () => onChange(new Set(defaults)) },
+    ...shortcuts.filter(({ value }) => hasResults(value)).map(({ label: name, value, color }) => ({
+      label: name, colors: color ? [color] : undefined, active: soloSelected(value), onClick: () => onChange(new Set([value])),
+    })),
+  ] : []
+  return { filters, customSelection: !defaultSelected && !shortcuts.some(({ value }) => soloSelected(value)) }
+}
+
 function quickFilterLabel(filter: QuickFilter) {
   return <>
     {filter.colors?.length ? <span className="ta-chip-swatches" aria-hidden="true">
@@ -101,9 +116,9 @@ function quickFilterLabel(filter: QuickFilter) {
   </>
 }
 
-export function CollectionFilterBar({ filters, advanced, advancedActive, trailingFilter, wrap, onClear }: {
+export function CollectionFilterBar({ filters, advanced, advancedActive, trailingFilter, wrap, dividerAfterFirst, onClear }: {
   filters: readonly QuickFilter[]; advanced?: ReactNode; advancedActive?: boolean; onClear: () => void
-  trailingFilter?: (compact: boolean) => ReactNode; wrap?: boolean
+  trailingFilter?: (compact: boolean) => ReactNode; wrap?: boolean; dividerAfterFirst?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const measure = useRef<HTMLDivElement>(null)
@@ -146,7 +161,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
       observer.disconnect()
       window.removeEventListener('resize', fit)
     }
-  }, [advanced, filters.length, trailingFilter, wrap])
+  }, [advanced, dividerAfterFirst, filters.length, trailingFilter, wrap])
 
   useEffect(() => {
     if (!open) return
@@ -163,10 +178,13 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
     data-chart-color={filter.colors?.[0]}
     style={filter.colors?.length ? { '--ta-chip-color': filter.colors.length === 1 ? filter.colors[0] : '#475569' } as CSSProperties : undefined}
     title={filter.description} onClick={filter.onClick}>{quickFilterLabel(filter)}</button>
+  const withDivider = (index: number, key: string, node: ReactNode) => dividerAfterFirst && index === 1
+    ? <span key={key} className="inline-flex shrink-0 items-center gap-2"><span aria-hidden="true" className="text-gray-500">|</span>{node}</span>
+    : node
 
   return <div className="ta-filter-bar" data-wrap={wrap || undefined} ref={ref} role="group" aria-label="Quick filters">
     <div className="ta-ruler" ref={measure} aria-hidden="true">
-      {filters.map(filter => <span key={filter.label} className="ta-chip">{quickFilterLabel(filter)}</span>)}
+      {filters.map((filter, index) => withDivider(index, filter.label, <span key={filter.label} className="ta-chip">{quickFilterLabel(filter)}</span>))}
       {trailingFilter && <span className="w-40 shrink-0" />}
     </div>
     <svg data-quick-filter-icon aria-hidden="true" className={`h-6 w-6 shrink-0 text-gray-500 ${wrap ? 'mt-1.5' : ''}`} viewBox="0 0 24 24"
@@ -174,7 +192,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
       <path d="M3 5h18l-7 8v5l-4 2v-7z" />
     </svg>
     <div className={`flex min-w-0 gap-2 ${wrap ? 'flex-1 flex-wrap' : 'overflow-clip'}`} role="group" aria-label="Filters in bar">
-      {(wrap ? filters : filters.slice(0, visible)).map(chip)}
+      {(wrap ? filters : filters.slice(0, visible)).map((filter, index) => withDivider(index, filter.label, chip(filter)))}
     </div>
     {trailingFilter && trailingVisible && <div className="flex w-40 shrink-0 items-center gap-2">
       <span className="text-gray-400" aria-hidden="true">|</span>{trailingFilter(true)}

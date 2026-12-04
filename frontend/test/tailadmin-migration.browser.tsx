@@ -168,6 +168,9 @@ async function run() {
       { ...data[0].line_items[0], resort_hotel: 'Commission Line Hotel' },
     ],
   }, { ...data[1], depart_date: null, hotels_considered: [hotel('Candidate Lodge', 'considered')] }, {
+    ...data[1], id: 'pipeline', meeting_name: 'Pipeline prospect', booking_status: 'prospect',
+    arrival_date: dateInDays(20), depart_date: dateInDays(21),
+  }, {
     ...data[1], id: 'soon', meeting_name: 'Upcoming retreat', arrival_date: dateInDays(14), depart_date: dateInDays(15),
     line_items: [{ ...data[1].line_items[0], payment_status: 'upcoming' }],
   }, {
@@ -186,8 +189,77 @@ async function run() {
   }, {
     ...data[1], id: 'completed', meeting_name: 'Completed booking', arrival_date: dateInDays(-12), depart_date: dateInDays(-10),
   }]
-  await render('/commissions/list', 'Spring summit')
+  await render('/commissions/list', 'Pipeline prospect')
   commissionApi.listEvents = async () => data
+  const hasBooking = (name: string) => Boolean(findButton(name, document.querySelector('tbody') ?? document))
+  const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
+  const activeLifecycleView = () => lifecycleFilters.querySelector('button[aria-pressed="true"]')?.textContent?.trim()
+  const lifecycleViewLabels = () => [...lifecycleFilters.querySelectorAll('button')].map(button => button.textContent?.trim()).join(',')
+  check(lifecycleViewLabels() === 'Priority Bookings,In Pipeline,Awaiting Payment,Needs Invoice,Operating',
+    'The priority lifecycle views must appear in the requested order')
+  const dividerGroup = findButton('Priority Bookings', lifecycleFilters)?.nextElementSibling
+  check(dividerGroup?.firstElementChild?.textContent === '|' && dividerGroup.firstElementChild.getAttribute('aria-hidden') === 'true' &&
+    findButton('In Pipeline', dividerGroup), 'A decorative divider should separate Priority Bookings from the individual views')
+  check(activeLifecycleView() === 'Priority Bookings' &&
+    ['Pipeline prospect', 'Awaiting invoice payment', 'Recently ended', 'Ends today', 'Undated booking'].every(hasBooking) &&
+    ['Completed booking', 'Upcoming retreat', 'Later retreat'].every(name => !hasBooking(name)),
+    'Priority Bookings should start selected and include all five priority stages')
+  click('In Pipeline', lifecycleFilters)
+  click('In Pipeline', lifecycleFilters)
+  check(activeLifecycleView() === 'In Pipeline' && hasBooking('Pipeline prospect') && !hasBooking('Recently ended') &&
+    lifecycleViewLabels().includes('Needs Invoice'), 'A solo view must stay selected on repeat click and keep other matching shortcuts available')
+  click('Awaiting Payment', lifecycleFilters)
+  check(activeLifecycleView() === 'Awaiting Payment' && hasBooking('Awaiting invoice payment') && !hasBooking('Pipeline prospect'),
+    'Selecting another lifecycle view must replace the previous selection')
+  click('Priority Bookings', lifecycleFilters)
+  const bookingSearch = document.querySelector<HTMLInputElement>('input[type="search"]')!
+  const editBookingSearch = (value: string) => flushSync(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(bookingSearch, value)
+    bookingSearch.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  editBookingSearch('Recently ended')
+  check(lifecycleViewLabels() === 'Priority Bookings,Needs Invoice' && hasBooking('Recently ended'),
+    'Show only lifecycle views with a booking under the current search')
+  click('Needs Invoice', lifecycleFilters)
+  check(bookingSearch.value === 'Recently ended', 'Changing lifecycle views must preserve search')
+  editBookingSearch('Undated booking')
+  check(lifecycleViewLabels() === 'Priority Bookings' && !lifecycleFilters.textContent?.includes('|'),
+    'Needs Review alone should keep Priority Bookings available without a shortcut or divider')
+  editBookingSearch('Completed booking')
+  check(lifecycleViewLabels() === '' && findButton('Advanced filters'),
+    'Hide all lifecycle views when no priority stage matches and keep Advanced available')
+  editBookingSearch('')
+  await tick()
+  click('Priority Bookings', lifecycleFilters)
+  click('Advanced filters')
+  const lifecycleDropdown = [...document.querySelectorAll<HTMLDetailsElement>('[aria-label="Advanced filter options"] details')].find(control =>
+    control.querySelector('summary span')?.textContent === 'Booking Lifecycle')
+  check(lifecycleDropdown && lifecycleDropdown.querySelectorAll('input[type="checkbox"]').length === 10 &&
+    checkedOptions(lifecycleDropdown) === 'Awaiting Payment,Needs Invoice,Operating,In Pipeline,Needs Review',
+    'Advanced must keep all lifecycle stages available and reflect the current priority view')
+  flushSync(() => lifecycleDropdown.querySelector('summary')!.click())
+  click('Select no Booking Lifecycle', lifecycleDropdown)
+  check(!hasBooking('Pipeline prospect'), 'Advanced None must exclude every lifecycle stage')
+  const selectLifecycleOption = (label: string) => {
+    const option = [...lifecycleDropdown.querySelectorAll('label')].find(item => item.textContent === label)
+    check(option, `Missing advanced lifecycle stage: ${label}`)
+    flushSync(() => option.querySelector('input')!.click())
+  }
+  selectLifecycleOption('Coming Soon')
+  check(hasBooking('Upcoming retreat') && !hasBooking('Later retreat') && !activeLifecycleView(),
+    'Coming Soon must be available in Advanced and include only the next 30 days')
+  selectLifecycleOption('Coming Soon')
+  selectLifecycleOption('Booked')
+  check(hasBooking('Upcoming retreat') && hasBooking('Later retreat'), 'Booked must still include Coming Soon')
+  selectLifecycleOption('Needs Review')
+  check(hasBooking('Upcoming retreat') && hasBooking('Undated booking'), 'Advanced lifecycle checkboxes must support custom combinations')
+  click('Clear filters')
+  check(activeLifecycleView() === 'Priority Bookings' && !hasBooking('Completed booking') && hasBooking('Ends today'),
+    'Clear filters must restore Priority Bookings')
+  if (!lifecycleDropdown.open) flushSync(() => lifecycleDropdown.querySelector('summary')!.click())
+  click('Select all Booking Lifecycle', lifecycleDropdown)
+  check(hasBooking('Completed booking') && hasBooking('Undated booking'), 'Advanced All should show completed and other non-priority bookings')
+  click('Advanced filters')
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
     'Company Name,Meeting Name,Status,Start,Location,Lines,Total', 'Bookings columns are out of order')
   check(document.querySelector('thead th[aria-sort="ascending"]')?.textContent === 'Start', 'Bookings must sort by Start ascending by default')
@@ -213,10 +285,11 @@ async function run() {
   check([...linesCell!.querySelectorAll('[data-line-type]')].map(badge => badge.getAttribute('data-line-type')).join() === 'hotel,dmc',
     'Bookings list badges should put Hotel before DMC even when the response sends DMC first')
   const dateLifecycleDot = findButton('Upcoming retreat')?.closest('tr')?.querySelector<HTMLElement>('[data-label="Company Name"] [role="img"]')
-  const lifecycleQuickFilter = findButton('Coming Soon', document.querySelector('[aria-label="Filters in bar"]')!)
+  const pipelineLifecycleDot = findButton('Pipeline prospect')?.closest('tr')?.querySelector<HTMLElement>('[data-label="Company Name"] [role="img"]')
+  const lifecycleQuickFilter = findButton('In Pipeline', lifecycleFilters)
     ?.querySelector<HTMLElement>('.ta-chip-swatches span')
   check(!springRow.querySelector('[data-label="Payment"]') && dateLifecycleDot?.getAttribute('aria-label') === 'Coming Soon' &&
-    dateLifecycleDot.textContent === '' && lifecycleQuickFilter && dateLifecycleDot.style.backgroundColor === lifecycleQuickFilter.style.backgroundColor &&
+    dateLifecycleDot.textContent === '' && lifecycleQuickFilter && pipelineLifecycleDot?.style.backgroundColor === lifecycleQuickFilter.style.backgroundColor &&
     dateLifecycleDot.getBoundingClientRect().right < dateLifecycleDot.nextElementSibling!.getBoundingClientRect().left,
     'The Booking row should show only a lifecycle-colored dot before the company and omit Payment')
   const attentionFixtures = [['Recently ended', '#dc2626'], ['Awaiting invoice payment', '#3b82f6'], ['Undated booking', '#7f1538']] as const
@@ -313,18 +386,19 @@ async function run() {
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
   check(!springRow.nextElementSibling?.matches('.ta-booking-detail'), 'The trailing booking chevron did not collapse the row')
-  const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
-  check(lifecycleFilters.querySelectorAll('button[data-chart-color]').length === 7 &&
-    findButton('Operating', lifecycleFilters) && !findButton('Running', lifecycleFilters) &&
-    ['On Hold', 'Lost', 'Needs Review'].every(label => !findButton(label, lifecycleFilters)) &&
-    [...lifecycleFilters.querySelectorAll('button')].every(button => button.checkVisibility()),
-    'The seven quick lifecycle filters must be visible on mobile')
-  const hasBooking = (name: string) => Boolean(findButton(name, document.querySelector('tbody') ?? document))
-  check(!hasBooking('Completed booking') && hasBooking('Ends today') && hasBooking('Undated booking'),
-    'Only Completed should be excluded by default')
-  click('Completed', lifecycleFilters)
-  check(hasBooking('Completed booking'), 'The Completed quick filter must allow completed bookings')
-  click('Completed', lifecycleFilters)
+  const narrowViewCount = lifecycleFilters.querySelectorAll('button').length
+  check((narrowViewCount === 0 || findButton('Priority Bookings', lifecycleFilters)) && !findButton('Operating', lifecycleFilters) &&
+    lifecycleFilters.textContent?.includes('|') === (narrowViewCount > 1),
+    'Move shortcuts that no longer fit into Advanced and omit a stranded divider')
+  click('Advanced filters')
+  const bookingAdvanced = document.querySelector('[aria-label="Advanced filter options"]')!
+  check(findButton('Priority Bookings', lifecycleFilters) || findButton('Priority Bookings', bookingAdvanced),
+    'Priority Bookings must stay reachable at narrow widths')
+  click('Operating', bookingAdvanced)
+  check(hasBooking('Ends today') && !hasBooking('Pipeline prospect') &&
+    findButton('Operating', bookingAdvanced)?.getAttribute('aria-pressed') === 'true', 'Overflow views must retain their one-click selection')
+  click('Clear filters', bookingAdvanced)
+  click('Advanced filters')
   check(!document.querySelector('dialog[open]'), 'Closed mobile navigation entered the tab order')
   click('Open navigation')
   check(document.querySelector('dialog[open]'), 'Drawer did not open')
@@ -335,28 +409,6 @@ async function run() {
   click('Close navigation', document.querySelector('dialog[open]')!)
   await tick()
   check(document.activeElement?.getAttribute('aria-label') === 'Open navigation', 'Drawer did not restore focus')
-  click('Advanced filters')
-  const bookingAdvanced = document.querySelector('[aria-label="Advanced filter options"]')
-  check(bookingAdvanced, 'Advanced filters did not open')
-  const lifecycleDropdown = [...bookingAdvanced.querySelectorAll('details')].find(control =>
-    control.querySelector('summary span')?.textContent === 'Booking Lifecycle')
-  check(lifecycleDropdown && lifecycleDropdown.querySelectorAll('input[type="checkbox"]').length === 10 &&
-    checkedOptions(lifecycleDropdown) === 'Awaiting Payment,Needs Invoice,Operating,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Review',
-    'Advanced must show all lifecycle stages with only Completed deselected by default')
-  flushSync(() => lifecycleDropdown.querySelector('summary')!.click())
-  click('Select no Booking Lifecycle', lifecycleDropdown)
-  click('Coming Soon', lifecycleFilters)
-  check(hasBooking('Upcoming retreat') && !hasBooking('Later retreat'), 'Coming Soon should include only the next 30 days')
-  click('Coming Soon', lifecycleFilters)
-  click('Booked', lifecycleFilters)
-  check(checkedOptions(lifecycleDropdown) === 'Booked' &&
-    hasBooking('Upcoming retreat') && hasBooking('Later retreat'), 'Booked should include Coming Soon and sync with Advanced')
-  const needsReviewOption = [...lifecycleDropdown.querySelectorAll('label')].find(label => label.textContent === 'Needs Review')
-  flushSync(() => needsReviewOption?.querySelector('input')?.click())
-  check(hasBooking('Upcoming retreat') && hasBooking('Undated booking'), 'Advanced lifecycle options must combine with the quick selections')
-  check(findButton('Clear filters'), 'Reset is missing from Advanced')
-  click('Clear filters')
-  check(!hasBooking('Completed booking') && hasBooking('Ends today'), 'Clear filters should restore the default lifecycle selection')
   check(!document.querySelector('main select'), 'Bookings should have a single view without a view picker')
   await fit(320)
   await fit(1440)
@@ -457,7 +509,6 @@ async function run() {
   for (let i = 0; i < 20 && legend().length === 0; i++) await tick()
   check(legend().map(node => node.textContent).sort().join(',') === 'Invoiced,Paid,Tentative',
     'Chart legend includes a stage with no plotted data')
-  const paidColor = findButton('Paid', filterArea)?.style.getPropertyValue('--ta-chip-color')
   for (const item of legend()) {
     const chip = findButton(item.textContent === 'Tentative' ? 'Other' : item.textContent || '', filterArea)
     check([...chip?.querySelectorAll<HTMLElement>('.ta-chip-swatches > span') ?? []]
@@ -576,10 +627,12 @@ async function run() {
     author_id: null, author_name: null, created_at: `${year}-03-08T12:00:00Z`,
   }] : []
   await render('/invoices', 'Future meeting with invoice')
+  await tick()
   check(!document.querySelector('main input[type="search"]'), 'Invoice Tracker still has a search field')
   const invoiceFilters = document.querySelector('[aria-label="Invoice filters"]')!
   const invoiceRows = () => [...document.querySelectorAll('tbody > tr')]
-  check([...invoiceFilters.querySelectorAll('.ta-chip[aria-pressed="true"]')].map(chip => chip.textContent).join(',') === 'Awaiting Payment,Needs Invoice' &&
+  check([...invoiceFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'Priority Invoices,Needs Invoice,Awaiting Payment' &&
+    findButton('Priority Invoices', invoiceFilters)?.getAttribute('aria-pressed') === 'true' &&
     invoiceRows().length === 3 && invoiceRows().some(row => row.querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days'),
     'Invoice Tracker must default to Awaiting Payment and Needs Invoice')
   const invoiceDot = (name: string) => invoiceRows().find(row => row.textContent?.includes(name))
@@ -591,13 +644,21 @@ async function run() {
     invoiceDot('Spring summit')?.getAttribute('aria-label') === 'Needs Invoice',
     'Invoices must show the matching lifecycle colors and distinguish each invoice line')
   check(!findButton('Awaiting Invoice', invoiceFilters), 'Invoice Tracker must use the established lifecycle names')
-  click('Completed', invoiceFilters)
+  click('Awaiting Payment', invoiceFilters)
+  check(invoiceRows().length === 1 && invoiceRows()[0].textContent?.includes('Future meeting with invoice'),
+    'Awaiting Payment must replace the combined invoice view')
+  click('Priority Invoices', invoiceFilters)
+  click('Advanced filters', invoiceFilters)
+  const invoiceLifecycle = invoiceFilters.querySelector('details')!
+  flushSync(() => invoiceLifecycle.querySelector('summary')!.click())
+  const completedInvoice = [...invoiceLifecycle.querySelectorAll('label')].find(label => label.textContent === 'Completed')
+  flushSync(() => completedInvoice?.querySelector('input')?.click())
   check(invoiceRows().some(row => row.textContent?.includes('Paid fixture hotel') &&
     row.querySelector('[data-label="Age"]')?.textContent === 'Paid') &&
     invoiceDot('Paid fixture hotel')?.getAttribute('aria-label') === 'Completed',
     'Paid invoice lines must show a Paid badge instead of an age and use the Completed dot')
-  click('Completed', invoiceFilters)
-  click('Awaiting Payment', invoiceFilters)
+  click('Advanced filters', invoiceFilters)
+  click('Needs Invoice', invoiceFilters)
   check(invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
     'Needs Invoice must show only unbilled lines')
   check(invoiceRows().every(row => row.querySelector('[data-label="Date invoiced"]')?.textContent === '—'),
@@ -704,20 +765,28 @@ async function run() {
     .find(row => findButton(booking, row))?.querySelector('[data-label="Status"]')?.textContent
   check(statusFor('Spring summit') === 'Outstanding' && statusFor('Meeting ends today') === 'Pending' &&
     statusFor('Undated meeting') === 'Pending', 'Unreceived points were not classified by their meeting end date')
-  const pointsFilters = document.querySelector('[aria-label="Quick filters"]')!
-  if (!findButton('Outstanding', pointsFilters)) click('Advanced filters', pointsFilters)
+  await fit(1440)
+  const pointsFilters = document.querySelector('[aria-label="Points filters"]')!
+  check([...pointsFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'Open Points,Outstanding,Pending' &&
+    findButton('Open Points', pointsFilters)?.getAttribute('aria-pressed') === 'true', 'Open Points must be the default view and lead the shortcuts')
   click('Outstanding', pointsFilters)
-  check(!statusFor('Spring summit') && statusFor('Meeting ends today') === 'Pending', 'Outstanding did not filter independently from Pending')
-  click('Outstanding', pointsFilters)
-  check(paidColor && findButton('Received', pointsFilters)?.style.getPropertyValue('--ta-chip-color') === paidColor,
-    'The Received chip must match the Commission Tracker Paid color')
-  click('Received', pointsFilters)
+  check(statusFor('Spring summit') === 'Outstanding' && !statusFor('Meeting ends today'), 'Outstanding must replace the Open Points selection')
+  click('Pending', pointsFilters)
+  check(!statusFor('Spring summit') && statusFor('Meeting ends today') === 'Pending', 'Pending must replace the Outstanding selection')
+  click('Open Points', pointsFilters)
+  click('Advanced filters', pointsFilters)
+  const pointsAdvanced = pointsFilters.querySelector('[aria-label="Advanced filter options"]')!
+  const pointsStatus = [...pointsAdvanced.querySelectorAll('details')].find(control => control.querySelector('summary span')?.textContent === 'Points Status')!
+  flushSync(() => pointsStatus.querySelector('summary')!.click())
+  const receivedOption = [...pointsStatus.querySelectorAll('label')].find(label => label.textContent === 'Received')
+  flushSync(() => receivedOption?.querySelector('input')?.click())
   check(statusFor('Fall summit') === 'Received', 'Received should take precedence over the end date')
   const emptyPointNotes = findButton('Undated meeting')?.closest('tr')?.querySelector('[data-label="Notes"]')
   check(emptyPointNotes?.textContent === '—' && !emptyPointNotes.querySelector('button'),
     'Points entries without notes should show a non-interactive dash')
   if (!pointsFilters.querySelector('[aria-label="Advanced filter options"]')) click('Advanced filters', pointsFilters)
-  const typeFilter = pointsFilters.querySelector('[aria-label="Advanced filter options"] .ta-multi')
+  const typeFilter = [...pointsFilters.querySelectorAll('[aria-label="Advanced filter options"] details')].find(control =>
+    control.querySelector('summary span')?.textContent === 'Hotel Flag')
   check(typeFilter, 'The Points Tracker advanced filters did not open')
   typeFilter.querySelector('summary')?.click()
   click('Select no Hotel Flag', typeFilter)
@@ -2252,6 +2321,7 @@ async function run() {
   check(findButton('Live future opportunity') && !findButton('Live invoice to send') &&
     findButton('In Pipeline')?.getAttribute('aria-pressed') === 'true', 'Pipeline shortcut did not open the filtered Bookings view')
   await render('/invoices?lifecycle=needs_invoice', 'Live invoice to send')
+  await tick()
   check(!document.querySelector('tbody')?.textContent?.includes('Live delayed payment') &&
     findButton('Needs Invoice')?.getAttribute('aria-pressed') === 'true', 'Invoice shortcut did not open only the Needs Invoice queue')
   document.getElementById('result')!.textContent = 'PASS: TailAdmin shell, filters, tables, CRM pagination, booking design labs'

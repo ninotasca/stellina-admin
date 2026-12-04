@@ -65,8 +65,6 @@ export const BOOKING_LIFECYCLE_STAGES = [
 ] as const
 
 export type BookingLifecycleStage = typeof BOOKING_LIFECYCLE_STAGES[number]['key']
-export const QUICK_BOOKING_LIFECYCLE_STAGES = BOOKING_LIFECYCLE_STAGES.filter(({ key }) =>
-  key !== 'on_hold' && key !== 'lost' && key !== 'needs_review')
 
 export function initialLifecycleSelection(value: string | null, defaults: readonly BookingLifecycleStage[]): Set<BookingLifecycleStage> {
   const stage = BOOKING_LIFECYCLE_STAGES.find(item => item.key === value)

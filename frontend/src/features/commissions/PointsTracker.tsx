@@ -2,7 +2,7 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { commissionApi } from './api';
-import { CollectionFilter, CollectionFilterBar, compareDates, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, CollectionFilterBar, compareDates, queueViewFilters, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
 import { parseLocalDate } from '../../platform/ui/date';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
 import { HOTEL_POINTS_STATUS_LABEL, pointsReceiptStatus } from './hotel-points';
@@ -20,7 +20,9 @@ const statuses = {
 } as const;
 type PointsStatus = keyof typeof statuses;
 const statusOrder: PointsStatus[] = ['received', 'pending', 'outstanding'];
-const defaultStatuses: PointsStatus[] = ['pending', 'outstanding'];
+const defaultStatuses: PointsStatus[] = ['outstanding', 'pending'];
+const statusOptions = statusOrder.map(value => ({ value, ...statuses[value] }));
+const statusShortcuts = defaultStatuses.map(value => ({ value, ...statuses[value] }));
 const hotelFlagOptions = POINT_TYPE_OPTIONS.map(value => ({ value, label: value }));
 
 const fmtDate = (v: string | null | undefined): string => {
@@ -63,17 +65,20 @@ const PointsTracker: React.FC = () => {
   }, []);
 
   const todayStart = new Date().setHours(0, 0, 0, 0);
-  const filtered = useMemo(() => {
+  const candidates = useMemo(() => {
     const today = new Date(todayStart);
     return rows.map(row => ({ ...row, status: pointsReceiptStatus(row.received, row.event_depart_date, today) })).filter((r) => {
-      if (!statusFilter.has(r.status)) return false;
       const { selection } = pointTypeDraft(r.hotel_flag ?? '');
       return typeFilter === null || (selection !== '' && typeFilter.has(selection));
     });
-  }, [rows, typeFilter, statusFilter, todayStart]);
+  }, [rows, typeFilter, todayStart]);
+  const { filters: statusViews, customSelection } = queueViewFilters({
+    label: 'Open Points', defaults: defaultStatuses, shortcuts: statusShortcuts,
+    selected: statusFilter, hasResults: status => candidates.some(row => row.status === status), onChange: setStatusFilter,
+  });
 
   const sorted = useMemo(() => {
-    const out = filtered.slice();
+    const out = candidates.filter(row => statusFilter.has(row.status));
     const dir = sortDir === 'asc' ? 1 : -1;
     out.sort((a, b) => {
       let cmp = 0;
@@ -90,7 +95,7 @@ const PointsTracker: React.FC = () => {
       return cmp * dir;
     });
     return out;
-  }, [filtered, sortKey, sortDir]);
+  }, [candidates, statusFilter, sortKey, sortDir]);
 
   const onSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -110,16 +115,12 @@ const PointsTracker: React.FC = () => {
 
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         <section className="ta-panel space-y-3" aria-label="Points filters">
-          <CollectionFilterBar filters={statusOrder.map(key => ({
-            label: statuses[key].label, colors: [statuses[key].color],
-            active: statusFilter.has(key), changed: statusFilter.has(key) !== defaultStatuses.includes(key),
-            onClick: () => setStatusFilter(previous => {
-              const next = new Set(previous);
-              if (next.has(key)) next.delete(key); else next.add(key);
-              return next;
-            }),
-          }))} advancedActive={typeFilter !== null}
-            advanced={<CollectionFilter label="Hotel Flag" options={hotelFlagOptions} selected={typeFilter} onChange={setTypeFilter} />}
+          <CollectionFilterBar filters={statusViews} dividerAfterFirst advancedActive={customSelection || typeFilter !== null}
+            advanced={<>
+              <CollectionFilter label="Points Status" options={statusOptions} selected={statusFilter}
+                onChange={selection => setStatusFilter(selection ?? new Set(statusOrder))} />
+              <CollectionFilter label="Hotel Flag" options={hotelFlagOptions} selected={typeFilter} onChange={setTypeFilter} />
+            </>}
             onClear={() => { setTypeFilter(null); setStatusFilter(new Set(defaultStatuses)); }} />
         </section>
 
