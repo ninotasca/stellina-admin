@@ -49,9 +49,11 @@ export function BookingQuickSearch({ bookings }: { bookings: CommissionEventWith
     }
   }
 
-  return <div className="ta-panel relative z-10 space-y-2">
-    <label htmlFor={id} className="block font-semibold">Search bookings</label>
-    <div className="relative">
+  return <div className="ta-panel relative z-10 !p-0 [--ta-home-frame:#302e32]">
+    <label htmlFor={id} className="ta-home-frame-header block px-4 py-2.5 font-semibold text-white sm:px-5">
+      Search bookings
+    </label>
+    <div className="relative mx-4 my-4 sm:mx-5 sm:my-5">
       <svg aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
         viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
         <circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" />

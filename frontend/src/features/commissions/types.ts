@@ -159,6 +159,7 @@ export interface CommissionEventWithLineItems extends CommissionEvent {
   line_items: CommissionLineItem[];
   hotels_considered: HotelConsidered[];
   event_notes: CommissionNote[];
+  line_notes?: CommissionNote[];
   points: CommissionPoints[];
 }
 

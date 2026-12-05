@@ -236,7 +236,7 @@ const InvoiceTracker: React.FC = () => {
 };
 
 const SummaryCard: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div className="rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+  <div data-accent="red" className="ta-card-accent rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
     <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{label}</p>
     <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{value}</p>
   </div>

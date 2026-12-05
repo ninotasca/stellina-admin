@@ -123,7 +123,7 @@ export function BookingContractCard({ event, onSave }: {
     }
   }
 
-  return <section className="ta-panel space-y-3" aria-label="Booking summary">
+  return <section className="ta-panel ta-card-accent space-y-3" data-accent="green" aria-label="Booking summary">
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       {canEstimate ? <form className="order-2 min-w-0 flex-[1_1_15rem] space-y-2 sm:order-none" onSubmit={submit}>
         <div className="flex items-end gap-2">

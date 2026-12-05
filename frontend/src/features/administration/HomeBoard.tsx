@@ -1,13 +1,14 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BookingLifecycleLabel, CreateBookingAction, outstandingPointsLabel } from '../commissions'
+import { BOOKING_LIFECYCLE_STAGES, CreateBookingAction, outstandingPointsLabel } from '../commissions'
 import { formatDate } from '../../platform/ui/date'
 import { formatWholeDollars } from '../../platform/ui/currency'
 import { homeQueue, homeQueueStage, type HomeItem, type HomePointsBooking, type UpcomingHomeBooking } from './home-work'
 
 const dateFormat = { month: 'short', day: 'numeric', year: 'numeric' } as const
-const cardClass = 'block w-full rounded-lg border border-gray-200 bg-white p-3 text-left hover:border-brand-500 focus-visible:border-brand-500'
-const queueLinkClass = 'text-sm font-semibold text-brand-700 hover:underline'
+const cardClass = 'ta-card-accent ta-home-queue-card block w-full rounded-lg border border-gray-200 bg-white p-3 text-left focus-visible:border-brand-500'
+const queueFrameColors = { in_pipeline: '#947029', needs_invoice: 'var(--ta-card-red)', awaiting_payment: 'var(--ta-card-slate)' } as const
+const upcomingColor = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === 'booked')!.color
 
 function HomeCard({ record, onOpen, children }: {
   record: { eventId?: string }; onOpen?: () => void; children: ReactNode
@@ -17,15 +18,18 @@ function HomeCard({ record, onOpen, children }: {
     : <button type="button" className={cardClass} onClick={onOpen}>{children}</button>
 }
 
-function QueueSection({ title, label, stage, href, linkLabel, children }: {
-  title: string; label?: string; stage?: 'needs_invoice' | 'awaiting_payment'; href: string; linkLabel: string; children: ReactNode
+function QueueSection({ title, label, color, lightText, href, linkLabel, children }: {
+  title: string; label?: string; color: string; lightText?: boolean; href: string; linkLabel: string; children: ReactNode
 }) {
-  return <section className="ta-panel space-y-3" aria-label={label ?? title}>
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">{stage ? <BookingLifecycleLabel stage={stage} /> : title}</h2>
-      <Link className={queueLinkClass} to={href}>{linkLabel}</Link>
+  return <section className="ta-panel !p-0" aria-label={label ?? title}
+    style={{ '--ta-home-frame': color, '--ta-home-frame-text': lightText ? '#fff' : '#030712' } as CSSProperties}>
+    <header className="ta-home-frame-header flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-5">
+      <h2 className="font-semibold">{title}</h2>
+      <Link className="rounded-md border border-current px-2.5 py-1 text-sm font-semibold hover:underline" to={href}>
+        {linkLabel}
+      </Link>
     </header>
-    {children}
+    <div className="p-4 sm:p-5">{children}</div>
   </section>
 }
 
@@ -36,7 +40,13 @@ function BookingCardDetails({ item, stage }: { item: Pick<HomeItem, 'title' | 'c
         <span className="block font-semibold text-gray-900">{item.context || 'Company not recorded'}</span>
         <span className="block text-sm font-medium text-brand-700">{item.title}</span>
       </span>
-      {stage && <span className="justify-self-end whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold text-gray-700">{stage}</span>}
+      {stage && <span data-pipeline-status={stage}
+        className={`inline-flex items-center gap-1.5 justify-self-end whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${stage === 'Tentative'
+          ? 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'
+          : 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100'}`}>
+        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+        {stage}
+      </span>}
     </span>
     <span className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 text-xs text-gray-600">
       <span className="break-words">{item.location || '—'}</span>
@@ -105,7 +115,7 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
     .filter(({ rows }) => rows.length > 0)
 
   return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-    <QueueSection title="In Pipeline" label="Pipeline bookings"
+    <QueueSection title="In Pipeline" label="Pipeline bookings" color={queueFrameColors.in_pipeline} lightText
       href={homeQueue.in_pipeline.href} linkLabel="See all Bookings">
       {pipeline.length ? <ul className="space-y-2">
         {pipeline.map(item => <li key={item.id}><HomeCard record={item} onOpen={() => inspect?.(item)}>
@@ -114,22 +124,23 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
       </ul> : <p className="text-sm text-gray-600">{homeQueue.in_pipeline.empty}</p>}
     </QueueSection>
     <div className="grid gap-4" aria-label="Invoice follow-ups" role="group">
+      <CreateBookingAction fullWidth tone="green" />
       {bookingSearch}
-      <CreateBookingAction fullWidth />
       {invoiceQueues.length ? invoiceQueues.map(({ queue, rows }) => {
         const { label } = homeQueueStage(queue)
-        return <QueueSection key={queue} title={label} stage={queue} href={homeQueue[queue].href} linkLabel="See all invoices">
+        return <QueueSection key={queue} title={label} color={queueFrameColors[queue]}
+          lightText href={homeQueue[queue].href} linkLabel="See all invoices">
           <ul className="space-y-2">{rows.map(item => <li key={item.id}>
             <HomeCard record={item} onOpen={() => inspect?.(item)}><InvoiceCardDetails item={item} /></HomeCard>
           </li>)}</ul>
         </QueueSection>
-      }) : <QueueSection title="Upcoming meetings" href="/commissions/list?lifecycle=booked"
+      }) : <QueueSection title="Upcoming meetings" color={upcomingColor} href="/commissions/list?lifecycle=booked"
         linkLabel="See all Bookings">
         {upcoming.length ? <ul className="space-y-2">{upcoming.map(item => <li key={item.eventId}>
           <HomeCard record={item}><BookingCardDetails item={item} /></HomeCard>
         </li>)}</ul> : <p className="text-sm text-gray-600">No booked meetings are coming up.</p>}
       </QueueSection>}
-      {outstandingPoints.length > 0 && <QueueSection title="Outstanding Points" href="/points" linkLabel="See all points">
+      {outstandingPoints.length > 0 && <QueueSection title="Outstanding Points" color={queueFrameColors.needs_invoice} lightText href="/points" linkLabel="See all points">
         <ul className="space-y-2">{outstandingPoints.map(booking => <li key={booking.eventId}>
           <OutstandingPointsCard booking={booking} />
         </li>)}</ul>

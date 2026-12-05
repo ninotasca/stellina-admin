@@ -48,25 +48,25 @@ const CommissionView: React.FC = () => {
 
   useEffect(() => {
     if (!id) return;
-    let cancelled = false;
+    const request = new AbortController();
     setStatusSaving(false);
     setStatusError(null);
     setInterstitial(null);
-    (async () => {
+    setLoading(true);
+    setError(null);
+    queueMicrotask(async () => {
+      if (request.signal.aborted) return;
       try {
-        setLoading(true);
-        setError(null);
-        const ev = await commissionApi.getEvent(id);
-        if (cancelled) return;
-        setEvent(ev);
-      } catch (err: any) {
-        if (!cancelled) setError(getApiErrorMessage(err, 'Failed to load booking'));
+        const ev = await commissionApi.getEvent(id, request.signal);
+        if (!request.signal.aborted) setEvent(ev);
+      } catch (err) {
+        if (!request.signal.aborted) setError(getApiErrorMessage(err, 'Failed to load booking'));
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!request.signal.aborted) setLoading(false);
       }
-    })();
+    });
     return () => {
-      cancelled = true;
+      request.abort();
       statusRequest.current = null;
     };
   }, [id]);

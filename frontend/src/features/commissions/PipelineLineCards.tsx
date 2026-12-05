@@ -8,9 +8,9 @@ import { BookingLifecycleLabel } from './BookingLifecycleLabel'
 import { invoiceLifecycleStage } from './booking-lifecycle'
 import { compareLineTypes } from './line-types'
 import { LINE_FINANCIAL_LABEL } from './commission-amounts'
-import { HOTEL_POINTS_STATUS_LABEL, pointsHotelId, resolvedHotelPointsStatus } from './hotel-points'
+import { HOTEL_POINTS_STATUS_LABEL, outstandingBookingPoints, pointsHotelId, resolvedHotelPointsStatus } from './hotel-points'
 import { PAYMENT_STATUS_LABEL } from './payment-status'
-import type { CommissionEventWithLineItems, CommissionLineItem, CommissionPoints } from './types'
+import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote, CommissionPoints } from './types'
 
 function hasLineDateOverrides(line: CommissionLineItem, event: CommissionEventWithLineItems) {
   return Boolean((line.arrival_date && line.arrival_date !== event.arrival_date) ||
@@ -30,15 +30,17 @@ export function isPipelineLinePlaceholder(line: CommissionLineItem, event: Commi
 const rowColumns = 'grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-x-3 sm:gap-x-4'
 const sectionColumns = 'grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 self-start border-t border-gray-200 pt-3'
 
-function LineSectionNotes({ lineId, title, scope, savedPointNotes = [], children }: {
+function LineSectionNotes({ lineId, title, scope, bookingNotes, savedPointNotes = [], children }: {
   lineId: string
   title: string
   scope: LineNotesScope
+  bookingNotes?: CommissionNote[]
   savedPointNotes?: CommissionPoints[]
   children: ReactNode
 }) {
   const pointsScope = scope === 'points'
-  const notes = useLineNotes(lineId, scope)
+  const parentType = pointsScope ? 'hotel_points' : 'line_item'
+  const notes = useLineNotes(lineId, scope, bookingNotes?.filter(note => note.parent_id === lineId && note.parent_type === parentType))
   const section = pointsScope ? 'Points' : 'Financial'
   return <CardNotesDisclosure notes={{
     label: `${section} notes for ${title}`, count: (notes.data?.length ?? 0) + savedPointNotes.length,
@@ -54,15 +56,17 @@ function LineSectionNotes({ lineId, title, scope, savedPointNotes = [], children
   </CardNotesDisclosure>
 }
 
-function PipelineLineCard({ line, event, today, points, invoicesEligible, onEdit }: {
+function PipelineLineCard({ line, event, today, points, hasOutstandingPoints, invoicesEligible, onEdit }: {
   line: CommissionLineItem
   event: CommissionEventWithLineItems
   today: Date
   points?: { hotel?: CommissionPoints; booking: CommissionPoints[] }
+  hasOutstandingPoints: boolean
   invoicesEligible: boolean
   onEdit: (line: CommissionLineItem) => void
 }) {
   const invoiceStage = invoiceLifecycleStage(event, line, today)
+  const invoiceNeedsFollowUp = invoiceStage === 'needs_invoice' || invoiceStage === 'awaiting_payment'
   const hotel = line.line_type === 'hotel'
   const showInvoice = invoicesEligible && line.payment_status !== 'pending_booking'
   const title = (hotel ? line.resort_hotel?.trim() || line.company_name.trim() : line.company_name.trim()) || 'Unnamed line'
@@ -75,7 +79,8 @@ function PipelineLineCard({ line, event, today, points, invoicesEligible, onEdit
     { label: LINE_FINANCIAL_LABEL.commission_amount, value: line.commission_amount == null ? null : formatEnteredDollars(Number(line.commission_amount)) },
   ].filter(field => field.value !== null)
 
-  return <article className="ta-panel w-full space-y-3">
+  return <article className="ta-panel ta-card-accent w-full space-y-3"
+    data-accent={invoiceNeedsFollowUp || hasOutstandingPoints ? 'red' : 'slate'}>
     <header className={rowColumns}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 items-center gap-3">
@@ -94,14 +99,14 @@ function PipelineLineCard({ line, event, today, points, invoicesEligible, onEdit
         </dl>}
       </div>
       <button type="button" aria-haspopup="dialog" aria-label={`Edit ${title}`}
-        className="inline-flex min-h-9 items-center gap-1.5 justify-self-end rounded-md px-2 text-sm text-gray-600 hover:text-brand-700 hover:underline"
+        className="ta-control inline-flex !min-h-11 items-center gap-2 justify-self-end font-semibold hover:bg-brand-50 dark:hover:bg-gray-800"
         onClick={() => onEdit(line)}>
         <svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="m14 6 4 4M4 20l4.2-.8L20 7.4 16.6 4 4.8 15.8 4 20Z" /></svg>
         Edit
       </button>
     </header>
-    <LineSectionNotes lineId={line.id} title={title} scope="financials">
+    <LineSectionNotes lineId={line.id} title={title} scope="financials" bookingNotes={event.line_notes}>
       {amounts.length > 0 ? <dl className="grid grid-cols-2 gap-x-4 gap-y-3 xl:grid-cols-4">
         {amounts.map(field => <div key={field.label} className="min-w-0">
           <dt className="text-xs text-gray-600">{field.label}</dt>
@@ -115,7 +120,7 @@ function PipelineLineCard({ line, event, today, points, invoicesEligible, onEdit
         <dl className="flex flex-wrap gap-x-5 gap-y-2">
           <div>
             <dt className="text-xs text-gray-600">Invoice Status</dt>
-            <dd className="mt-1 text-sm font-semibold">{invoiceStage === 'needs_invoice' || invoiceStage === 'awaiting_payment'
+            <dd className="mt-1 text-sm font-semibold">{invoiceNeedsFollowUp
               ? <BookingLifecycleLabel stage={invoiceStage} /> : PAYMENT_STATUS_LABEL[line.payment_status]}</dd>
           </div>
           {(line.payment_status === 'invoiced' || line.payment_status === 'paid') && <div>
@@ -129,7 +134,7 @@ function PipelineLineCard({ line, event, today, points, invoicesEligible, onEdit
         </dl>
       </div>
     </div>}
-    {points && <LineSectionNotes lineId={line.id} title={title} scope="points"
+    {points && <LineSectionNotes lineId={line.id} title={title} scope="points" bookingNotes={event.line_notes}
       savedPointNotes={[...(points.hotel ? [points.hotel] : []), ...points.booking].filter(point => point.notes?.trim())}>
       <dl aria-label="Available points" className="flex flex-wrap gap-x-5 gap-y-2">
         <div>
@@ -169,6 +174,7 @@ export function PipelineLineCards({ event, invoicesEligible, onEdit }: {
   const hotelIds = new Set(lines.filter(line => line.line_type === 'hotel').map(line => line.id))
   const bookingPointsHotelId = lines.find(line => line.line_type === 'hotel' && line.hotel_points_status !== 'unavailable')?.id
   const points = event.points ?? []
+  const outstandingPoints = new Set(outstandingBookingPoints(event, today).map(point => point.id))
   const bookingPoints = points.filter(point => !hotelIds.has(pointsHotelId(point) ?? ''))
 
   return <section aria-label="Commission lines" className="grid gap-3">
@@ -178,6 +184,8 @@ export function PipelineLineCards({ event, invoicesEligible, onEdit }: {
       const showPoints = line.line_type === 'hotel' && line.hotel_points_status !== 'unavailable' &&
         (line.hotel_points_status || hotel || booking.length)
       return <PipelineLineCard key={line.id} line={line} event={event} today={today} points={showPoints ? { hotel, booking } : undefined}
+        hasOutstandingPoints={outstandingPoints.has(line.id) ||
+          Boolean(showPoints && booking.some(point => outstandingPoints.has(`booking:${point.id}`)))}
         invoicesEligible={invoicesEligible} onEdit={onEdit} />
     })}
   </section>

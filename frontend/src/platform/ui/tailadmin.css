@@ -88,6 +88,27 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 .ta-card-notes .ta-note-entry-meta { @apply col-start-2 row-start-1; }
 .ta-card-notes .ta-note-entry-actions { @apply col-start-3 row-start-1; }
 .ta-card-notes .ta-note-entry-body { @apply col-span-full row-start-2 mt-0; }
+.ta-home-frame-header {
+  background-color: var(--ta-home-frame);
+  color: var(--ta-home-frame-text, #fff);
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+.ta-shell .ta-home-frame-header a:focus-visible { outline-color: currentColor; }
+.ta-shell .ta-card-accent {
+  box-shadow: inset 3px 0 var(--ta-card-accent), var(--tw-shadow, 0 0 #0000);
+}
+.ta-card-accent[data-accent=green] { --ta-card-accent: var(--ta-card-green); }
+.ta-card-accent[data-accent=red] { --ta-card-accent: var(--ta-card-red); }
+.ta-card-accent[data-accent=slate] { --ta-card-accent: var(--ta-card-slate); }
+.ta-card-accent[data-accent=teal] { --ta-card-accent: var(--ta-action); }
+.ta-home-queue-card { --ta-card-accent: var(--ta-home-frame); }
+@media (hover: hover) {
+  .ta-shell .ta-home-queue-card:hover {
+    background-color: color-mix(in srgb, var(--ta-home-frame) 18%, var(--ta-work-surface));
+    border-color: color-mix(in srgb, var(--ta-home-frame) 50%, var(--ta-work-surface));
+  }
+}
 .ta-panel.ta-lifecycle-card { background-color: color-mix(in srgb, var(--ta-lifecycle-accent) 10%, white); }
 .dark .ta-shell .ta-lifecycle-card { background-color: color-mix(in srgb, var(--ta-lifecycle-accent) 20%, #101828); }
 .ta-shell :where(a, button, input, select, textarea, summary):focus-visible,
@@ -277,6 +298,9 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 /* Quiet Teal working surfaces and accents */
 .ta-shell {
   --ta-work-surface: #fff;
+  --ta-card-green: #15803d;
+  --ta-card-red: #a45950;
+  --ta-card-slate: #526f85;
   --ta-action: #30535e;
   --ta-action-ink: #fff;
   --ta-context: #485d66;

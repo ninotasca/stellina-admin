@@ -41,7 +41,7 @@ export function BookingDetailsCard({ intake, onEdit }: {
   onEdit?: () => void
 }) {
   const dates = [formatDate(intake.start, undefined, ''), formatDate(intake.end, undefined, '')].filter(Boolean).join(' – ')
-  return <section aria-label="Booking details" className="ta-panel space-y-4">
+  return <section aria-label="Booking details" data-accent="teal" className="ta-panel ta-card-accent space-y-4">
     <dl className="grid gap-4 text-base leading-6">
       <IntakeRow icon="company" label="Company"><span className="text-lg font-semibold">{intake.company || '—'}</span></IntakeRow>
       <IntakeRow icon="contact" label="Primary Contact">{intake.contact || '—'}</IntakeRow>
@@ -63,7 +63,7 @@ export function BookingDetailsCard({ intake, onEdit }: {
       </IntakeRow>}
     </dl>
     {onEdit && <footer className="flex justify-end border-t border-gray-200 pt-2">
-      <button type="button" className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm text-gray-600 hover:text-brand-700 hover:underline"
+      <button type="button" className="ta-control inline-flex !min-h-11 items-center gap-2 font-semibold hover:bg-brand-50 dark:hover:bg-gray-800"
         aria-label="Edit booking details" onClick={onEdit}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
           strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">

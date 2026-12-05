@@ -1,13 +1,13 @@
 import { useRemoteResource } from '../../platform/state'
 import { commissionApi } from './api'
 import NoteFeed from './NoteFeed'
-import type { CommissionPoints } from './types'
+import type { CommissionNote, CommissionPoints } from './types'
 
 export type LineNotesScope = 'financials' | 'points'
 
-export function useLineNotes(lineId: string, scope: LineNotesScope) {
+export function useLineNotes(lineId: string, scope: LineNotesScope, initialNotes?: CommissionNote[]) {
   return useRemoteResource(`commissions:line-notes:protected:${lineId}:${scope}`,
-    signal => commissionApi.listLineItemNotes(lineId, signal, scope === 'points' ? 'points' : undefined))
+    signal => commissionApi.listLineItemNotes(lineId, signal, scope === 'points' ? 'points' : undefined), initialNotes)
 }
 
 export function LineNotes({ lineId, scope, notes, savedPointNotes = [] }: {

@@ -379,7 +379,7 @@ const CommissionDashboard: React.FC = () => {
             <section className="grid gap-3 lg:grid-cols-3" aria-label={`${measureLabels[measure]} annual snapshot`}>
               {snapshots.map(({ year, totals }) => (
                 <section key={year} aria-label={`${year} Commission`}
-                  className="ta-panel grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
+                  data-accent="green" className="ta-panel ta-card-accent grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
                   <h2 className="whitespace-nowrap text-2xl font-bold leading-none tabular-nums text-gray-900"
                     title="By meeting end date">{year}</h2>
                   <dl className="min-w-0 space-y-1">

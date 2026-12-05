@@ -41,8 +41,8 @@ export const commissionApi = {
     const res = await apiClient.get('/commissions/events', { params: testBookingParams(), signal });
     return res.data;
   },
-  getEvent: async (id: string): Promise<CommissionEventWithLineItems> => {
-    const res = await apiClient.get(`/commissions/events/${id}`, { params: testBookingParams() });
+  getEvent: async (id: string, signal?: AbortSignal): Promise<CommissionEventWithLineItems> => {
+    const res = await apiClient.get(`/commissions/events/${id}`, { params: testBookingParams(), signal });
     return res.data;
   },
   createEvent: async (payload: CommissionEventCreate): Promise<CommissionEventWithLineItems> => {

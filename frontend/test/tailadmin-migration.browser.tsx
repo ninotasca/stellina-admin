@@ -443,7 +443,6 @@ async function run() {
   check(bookingsCreateLink?.textContent?.trim() === 'Create New Booking' &&
     bookingsCreateLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility(),
     'The Bookings header must link to the new form with a briefcase icon')
-  const bookingsCreateColor = getComputedStyle(bookingsCreateLink).backgroundColor
   const bookingsCreateIcon = bookingsCreateLink.querySelector('svg')?.outerHTML
   check(document.querySelectorAll('table').length === 1 && document.querySelectorAll('button').length > 0, 'The Bookings table did not render')
   check([...document.querySelectorAll('button')].filter(button => button.textContent?.trim() === 'Download CSV').length === 1, 'Bookings duplicated the CSV action')
@@ -504,6 +503,9 @@ async function run() {
     [...annualSnapshot().querySelectorAll('h2')].map(heading => heading.textContent).join(',') ===
       `${year},${year + 1},${year + 2}`,
     'The annual snapshot must come first with the filters inside the chart panel')
+  check([...annualSnapshot().querySelectorAll('section')].every(card =>
+    getComputedStyle(card).boxShadow.includes('rgb(21, 128, 61)') && getComputedStyle(card).boxShadow.includes('inset')),
+    'All three commission snapshot cards should use the green inset edge')
   const snapshotCard = annualSnapshot().querySelector(`[aria-label="${year} Commission"]`)!
   const snapshotHeading = snapshotCard.querySelector('h2')!
   const snapshotRows = [...snapshotCard.querySelectorAll('dl > div')]
@@ -796,6 +798,10 @@ async function run() {
   await render('/invoices', 'Future meeting with invoice')
   await tick()
   check(!document.querySelector('main input[type="search"]'), 'Invoice Tracker still has a search field')
+  const invoiceTotals = [...document.querySelectorAll('[aria-label="Outstanding invoice totals across all bookings"] > div')]
+  check(invoiceTotals.length === 3 && invoiceTotals.every(card =>
+    getComputedStyle(card).boxShadow.includes('rgb(164, 89, 80)') && getComputedStyle(card).boxShadow.includes('inset')),
+    'Invoice summary cards should use the same red inset edge as Home')
   const invoiceFilters = document.querySelector('[aria-label="Invoice filters"]')!
   const invoiceRows = () => [...document.querySelectorAll('tbody > tr')]
   check([...invoiceFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'Priority Invoices,Needs Invoice,Awaiting Payment' &&
@@ -1294,6 +1300,9 @@ async function run() {
     'The desktop Booking Notes panel should sit beside the header icon without covering it')
   click('Close comments', liveEventNotes)
   await fit(320)
+  const editDetailsButton = findButton('Edit booking details', liveBookingCard)
+  check(editDetailsButton && editDetailsButton.getBoundingClientRect().height >= 44 &&
+    getComputedStyle(editDetailsButton).borderTopStyle === 'solid', 'Booking details Edit should be an outlined button with a larger target')
   click('Edit booking details', liveBookingCard)
   const liveEdit = document.querySelector('dialog[open]')
   const liveMeetingName = liveEdit?.querySelector<HTMLInputElement>('#booking-meeting-name')
@@ -1518,7 +1527,8 @@ async function run() {
     const financialRow = hotelFinancials.getBoundingClientRect()
     const edit = editHotel.getBoundingClientRect()
     const notes = hotelNotesButton.getBoundingClientRect()
-    check(Math.abs(edit.right - notes.right) < 1 && edit.bottom < notes.top &&
+    check(edit.height >= 44 && getComputedStyle(editHotel).borderTopStyle === 'solid' &&
+      Math.abs(edit.right - notes.right) < 1 && edit.bottom < notes.top &&
       notes.top >= financialRow.top && notes.bottom <= financialRow.bottom &&
       hotelAmounts.getBoundingClientRect().right < notes.left,
       'The financial comment icon should align with the figures, with the divider stopping before it')
@@ -1709,7 +1719,27 @@ async function run() {
       { ...data[0].line_items[0], id: 'saved-dmc', line_type: 'dmc', company_name: 'Fixture DMC', commission_amount: null },
       { ...data[0].line_items[0], event_id: 'prospect-with-actual', resort_hotel: 'Fixture hotel', commission_amount: '1800.25' },
     ] }
-  await render('/commissions/prospect-with-actual', 'Prospect with actual')
+  const getEventBeforeBatchTest = commissionApi.getEvent
+  const getLineNotesBeforeBatchTest = commissionApi.listLineItemNotes
+  let bookingReads = 0
+  let initialNoteReads = 0
+  commissionApi.getEvent = async (id, signal) => {
+    bookingReads += 1
+    return { ...await getEventBeforeBatchTest(id, signal), line_notes: [] }
+  }
+  commissionApi.listLineItemNotes = async (...args) => {
+    initialNoteReads += 1
+    return getLineNotesBeforeBatchTest(...args)
+  }
+  try {
+    await render('/commissions/prospect-with-actual', 'Prospect with actual')
+    await tick()
+    check(bookingReads === 1 && initialNoteReads === 0,
+      'Booking detail should load once without one note request per vendor or scope')
+  } finally {
+    commissionApi.getEvent = getEventBeforeBatchTest
+    commissionApi.listLineItemNotes = getLineNotesBeforeBatchTest
+  }
   check([...document.querySelectorAll('[aria-label="Booking details"] [data-line-type]')]
     .map(badge => badge.getAttribute('data-line-type')).join() === 'hotel,dmc,air,other',
     'Booking detail icons should use the preferred order for unordered saved considerations')
@@ -1951,6 +1981,17 @@ async function run() {
   newPipelineBooking = summaryBooking
   await render('/commissions/summary-mixed', 'Summary with open invoices')
   const bookingSummary = document.querySelector('[aria-label="Booking summary"]')
+  const summaryBookingDetails = document.querySelector('[aria-label="Booking details"]')!
+  check(bookingSummary && getComputedStyle(bookingSummary).boxShadow.includes('rgb(21, 128, 61)') &&
+    getComputedStyle(summaryBookingDetails).boxShadow.includes('rgb(48, 83, 94)'), 'Booking details and commission summary should have teal and green edges')
+  const vendorCards = [...document.querySelectorAll('[aria-label="Commission lines"] > article')]
+  for (const [name, accent] of [
+    ['Cedar Hotel', 'rgb(164, 89, 80)'], ['Riviera DMC', 'rgb(164, 89, 80)'],
+    ['Park Hotel', 'rgb(164, 89, 80)'], ['Lake Hotel', 'rgb(82, 111, 133)'],
+  ]) {
+    const card = vendorCards.find(element => element.querySelector('h2')?.textContent === name)
+    check(card && getComputedStyle(card).boxShadow.includes(accent), `${name} should show its follow-up state on the inset edge`)
+  }
   const [toInvoice, unpaidInvoice] = [...(bookingSummary?.querySelectorAll('[aria-label="Invoice follow-ups"] li') ?? [])]
   const pointAlerts = bookingSummary?.querySelector('[aria-label="Outstanding points"]')?.textContent
   check(bookingSummary?.querySelector('[aria-label="Booking lifecycle"]')?.textContent === 'Needs Invoice' &&
@@ -2291,16 +2332,37 @@ async function run() {
   }
   commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment, homeUndatedInvoice]
   await render('/dashboard', 'Meeting with an unpaid invoice')
-  const homeQueues = ['Pipeline bookings', 'Needs Invoice', 'Awaiting Payment'].map(label =>
-    document.querySelector(`section[aria-label="${label}"]`))
-  check(homeQueues.every(queue => queue) && new Set(homeQueues.map(queue => getComputedStyle(queue!).backgroundColor)).size === 1 &&
-    !homeQueues[0]?.querySelector('[data-exception]') && homeQueues[1]?.querySelector('[data-exception=needs_invoice]') &&
-    homeQueues[2]?.querySelector('[data-exception=awaiting_payment]'),
-    'Home must reserve queue color for labeled exceptions on neutral panels')
+  const homeFrameColors = [
+    ['Pipeline bookings', 'rgb(148, 112, 41)'], ['Needs Invoice', 'rgb(164, 89, 80)'],
+    ['Awaiting Payment', 'rgb(82, 111, 133)'], ['Outstanding Points', 'rgb(164, 89, 80)'],
+  ] as const
+  for (const [label, expectedColor] of homeFrameColors) {
+    const queue = document.querySelector(`section[aria-label="${label}"]`)
+    const header = queue?.querySelector('header')
+    const record = queue?.querySelector('li > a')
+    check(header && record && getComputedStyle(header).backgroundColor === expectedColor &&
+      getComputedStyle(record).backgroundColor !== expectedColor && getComputedStyle(record).boxShadow.includes(expectedColor),
+      `${label} must use its stage color on the header and record edge`)
+  }
+  for (const label of ['Pipeline bookings', 'Awaiting Payment']) {
+    const header = document.querySelector(`[aria-label="${label}"] header`)!
+    check(getComputedStyle(header.querySelector('h2')!).color === 'rgb(255, 255, 255)' &&
+      getComputedStyle(header.querySelector('a')!).color === 'rgb(255, 255, 255)',
+      `${label} should use white heading and link text`)
+  }
   const homeSpring = document.querySelector('main a[href="/commissions/spring"]')
   const homeFall = document.querySelector('main a[href="/commissions/fall"]')
   check(homeSpring?.textContent?.includes('Commission Line Hotel') && homeFall?.textContent?.includes('Austin, TX') &&
     homeSpring.querySelector('time'), 'The entire pipeline card must link the booking and show its hotel or destination')
+  const prospectPill = homeSpring?.querySelector('[data-pipeline-status="Prospect"]')
+  const tentativePill = homeFall?.querySelector('[data-pipeline-status="Tentative"]')
+  check(prospectPill?.textContent === 'Prospect' && tentativePill?.textContent === 'Tentative' &&
+    getComputedStyle(prospectPill).backgroundColor === 'rgb(226, 232, 240)' &&
+    getComputedStyle(tentativePill).backgroundColor === 'rgb(254, 243, 199)' &&
+    [prospectPill, tentativePill].every(pill => {
+      const dot = pill.querySelector('[aria-hidden="true"]')
+      return dot && getComputedStyle(dot).backgroundColor === getComputedStyle(pill).color && dot.checkVisibility()
+    }), 'Home pipeline cards must show slate Prospect and amber Tentative pills with matching dots')
   check(!document.querySelector('main .recharts-wrapper') && !document.querySelector('main')?.textContent?.includes('Welcome'),
     'Home must go directly to the operational board')
   const needsInvoiceCard = document.querySelector('[aria-label="Needs Invoice"] li > a[href="/commissions/home-needs-invoice"]')
@@ -2341,16 +2403,21 @@ async function run() {
     'Home should show the matching hotel points and booking link directly below Awaiting Payment')
   check(newBookingLink?.textContent?.trim() === 'Create New Booking' &&
     newBookingLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
-    newBookingLink.previousElementSibling?.querySelector('[role="combobox"]') &&
-    newBookingLink.nextElementSibling?.getAttribute('aria-label') === 'Needs Invoice' &&
+    newBookingLink.parentElement?.firstElementChild === newBookingLink &&
+    newBookingLink.nextElementSibling?.querySelector('[role="combobox"]') &&
+    newBookingLink.nextElementSibling?.nextElementSibling?.getAttribute('aria-label') === 'Needs Invoice' &&
     newBookingLink.getBoundingClientRect().width === newBookingLink.nextElementSibling.getBoundingClientRect().width,
-    'The Create New Booking link must span the right column between booking search and Needs Invoice')
-  check(getComputedStyle(newBookingLink).backgroundColor === bookingsCreateColor &&
+    'The Create New Booking link must span the right column above booking search')
+  check(getComputedStyle(newBookingLink).backgroundColor === 'rgb(4, 120, 87)' &&
     newBookingLink.querySelector('svg')?.outerHTML === bookingsCreateIcon,
-    'Home and Bookings must use the same Create New Booking color and icon')
+    'Home must use green for Create New Booking and keep the shared icon')
   const homeBookingSearch = document.querySelector<HTMLInputElement>('[aria-label="Invoice follow-ups"] input[role="combobox"]')
-  check(homeBookingSearch && homeBookingSearch.closest('.ta-panel') === homeBookingSearch.closest('[role="group"]')?.firstElementChild,
-    'Booking search should be at the top of the Home right column')
+  check(homeBookingSearch && homeBookingSearch.closest('.ta-panel') === newBookingLink.nextElementSibling,
+    'Booking search should follow Create New Booking')
+  const homeSearchLabel = homeBookingSearch.labels?.[0]
+  check(homeSearchLabel && getComputedStyle(homeSearchLabel).backgroundColor === 'rgb(48, 46, 50)' &&
+    getComputedStyle(homeSearchLabel).color === 'rgb(255, 255, 255)',
+    'Home search should use the charcoal frame with a white label')
   const searchHome = (value: string) => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     flushSync(() => {
@@ -2442,8 +2509,8 @@ async function run() {
     needsInvoice.getBoundingClientRect().bottom < awaitingPayment.getBoundingClientRect().top,
     'Board + Desk must put pipeline on the left and stack the invoice queues on the right')
   check(new Set([pipelinePanel, needsInvoice, awaitingPayment].map(panel => getComputedStyle(panel).backgroundColor)).size === 1 &&
-    needsInvoice.querySelector('[data-exception=needs_invoice]') && awaitingPayment.querySelector('[data-exception=awaiting_payment]'),
-    'Board + Desk should use neutral panels and two labeled exception chips')
+    new Set([pipelinePanel, needsInvoice, awaitingPayment].map(panel => getComputedStyle(panel.querySelector('header')!).backgroundColor)).size === 3,
+    'Board + Desk should use neutral panels with colored queue headers')
   const pipelineCard = pipelinePanel.querySelector('li > button')!
   const [companyHeading, meetingHeading] = pipelineCard.firstElementChild!.firstElementChild!.children
   const startDate = pipelineCard.querySelector('time')!

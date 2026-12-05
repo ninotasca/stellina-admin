@@ -3,12 +3,15 @@ import { Link } from 'react-router-dom'
 export const NEW_BOOKING_PATH = '/bookings/new'
 
 type Props =
-  | { type?: 'link'; fullWidth?: boolean }
+  | { type?: 'link'; fullWidth?: boolean; tone?: 'green' }
   | { type: 'submit'; disabled: boolean; saving: boolean }
 
 export function CreateBookingAction(props: Props) {
   const fullWidth = props.type !== 'submit' && props.fullWidth
-  const className = `inline-flex items-center justify-center gap-2 rounded-xl ta-action-color px-4 text-center font-semibold disabled:opacity-50 ${
+  const color = props.type !== 'submit' && props.tone === 'green'
+    ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+    : 'ta-action-color'
+  const className = `inline-flex items-center justify-center gap-2 rounded-xl ${color} px-4 text-center font-semibold disabled:opacity-50 ${
     fullWidth ? 'min-h-14 w-full py-3' : 'min-h-11 py-1.5'
   }`
   const icon = <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/15">
