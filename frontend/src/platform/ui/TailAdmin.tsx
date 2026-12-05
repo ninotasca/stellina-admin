@@ -120,9 +120,9 @@ function quickFilterLabel(filter: QuickFilter) {
   </>
 }
 
-export function CollectionFilterBar({ filters, advanced, advancedActive, trailingFilter, wrap, dividerAfterFirst, onClear }: {
+export function CollectionFilterBar({ filters, advanced, advancedActive, trailingFilter, wrap, dividerAfter, onClear }: {
   filters: readonly QuickFilter[]; advanced?: ReactNode; advancedActive?: boolean; onClear: () => void
-  trailingFilter?: (compact: boolean) => ReactNode; wrap?: boolean; dividerAfterFirst?: boolean
+  trailingFilter?: (compact: boolean) => ReactNode; wrap?: boolean; dividerAfter?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const measure = useRef<HTMLDivElement>(null)
@@ -165,7 +165,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
       observer.disconnect()
       window.removeEventListener('resize', fit)
     }
-  }, [advanced, dividerAfterFirst, filters.length, trailingFilter, wrap])
+  }, [advanced, dividerAfter, filters.length, trailingFilter, wrap])
 
   useEffect(() => {
     if (!open) return
@@ -182,7 +182,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
     data-chart-color={filter.colors?.[0]}
     style={filter.colors?.length ? { '--ta-chip-color': filter.colors.length === 1 ? filter.colors[0] : '#475569' } as CSSProperties : undefined}
     title={filter.description} onClick={filter.onClick}>{quickFilterLabel(filter)}</button>
-  const withDivider = (index: number, key: string, node: ReactNode) => dividerAfterFirst && index === 1
+  const withDivider = (index: number, key: string, node: ReactNode) => dividerAfter && filters[index - 1]?.label === dividerAfter
     ? <span key={key} className="inline-flex shrink-0 items-center gap-2"><span aria-hidden="true" className="text-gray-500">|</span>{node}</span>
     : node
 
@@ -199,7 +199,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
       {(wrap ? filters : filters.slice(0, visible)).map((filter, index) => withDivider(index, filter.label, chip(filter)))}
     </div>
     {trailingFilter && trailingVisible && <div className="flex w-40 shrink-0 items-center gap-2">
-      <span className="text-gray-400" aria-hidden="true">|</span>{trailingFilter(true)}
+      {filters.length > 0 && <span className="text-gray-400" aria-hidden="true">|</span>}{trailingFilter(true)}
     </div>}
     {(Boolean(advanced) || more.length > 0 || (trailingFilter && !trailingVisible)) && <div className="ml-auto shrink-0" ref={panel} onKeyDown={event => {
       if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); trigger.current?.focus() }

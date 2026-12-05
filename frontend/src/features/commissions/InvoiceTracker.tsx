@@ -1,5 +1,4 @@
-import { STAGE_COLOR } from './status-colors';
-import { BookingLifecycleDot } from './BookingLifecycleDot';
+import { BookingLifecycleLabel } from './BookingLifecycleLabel';
 import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +19,7 @@ const invoiceColumns = [
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
-const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label, color }) => ({ value: key, label, color }));
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
 const defaultLifecycleStages = ['needs_invoice', 'awaiting_payment'] as const;
 const shortcutLifecycleOptions = defaultLifecycleStages.flatMap(stage => lifecycleOptions.filter(option => option.value === stage));
 
@@ -145,12 +144,12 @@ const InvoiceTracker: React.FC = () => {
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Outstanding invoice totals across all bookings">
         <SummaryCard label="Outstanding invoices" value={String(outstanding.length)} />
-        <SummaryCard label="Outstanding amount" value={formatWholeDollars(totalOutstanding)} tone="blue" />
-        <SummaryCard label="30+ days outstanding" value={String(overdueCount)} tone={overdueCount ? 'amber' : undefined} />
+        <SummaryCard label="Outstanding amount" value={formatWholeDollars(totalOutstanding)} />
+        <SummaryCard label="30+ days outstanding" value={String(overdueCount)} />
       </section>
 
       <section className="ta-panel" aria-label="Invoice filters">
-        <CollectionFilterBar filters={lifecycleViews} dividerAfterFirst advancedActive={customSelection}
+        <CollectionFilterBar filters={lifecycleViews} dividerAfter="Priority Invoices" advancedActive={customSelection}
           advanced={<CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
             onChange={selection => setLifecycle(selection ?? new Set(lifecycleOptions.map(({ value }) => value)))} />}
           onClear={() => setLifecycle(new Set(defaultLifecycleStages))} />
@@ -185,8 +184,8 @@ const InvoiceTracker: React.FC = () => {
                   return (
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
                       <td role="cell" data-label="Who owes you" className="px-4 py-3">
-                        <span className="flex items-start gap-2">
-                          <BookingLifecycleDot stage={invoiceLifecycleStage(row.event, row.line, today)} />
+                        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <BookingLifecycleLabel stage={invoiceLifecycleStage(row.event, row.line, today)} />
                           <span>
                             <span className="font-semibold text-gray-900">{party.name}</span>
                             {party.context && (
@@ -200,7 +199,7 @@ const InvoiceTracker: React.FC = () => {
                       </td>
                       <td role="cell" data-label="Meeting" className="px-4 py-3">
                         <Link to={`/commissions/${row.event.id}`} target="_blank" rel="noopener"
-                          aria-label={`${row.event.meeting_name} (opens in a new tab)`} className="font-medium text-blue-700 hover:underline">
+                          aria-label={`${row.event.meeting_name} (opens in a new tab)`} className="font-medium text-brand-700 hover:underline">
                           {row.event.meeting_name}
                         </Link>
                       </td>
@@ -208,11 +207,11 @@ const InvoiceTracker: React.FC = () => {
                       <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date, '—')}</td>
                       <td role="cell" data-label="Age" className="px-4 py-3 whitespace-nowrap">
                         {row.line.payment_status === 'paid' ? (
-                          <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ backgroundColor: STAGE_COLOR.paid }}>Paid</span>
+                          <span className="inline-flex px-2 py-0.5 text-xs font-semibold text-gray-700">Paid</span>
                         ) : age == null ? (
                           <span className="text-gray-400">—</span>
                         ) : (
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${age >= 30 ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'}`}>
+                          <span className="inline-flex px-2 py-0.5 text-xs font-semibold text-gray-700">
                             {age} {age === 1 ? 'day' : 'days'}
                           </span>
                         )}
@@ -236,10 +235,10 @@ const InvoiceTracker: React.FC = () => {
   );
 };
 
-const SummaryCard: React.FC<{ label: string; value: string; tone?: 'blue' | 'amber' }> = ({ label, value, tone }) => (
+const SummaryCard: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
     <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{label}</p>
-    <p className={`mt-1 text-2xl font-bold tabular-nums ${tone === 'blue' ? 'text-blue-700' : tone === 'amber' ? 'text-amber-700' : 'text-gray-900'}`}>{value}</p>
+    <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{value}</p>
   </div>
 );
 
@@ -263,7 +262,7 @@ const NotesOverlay: React.FC<{ row: InvoiceRow; lineNotes: CommissionNote[]; mee
         {notes.map((note) => (
           <article key={`${note.source}-${note.id}`} className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className={`rounded px-1.5 py-0.5 font-semibold ${note.source === 'Invoice' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>{note.source}</span>
+              <span className="px-1.5 py-0.5 font-semibold text-gray-700">{note.source}</span>
               <span className="font-medium text-gray-700">{note.author_name || 'Stellina team'}</span>
               <span className="text-gray-400">{new Date(note.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
             </div>

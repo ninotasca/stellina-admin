@@ -1,6 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
 import { NimbleTypeahead, type NimbleSelection, type PickerItem } from '../nimble';
-import { LINE_TYPE_COLOR } from './LineTypeBadge';
 import { LINE_TYPE_OPTIONS } from './line-types';
 import type { ConsiderationType } from './types';
 
@@ -148,7 +147,6 @@ export function BookingIntakeFields({
           const chip = <button key={value} type="button" aria-pressed={selected}
             aria-label={count > 1 ? `${label}, ${count} planned` : undefined}
             className={`ta-chip !h-7 justify-center !px-2.5 !text-xs font-semibold uppercase tracking-wide ${selected ? '' : '!bg-gray-100 !text-gray-600 hover:!border-gray-500 dark:!bg-gray-800 dark:!text-gray-400'}`}
-            style={selected ? { backgroundColor: LINE_TYPE_COLOR[value], borderColor: LINE_TYPE_COLOR[value], color: 'white' } : undefined}
             onClick={() => toggleConsideration(value)}>
             {label}
             {count > 1 && <span className="ml-1.5 min-w-4 rounded-full bg-white/25 px-1 text-center tabular-nums">{count}</span>}
@@ -170,7 +168,6 @@ export function BookingIntakeFields({
         hidden={!showAdditionalTypes} className="mt-2 max-w-xs rounded-xl border border-gray-200 bg-white p-1.5">
         {LINE_TYPE_OPTIONS.map(({ value, label }) => <button key={value} type="button" className="ta-menu-item w-full text-left"
           onClick={() => onAddMultiple(value)}>
-          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: LINE_TYPE_COLOR[value] }} />
           {label}
         </button>)}
       </div>}

@@ -8,7 +8,7 @@ type Props =
 
 export function CreateBookingAction(props: Props) {
   const fullWidth = props.type !== 'submit' && props.fullWidth
-  const className = `inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-center font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 ${
+  const className = `inline-flex items-center justify-center gap-2 rounded-xl ta-action-color px-4 text-center font-semibold disabled:opacity-50 ${
     fullWidth ? 'min-h-14 w-full py-3' : 'min-h-11 py-1.5'
   }`
   const icon = <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-white/15">

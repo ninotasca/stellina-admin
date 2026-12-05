@@ -4,11 +4,11 @@ import { formatDate } from '../../platform/ui/date'
 import { CardNotesDisclosure } from './CardNotesDisclosure'
 import { LineNotes, useLineNotes, type LineNotesScope } from './LineNotes'
 import { LineSectionIcon, PipelineLineIcon } from './PipelineLineIcon'
-import { LINE_TYPE_COLOR } from './LineTypeBadge'
+import { BookingLifecycleLabel } from './BookingLifecycleLabel'
+import { invoiceLifecycleStage } from './booking-lifecycle'
 import { compareLineTypes } from './line-types'
 import { LINE_FINANCIAL_LABEL } from './commission-amounts'
 import { HOTEL_POINTS_STATUS_LABEL, pointsHotelId, resolvedHotelPointsStatus } from './hotel-points'
-import { STAGE_COLOR } from './status-colors'
 import { PAYMENT_STATUS_LABEL } from './payment-status'
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionPoints } from './types'
 
@@ -54,12 +54,15 @@ function LineSectionNotes({ lineId, title, scope, savedPointNotes = [], children
   </CardNotesDisclosure>
 }
 
-function PipelineLineCard({ line, points, invoicesEligible, onEdit }: {
+function PipelineLineCard({ line, event, today, points, invoicesEligible, onEdit }: {
   line: CommissionLineItem
+  event: CommissionEventWithLineItems
+  today: Date
   points?: { hotel?: CommissionPoints; booking: CommissionPoints[] }
   invoicesEligible: boolean
   onEdit: (line: CommissionLineItem) => void
 }) {
+  const invoiceStage = invoiceLifecycleStage(event, line, today)
   const hotel = line.line_type === 'hotel'
   const showInvoice = invoicesEligible && line.payment_status !== 'pending_booking'
   const title = (hotel ? line.resort_hotel?.trim() || line.company_name.trim() : line.company_name.trim()) || 'Unnamed line'
@@ -72,12 +75,11 @@ function PipelineLineCard({ line, points, invoicesEligible, onEdit }: {
     { label: LINE_FINANCIAL_LABEL.commission_amount, value: line.commission_amount == null ? null : formatEnteredDollars(Number(line.commission_amount)) },
   ].filter(field => field.value !== null)
 
-  return <article className="ta-panel w-full space-y-3"
-    style={{ borderInlineStart: `4px solid ${LINE_TYPE_COLOR[line.line_type]}` }}>
+  return <article className="ta-panel w-full space-y-3">
     <header className={rowColumns}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-white" style={{ backgroundColor: LINE_TYPE_COLOR[line.line_type] }}>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-gray-600">
             <PipelineLineIcon type={line.line_type} className="h-5 w-5" />
             <span className="sr-only">{line.line_type}</span>
           </span>
@@ -113,7 +115,8 @@ function PipelineLineCard({ line, points, invoicesEligible, onEdit }: {
         <dl className="flex flex-wrap gap-x-5 gap-y-2">
           <div>
             <dt className="text-xs text-gray-600">Invoice Status</dt>
-            <dd className="mt-1 text-sm font-semibold">{PAYMENT_STATUS_LABEL[line.payment_status]}</dd>
+            <dd className="mt-1 text-sm font-semibold">{invoiceStage === 'needs_invoice' || invoiceStage === 'awaiting_payment'
+              ? <BookingLifecycleLabel stage={invoiceStage} /> : PAYMENT_STATUS_LABEL[line.payment_status]}</dd>
           </div>
           {(line.payment_status === 'invoiced' || line.payment_status === 'paid') && <div>
             <dt className="text-xs text-gray-600">Invoice Sent</dt>
@@ -143,8 +146,7 @@ function PipelineLineCard({ line, points, invoicesEligible, onEdit }: {
           <div>
             <dt className="text-xs text-gray-600">Received</dt>
             <dd className="mt-1">
-              <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold text-white ${knownPoints.received ? '' : 'bg-red-700'}`}
-                style={knownPoints.received ? { backgroundColor: STAGE_COLOR.paid } : undefined}>
+              <span className="inline-flex px-2 py-0.5 text-xs font-semibold text-gray-700">
                 {knownPoints.received ? 'Yes' : 'No'}
               </span>
             </dd>
@@ -160,6 +162,7 @@ export function PipelineLineCards({ event, invoicesEligible, onEdit }: {
   invoicesEligible: boolean
   onEdit: (line: CommissionLineItem) => void
 }) {
+  const today = new Date()
   const lines = event.line_items.filter(line => !isPipelineLinePlaceholder(line, event)).sort(compareLineTypes)
   if (!lines.length) return null
 
@@ -174,7 +177,7 @@ export function PipelineLineCards({ event, invoicesEligible, onEdit }: {
       const booking = line.id === bookingPointsHotelId ? bookingPoints : []
       const showPoints = line.line_type === 'hotel' && line.hotel_points_status !== 'unavailable' &&
         (line.hotel_points_status || hotel || booking.length)
-      return <PipelineLineCard key={line.id} line={line} points={showPoints ? { hotel, booking } : undefined}
+      return <PipelineLineCard key={line.id} line={line} event={event} today={today} points={showPoints ? { hotel, booking } : undefined}
         invoicesEligible={invoicesEligible} onEdit={onEdit} />
     })}
   </section>

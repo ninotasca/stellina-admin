@@ -7,7 +7,7 @@ export function NotesButton({ count, onOpen, label }: { count: number; onOpen: (
 
   return (
     <button type="button" aria-haspopup="dialog" aria-label={name} title={name} onClick={onOpen}
-      className="relative inline-grid h-9 w-9 place-items-center rounded-lg border border-blue-200 bg-blue-100 text-blue-800 hover:bg-blue-200 dark:border-blue-800 dark:bg-blue-900 dark:text-blue-100 dark:hover:bg-blue-800">
+      className="ta-comment-button relative inline-grid h-9 w-9 place-items-center rounded-lg border">
       <CommentIcon count={count} compact />
     </button>
   );
@@ -40,7 +40,7 @@ export function NotesDialog({ label, title, details, onClose, children, busy = f
       <div className="flex max-h-[85vh] flex-col">
         <header className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">{label}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-600">{label}</p>
             <h2 id={titleId} className="mt-1 break-words text-xl font-semibold text-gray-900">{title}</h2>
             {details && <p className="mt-1 text-sm text-gray-500">{details}</p>}
           </div>

@@ -1,4 +1,4 @@
-import { LINE_TYPE_COLOR, LineTypeBadge } from './LineTypeBadge';
+import { LineTypeBadge } from './LineTypeBadge';
 import { isAxiosError } from 'axios';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -42,28 +42,6 @@ function suggestedBookingEndDate(start: string): string {
 }
 
 // ---------- Considerations & line types ----------
-
-// One palette shared across consideration chips, line item bubble, and card accent
-// Hero card color-coding by booking status (matches CommissionView).
-type Tone = 'green' | 'yellow' | 'red' | 'orange' | 'gray' | 'darkgray';
-
-const STATUS_TONE: Record<BookingStatus, Tone> = {
-  prospect: 'gray',
-  tentative: 'yellow',
-  definite: 'green',
-  on_hold: 'orange',
-  cancelled: 'red',
-  lost: 'darkgray',
-};
-
-const TONE_BG: Record<Tone, string> = {
-  green: 'bg-emerald-50 ring-emerald-200',
-  yellow: 'bg-yellow-50 ring-yellow-200',
-  red: 'bg-red-50 ring-red-200',
-  orange: 'bg-orange-50 ring-orange-200',
-  gray: 'bg-gray-50 ring-gray-200',
-  darkgray: 'bg-gray-100 ring-gray-300',
-};
 
 // ---------- Form draft types ----------
 
@@ -598,7 +576,6 @@ const CommissionForm: React.FC = () => {
   }
 
   const breadcrumbYear = arrivalDate ? new Date(arrivalDate).getUTCFullYear() : null;
-  const heroTone = STATUS_TONE[bookingStatus];
 
   return (
     <div>
@@ -656,8 +633,8 @@ const CommissionForm: React.FC = () => {
               </div>
             </div>
           )}
-          {/* ===== Hero card — event basics, color-coded by booking status ===== */}
-          <section data-booking-tone={heroTone} className={`rounded-2xl ring-1 ${TONE_BG[heroTone]} p-4 sm:p-6 space-y-5`}>
+          {/* ===== Event basics ===== */}
+          <section className="rounded-2xl bg-white border border-gray-200 p-4 sm:p-6 space-y-5">
             <div>
               <Label>Booking Status</Label>
               <BookingStatusSelect value={bookingStatus} onChange={setBookingStatus} />
@@ -739,16 +716,13 @@ const CommissionForm: React.FC = () => {
                 <div className="flex gap-1.5 flex-wrap">
                   {LINE_TYPE_OPTIONS.map((opt) => {
                     const on = considerations.has(opt.value);
-                    const color = LINE_TYPE_COLOR[opt.value];
                     return (
                       <button
                         type="button"
                         key={opt.value}
                         onClick={() => toggleConsideration(opt.value)}
-                        className="px-2.5 py-1 text-xs rounded-md border font-medium transition-colors"
-                        style={on
-                          ? { background: color, borderColor: color, color: 'white' }
-                          : { background: 'white', borderColor: '#d1d5db', color: '#374151' }}
+                        aria-pressed={on}
+                        className="ta-chip !h-auto !rounded-md !px-2.5 !py-1 !text-xs transition-colors"
                       >
                         {opt.label}
                       </button>
@@ -840,8 +814,7 @@ const CommissionForm: React.FC = () => {
               <div className="flex flex-wrap gap-1.5">
                 {LINE_TYPE_ORDER.map((t) => (
                   <button type="button" key={t} onClick={() => addLI(t)}
-                    className="px-2.5 py-1 text-xs uppercase tracking-wider bg-white border rounded hover:bg-gray-50 font-medium"
-                    style={{ borderColor: LINE_TYPE_COLOR[t], color: LINE_TYPE_COLOR[t] }}>
+                    className="px-2.5 py-1 text-xs uppercase tracking-wider bg-white border border-gray-300 rounded hover:bg-gray-50 font-medium text-gray-700">
                     + {t}
                   </button>
                 ))}
@@ -891,7 +864,7 @@ const CommissionForm: React.FC = () => {
                 <button
                   type="button"
                   onClick={addPointRow}
-                  className="px-3 py-1.5 text-xs bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                  className="px-3 py-1.5 text-xs ta-action-color rounded-md"
                 >
                   + Add Points Entry
                 </button>
@@ -1029,7 +1002,6 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
   const arrivalEffective = li._arrivalOverride ? li.arrival_date : (eventArrival || null);
   const departEffective = li._departOverride ? li.depart_date : (eventDepart || null);
 
-  const accent = LINE_TYPE_COLOR[li.line_type];
   // All line items default to expanded; user can collapse manually.
   const [collapsed, setCollapsed] = useState<boolean>(false);
   useEffect(() => {
@@ -1053,8 +1025,7 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
   return (
     <div
       ref={cardRef}
-      className="rounded-lg bg-white border border-gray-200 border-l-4 transition-colors overflow-hidden"
-      style={{ borderLeftColor: accent }}
+      className="rounded-lg bg-white border border-gray-200 transition-colors overflow-hidden"
     >
       {/* Header — always visible. Click to expand/collapse. */}
       <div className="flex items-center gap-3 p-4">

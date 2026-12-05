@@ -1,4 +1,4 @@
-import { BookingLifecycleDot } from './BookingLifecycleDot';
+import { BookingLifecycleLabel } from './BookingLifecycleLabel';
 import { LineTypeBadge } from './LineTypeBadge';
 import { compareLineTypes, LINE_TYPE_OPTIONS } from './line-types';
 import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_OPTIONS } from './payment-status';
@@ -24,26 +24,6 @@ import type {
   PaymentStatus,
   LineType,
 } from './types';
-
-// ---------- Visual tokens ----------
-
-const BOOKING_STATUS_BADGE: Record<BookingStatus, string> = {
-  prospect: 'bg-gray-100 text-gray-700',
-  tentative: 'bg-yellow-100 text-yellow-800',
-  definite: 'bg-green-100 text-green-800',
-  on_hold: 'bg-orange-100 text-orange-800',
-  cancelled: 'bg-red-100 text-red-700',
-  lost: 'bg-gray-200 text-gray-800',
-};
-
-const PAYMENT_STATUS_BADGE: Record<PaymentStatus, string> = {
-  pending_booking: 'bg-gray-100 text-gray-600',
-  upcoming: 'bg-gray-100 text-gray-700',
-  invoiced: 'bg-blue-100 text-blue-800',
-  paid: 'bg-emerald-100 text-emerald-800',
-  on_hold: 'bg-orange-100 text-orange-800',
-  cancelled: 'bg-red-100 text-red-700',
-};
 
 const BOOKING_STATUS_OPTIONS: { value: BookingStatus; label: string }[] = [
   { value: 'definite', label: 'Definite' },
@@ -96,7 +76,6 @@ const PAYMENT_RANK: Record<PaymentStatus, number> = {
 
 interface PaymentRollup {
   primaryLabel: string;
-  primaryClass: string;
   detail: { status: PaymentStatus; count: number }[];
 }
 
@@ -105,12 +84,11 @@ function rollupPayment(ev: CommissionEventWithLineItems, lines: CommissionLineIt
   if (ev.booking_status !== 'definite') {
     return {
       primaryLabel: '—',
-      primaryClass: 'bg-gray-50 text-gray-400',
       detail: [],
     };
   }
   if (lines.length === 0) {
-    return { primaryLabel: '—', primaryClass: 'bg-gray-50 text-gray-400', detail: [] };
+    return { primaryLabel: '—', detail: [] };
   }
   const counts = new Map<PaymentStatus, number>();
   for (const l of lines) counts.set(l.payment_status, (counts.get(l.payment_status) || 0) + 1);
@@ -122,13 +100,11 @@ function rollupPayment(ev: CommissionEventWithLineItems, lines: CommissionLineIt
     const only = detail[0];
     return {
       primaryLabel: PAYMENT_STATUS_LABEL[only.status],
-      primaryClass: PAYMENT_STATUS_BADGE[only.status],
       detail,
     };
   }
   return {
     primaryLabel: 'Mixed',
-    primaryClass: 'bg-purple-100 text-purple-800',
     detail,
   };
 }
@@ -150,7 +126,9 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
 
 // ---------- Component ----------
 
-const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label, color }) => ({ value: key, label, color }));
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
+const allLifecycleStages = lifecycleOptions.map(({ value }) => value);
+const priorityLabel = 'Priority Bookings';
 const shortcutLifecycleStages = ['in_pipeline', 'awaiting_payment', 'needs_invoice', 'operating'] as const;
 const priorityLifecycleStages = [...shortcutLifecycleStages, 'needs_review'] as const;
 const shortcutLifecycleOptions = shortcutLifecycleStages.flatMap(stage => lifecycleOptions.filter(option => option.value === stage));
@@ -234,9 +212,26 @@ const CommissionList: React.FC = () => {
   const visibleEvents = useMemo(() => lifecycleCandidates.filter(({ stage }) => matchesBookingLifecycle(stage, lifecycle)),
     [lifecycleCandidates, lifecycle]);
   const { filters: lifecycleViews, customSelection } = queueViewFilters({
-    label: 'Priority Bookings', defaults: priorityLifecycleStages, shortcuts: shortcutLifecycleOptions,
+    label: priorityLabel, defaults: priorityLifecycleStages, shortcuts: shortcutLifecycleOptions,
     selected: lifecycle, hasResults: stage => availableStages.has(stage), onChange: setLifecycle,
   });
+
+  const allSelected = allLifecycleStages.every(stage => lifecycle.has(stage));
+  const bookingViews = [
+    { label: 'All', active: allSelected, onClick: () => setLifecycle(new Set(allLifecycleStages)) },
+    ...lifecycleViews,
+  ];
+
+  const updateSearch = (value: string) => {
+    if (!query && value.trim()) {
+      setLifecycle(new Set(allLifecycleStages));
+      setStatusSel(null);
+      setTypeSel(null);
+      setPaymentSel(null);
+      setYearSel(null);
+    }
+    setSearch(value);
+  };
 
   const hasLineScopedFilters = hasLineFilters || Boolean(query);
 
@@ -311,12 +306,12 @@ const CommissionList: React.FC = () => {
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         <section className="ta-panel space-y-3" aria-label="Booking filters">
           <label className="ta-field max-w-lg"><span>Search bookings</span><input type="search" className="ta-control"
-            value={search} onChange={event => setSearch(event.target.value)} placeholder="Meeting, company, hotel or person" /></label>
-          <CollectionFilterBar filters={lifecycleViews} dividerAfterFirst advancedActive={customSelection ||
+            value={search} onChange={event => updateSearch(event.target.value)} placeholder="Meeting, company, hotel or person" /></label>
+          <CollectionFilterBar filters={bookingViews} dividerAfter={priorityLabel} advancedActive={(customSelection && !allSelected) ||
             yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
             advanced={<>
               <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
-                onChange={selection => setLifecycle(selection ?? new Set(lifecycleOptions.map(({ value }) => value)))} />
+                onChange={selection => setLifecycle(selection ?? new Set(allLifecycleStages))} />
               <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
               <CollectionFilter label="Booking Status" options={BOOKING_STATUS_OPTIONS} selected={statusSel} onChange={setStatusSel} />
               <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
@@ -416,17 +411,14 @@ const BookingsTable: React.FC<{
               const types = Array.from(new Set(lines.map((l) => l.line_type)));
               const total = sumCommission(lines);
               const stage = bookingLifecycleStage(ev, today);
-              const needsAttention = stage === 'needs_invoice' || stage === 'awaiting_payment' || stage === 'needs_review';
-              const attentionColor = needsAttention ? BOOKING_LIFECYCLE_STAGES.find(item => item.key === stage)?.color : undefined;
               return (
                 <React.Fragment key={ev.id}>
                   <tr role="row" className={canExpand ? 'ta-expandable-row' : undefined}
-                    data-expanded={open ? 'true' : undefined} data-attention={needsAttention ? stage : undefined}
-                    style={attentionColor ? { '--ta-booking-attention-color': attentionColor } as React.CSSProperties : undefined}
+                    data-expanded={open ? 'true' : undefined}
                     onClick={canExpand ? toggle : undefined}>
                     <td role="cell" data-label="Company Name" className="px-3 py-2 text-gray-700">
-                      <span className="flex items-start gap-2">
-                        <BookingLifecycleDot stage={stage} />
+                      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <BookingLifecycleLabel stage={stage} />
                         {ev.client_company_name ? (
                           <Link to={`/commissions/${ev.id}`} className={bookingNameClass} onClick={event => event.stopPropagation()}>
                             {ev.client_company_name}
@@ -435,14 +427,14 @@ const BookingsTable: React.FC<{
                       </span>
                     </td>
                     <th scope="row" role="rowheader" data-label="Meeting Name">
-                      <span className="ta-booking-compact-lifecycle"><BookingLifecycleDot stage={stage} /></span>
+                      <span className="ta-booking-compact-lifecycle"><BookingLifecycleLabel stage={stage} /></span>
                       <button type="button" onClick={event => { event.stopPropagation(); onNavigateEvent(ev.id); }}
                         className={bookingNameClass}>
                         {ev.meeting_name}
                       </button>
                     </th>
                     <td role="cell" data-label="Status" className="px-3 py-2">
-                      <span className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${BOOKING_STATUS_BADGE[ev.booking_status]}`}>
+                      <span className="inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium text-gray-700">
                         {ev.booking_status.replace('_', ' ')}
                       </span>
                     </td>
@@ -453,9 +445,9 @@ const BookingsTable: React.FC<{
                     </td>
                     <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{bookingLocation(ev) || '—'}</td>
                     <td role="cell" data-label="Lines" className="px-3 py-2">
-                      <div className="flex flex-col items-start gap-1">
+                      <div className="flex w-max items-center gap-1.5">
                         {types.map((t) => (
-                          <LineTypeBadge key={t} type={t} compact />
+                          <LineTypeBadge key={t} type={t} iconOnly />
                         ))}
                       </div>
                     </td>
@@ -527,7 +519,7 @@ const PaymentRollupCell: React.FC<{ rollup: PaymentRollup }> = ({ rollup }) => {
   }
   if (rollup.detail.length === 1) {
     return (
-      <span className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium ${rollup.primaryClass}`}>
+      <span className="inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium text-gray-700">
         {rollup.primaryLabel}
       </span>
     );
@@ -535,7 +527,7 @@ const PaymentRollupCell: React.FC<{ rollup: PaymentRollup }> = ({ rollup }) => {
   return (
     <div className="flex flex-col items-start gap-1">
       {rollup.detail.map((d) => (
-        <span key={d.status} className={`inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-medium ${PAYMENT_STATUS_BADGE[d.status]}`}>
+        <span key={d.status} className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-medium text-gray-700">
           <span className="font-semibold">{d.count}</span>
           <span>{PAYMENT_STATUS_LABEL[d.status]}</span>
         </span>

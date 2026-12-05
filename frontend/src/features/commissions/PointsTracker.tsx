@@ -8,15 +8,14 @@ import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOptio
 import { HOTEL_POINTS_STATUS_LABEL, pointsReceiptStatus } from './hotel-points';
 import { LineNotes, useLineNotes } from './LineNotes';
 import { NotesButton, NotesDialog } from './TrackerNotes';
-import { STAGE_COLOR } from './status-colors';
 import type { CommissionPointsRow } from './types';
 
 type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'status';
 type SortDir = 'asc' | 'desc';
 const statuses = {
-  received: { label: 'Received', color: STAGE_COLOR.paid, badge: 'text-white', priority: 0 },
-  pending: { label: 'Pending', color: STAGE_COLOR.tentative, badge: 'bg-yellow-200 text-yellow-950', priority: 1 },
-  outstanding: { label: 'Outstanding', color: STAGE_COLOR.cancelled, badge: 'bg-red-700 text-white', priority: 2 },
+  received: { label: 'Received', priority: 0 },
+  pending: { label: 'Pending', priority: 1 },
+  outstanding: { label: 'Outstanding', priority: 2 },
 } as const;
 type PointsStatus = keyof typeof statuses;
 const statusOrder: PointsStatus[] = ['received', 'pending', 'outstanding'];
@@ -115,7 +114,7 @@ const PointsTracker: React.FC = () => {
 
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
         <section className="ta-panel space-y-3" aria-label="Points filters">
-          <CollectionFilterBar filters={statusViews} dividerAfterFirst advancedActive={customSelection || typeFilter !== null}
+          <CollectionFilterBar filters={statusViews} dividerAfter="Open Points" advancedActive={customSelection || typeFilter !== null}
             advanced={<>
               <CollectionFilter label="Points Status" options={statusOptions} selected={statusFilter}
                 onChange={selection => setStatusFilter(selection ?? new Set(statusOrder))} />
@@ -153,7 +152,7 @@ const PointsTracker: React.FC = () => {
                       <td role="cell" data-label="Booking Name" className="px-3 py-2">
                         <button
                           onClick={() => navigate(`/commissions/${r.event_id}`)}
-                          className="text-blue-700 hover:underline font-medium text-left"
+                          className="text-brand-700 hover:underline font-medium text-left"
                         >
                           {r.event_meeting_name}
                         </button>
@@ -163,8 +162,7 @@ const PointsTracker: React.FC = () => {
                       <td role="cell" data-label="Hotel Flag" className="px-3 py-2 text-gray-700">{r.hotel_flag || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{pointsAmountLabel(r)}</td>
                       <td role="cell" data-label="Status" className="px-3 py-2">
-                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${statuses[r.status].badge}`}
-                          style={r.status === 'received' ? { backgroundColor: STAGE_COLOR.paid } : undefined}>
+                        <span className="inline-flex px-2 py-0.5 text-xs font-semibold text-gray-700">
                           {statuses[r.status].label}
                         </span>
                       </td>

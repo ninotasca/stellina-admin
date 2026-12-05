@@ -19,13 +19,14 @@ const badgeTones: Record<BookingStatus, string> = {
   lost: 'border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200',
 };
 
-export function BookingStatusSelect({ value, onChange, variant = 'field', align = 'end', disabled = false, trailingAction }: {
+export function BookingStatusSelect({ value, onChange, variant = 'field', align = 'end', disabled = false, trailingAction, previewStatusColors = false }: {
   value: BookingStatus;
   onChange: (value: BookingStatus) => void;
   variant?: 'field' | 'badge';
   align?: 'start' | 'end';
   disabled?: boolean;
   trailingAction?: ReactNode;
+  previewStatusColors?: boolean;
 }) {
   const isBadge = variant === 'badge';
   const [open, setOpen] = useState(false);
@@ -59,11 +60,11 @@ export function BookingStatusSelect({ value, onChange, variant = 'field', align 
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         className={isBadge
-          ? `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${badgeTones[value]}`
+          ? `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${previewStatusColors ? badgeTones[value] : 'border-gray-300 bg-white text-gray-700'}`
           : 'w-full max-w-xs flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-md bg-white hover:bg-gray-50 text-sm'}
       >
         <span className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: current.color }} />
+          {previewStatusColors && <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: current.color }} />}
           <span className={isBadge ? 'whitespace-nowrap' : 'font-medium text-gray-900'}>{current.label}</span>
         </span>
         <svg aria-hidden="true" className={isBadge ? 'h-3.5 w-3.5' : 'w-4 h-4 text-gray-500'} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -82,7 +83,7 @@ export function BookingStatusSelect({ value, onChange, variant = 'field', align 
                 onClick={() => { setOpen(false); triggerRef.current?.focus(); onChange(opt.value); }}
                 className={`w-full flex items-start gap-2 px-3 py-2 text-left hover:bg-gray-50 ${value === opt.value ? 'bg-gray-50' : ''}`}
               >
-                <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ background: opt.color }} />
+                {previewStatusColors && <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ background: opt.color }} />}
                 <span className="flex-1">
                   <span className="block text-sm font-medium text-gray-900">{opt.label}</span>
                   <span className="block text-[11px] text-gray-500">{opt.description}</span>

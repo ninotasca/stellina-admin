@@ -107,9 +107,8 @@ export function CardNotesDisclosure({ notes, children }: {
 
   const button = <button type="button"
     ref={trigger}
-    className={`relative inline-grid h-12 w-12 shrink-0 place-items-center rounded-lg border ${hasNotes
-      ? 'border-blue-200 bg-blue-100 text-blue-800 hover:bg-blue-200 aria-expanded:bg-blue-200 dark:border-blue-800 dark:bg-blue-900 dark:text-blue-100 dark:hover:bg-blue-800 dark:aria-expanded:bg-blue-800'
-      : 'border-blue-100 bg-blue-50 text-blue-700 hover:bg-blue-100 aria-expanded:bg-blue-100 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900 dark:aria-expanded:bg-blue-900'}`}
+    className="ta-comment-button relative inline-grid h-12 w-12 shrink-0 place-items-center rounded-lg border"
+    data-empty={hasNotes ? undefined : true}
     aria-label={hasNotes ? `${notes.label} (${notes.count})` : notes.label}
     title={notes.label} aria-expanded={open} aria-controls={notesId} onClick={event => {
       if (open) close()

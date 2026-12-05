@@ -131,7 +131,7 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
       {deleteError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{deleteError}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="ta-control" disabled={deleting} onClick={() => setConfirmingDelete(false)}>Cancel</button>
-        <button type="submit" className="ta-primary !bg-red-700 hover:!bg-red-800"
+        <button type="submit" className="ta-primary ta-danger text-white !bg-red-700 hover:!bg-red-800"
           disabled={confirmation !== 'DELETE ME' || deleting}>{deleting ? 'Deleting…' : 'Delete Booking Permanently'}</button>
       </div>
     </form>

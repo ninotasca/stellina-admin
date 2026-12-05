@@ -195,7 +195,7 @@ export default function PipelineBookingDesignLab() {
     <section aria-label="Pipeline booking preview" className="space-y-4">
       <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-gray-200 pb-4 sm:items-center">
         <h2 className="min-w-0 break-words text-3xl font-bold leading-tight sm:text-4xl">{intake.meeting}</h2>
-        <BookingStatusSelect value={status} onChange={changeBookingStatus} variant="badge" />
+        <BookingStatusSelect previewStatusColors value={status} onChange={changeBookingStatus} variant="badge" />
       </header>
       <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="grid min-w-0 gap-4 md:sticky md:top-24">

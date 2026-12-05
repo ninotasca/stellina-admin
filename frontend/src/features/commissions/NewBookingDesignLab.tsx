@@ -161,7 +161,7 @@ function ConceptPreview({ mode, draft, onChange, onSave }: {
   const fields: Record<Field, ReactNode> = {
     status: <div className="ta-field">
       <span>{fieldLabels.status}</span>
-      <BookingStatusSelect value={draft.status} onChange={status => update('status', status)} />
+      <BookingStatusSelect previewStatusColors value={draft.status} onChange={status => update('status', status)} />
     </div>,
     company: <div className="ta-field">
       <label htmlFor={`${id}-company`}>{fieldLabels.company} <span aria-hidden="true">*</span></label>

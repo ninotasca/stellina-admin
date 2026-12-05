@@ -191,6 +191,9 @@ async function run() {
     ...data[1], id: 'review', meeting_name: 'Undated booking', arrival_date: null, depart_date: null, line_items: [],
   }, {
     ...data[1], id: 'completed', meeting_name: 'Completed booking', arrival_date: dateInDays(-12), depart_date: dateInDays(-10),
+    line_items: (['hotel', 'dmc', 'air', 'cruise', 'other'] as const).map(line_type => ({
+      ...data[1].line_items[0], id: `completed-${line_type}`, line_type,
+    })),
   }]
   await render('/commissions/list', 'Pipeline prospect')
   commissionApi.listEvents = async () => data
@@ -198,15 +201,24 @@ async function run() {
   const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
   const activeLifecycleView = () => lifecycleFilters.querySelector('button[aria-pressed="true"]')?.textContent?.trim()
   const lifecycleViewLabels = () => [...lifecycleFilters.querySelectorAll('button')].map(button => button.textContent?.trim()).join(',')
-  check(lifecycleViewLabels() === 'Priority Bookings,In Pipeline,Awaiting Payment,Needs Invoice,Operating',
+  check(lifecycleViewLabels() === 'All,Priority Bookings,In Pipeline,Awaiting Payment,Needs Invoice,Operating',
     'The priority lifecycle views must appear in the requested order')
   const dividerGroup = findButton('Priority Bookings', lifecycleFilters)?.nextElementSibling
   check(dividerGroup?.firstElementChild?.textContent === '|' && dividerGroup.firstElementChild.getAttribute('aria-hidden') === 'true' &&
     findButton('In Pipeline', dividerGroup), 'A decorative divider should separate Priority Bookings from the individual views')
-  check(activeLifecycleView() === 'Priority Bookings' &&
+  check(activeLifecycleView() === 'Priority Bookings' && findButton('All', lifecycleFilters)?.getAttribute('aria-pressed') === 'false' &&
     ['Pipeline prospect', 'Awaiting invoice payment', 'Recently ended', 'Ends today', 'Undated booking'].every(hasBooking) &&
     ['Completed booking', 'Upcoming retreat', 'Later retreat'].every(name => !hasBooking(name)),
     'Priority Bookings should start selected and include all five priority stages')
+  click('All', lifecycleFilters)
+  check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Pipeline prospect'),
+    'All must show bookings from every lifecycle stage')
+  const allLineIcons = [...(findButton('Completed booking')?.closest('tr')?.querySelectorAll('[data-line-type]') ?? [])]
+  check(allLineIcons.map(icon => icon.getAttribute('title')).join(',') === 'Hotel,DMC,Air,Cruise,Other' &&
+    allLineIcons.every((icon, index) => icon.querySelector('svg') && icon.getAttribute('aria-label') === icon.getAttribute('title') &&
+      icon.getBoundingClientRect().top === allLineIcons[0].getBoundingClientRect().top &&
+      (!index || icon.getBoundingClientRect().left >= allLineIcons[index - 1].getBoundingClientRect().right)),
+    'All five line categories should fit in one labeled icon row')
   click('In Pipeline', lifecycleFilters)
   click('In Pipeline', lifecycleFilters)
   check(activeLifecycleView() === 'In Pipeline' && hasBooking('Pipeline prospect') && !hasBooking('Recently ended') &&
@@ -220,17 +232,27 @@ async function run() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(bookingSearch, value)
     bookingSearch.dispatchEvent(new Event('input', { bubbles: true }))
   })
+  editBookingSearch('booking')
+  check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Undated booking'),
+    'A new search must start across all bookings, including records outside Priority Bookings')
+  click('Priority Bookings', lifecycleFilters)
+  check(bookingSearch.value === 'booking' && hasBooking('Undated booking') && !hasBooking('Completed booking'),
+    'Priority Bookings must narrow the existing search results')
+  click('All', lifecycleFilters)
+  check(bookingSearch.value === 'booking' && hasBooking('Completed booking'),
+    'All must expand the search results across lifecycle stages')
   editBookingSearch('Recently ended')
-  check(lifecycleViewLabels() === 'Priority Bookings,Needs Invoice' && hasBooking('Recently ended'),
-    'Show only lifecycle views with a booking under the current search')
+  await tick()
+  check(lifecycleViewLabels() === 'All,Priority Bookings,Needs Invoice' && hasBooking('Recently ended'),
+    'Show only matching lifecycle shortcuts alongside All')
   click('Needs Invoice', lifecycleFilters)
-  check(bookingSearch.value === 'Recently ended', 'Changing lifecycle views must preserve search')
+  check(bookingSearch.value === 'Recently ended' && activeLifecycleView() === 'Needs Invoice', 'Changing views must preserve search')
   editBookingSearch('Undated booking')
-  check(lifecycleViewLabels() === 'Priority Bookings' && !lifecycleFilters.textContent?.includes('|'),
-    'Needs Review alone should keep Priority Bookings available without a shortcut or divider')
+  check(lifecycleViewLabels() === 'All,Priority Bookings' && !lifecycleFilters.textContent?.includes('|'),
+    'Needs Attention alone should keep Priority Bookings available without a divider')
   editBookingSearch('Completed booking')
-  check(lifecycleViewLabels() === '' && findButton('Advanced filters'),
-    'Hide all lifecycle views when no priority stage matches and keep Advanced available')
+  check(lifecycleViewLabels() === 'All' && findButton('Advanced filters'),
+    'All stays available when there are no matches in the priority stages')
   editBookingSearch('')
   await tick()
   click('Priority Bookings', lifecycleFilters)
@@ -238,7 +260,7 @@ async function run() {
   const lifecycleDropdown = [...document.querySelectorAll<HTMLDetailsElement>('[aria-label="Advanced filter options"] details')].find(control =>
     control.querySelector('summary span')?.textContent === 'Booking Lifecycle')
   check(lifecycleDropdown && lifecycleDropdown.querySelectorAll('input[type="checkbox"]').length === 10 &&
-    checkedOptions(lifecycleDropdown) === 'Awaiting Payment,Needs Invoice,Operating,In Pipeline,Needs Review',
+    checkedOptions(lifecycleDropdown) === 'Awaiting Payment,Needs Invoice,Operating,In Pipeline,Needs Attention',
     'Advanced must keep all lifecycle stages available and reflect the current priority view')
   flushSync(() => lifecycleDropdown.querySelector('summary')!.click())
   click('Select no Booking Lifecycle', lifecycleDropdown)
@@ -254,14 +276,14 @@ async function run() {
   selectLifecycleOption('Coming Soon')
   selectLifecycleOption('Booked')
   check(hasBooking('Upcoming retreat') && hasBooking('Later retreat'), 'Booked must still include Coming Soon')
-  selectLifecycleOption('Needs Review')
+  selectLifecycleOption('Needs Attention')
   check(hasBooking('Upcoming retreat') && hasBooking('Undated booking'), 'Advanced lifecycle checkboxes must support custom combinations')
   click('Clear filters')
   check(activeLifecycleView() === 'Priority Bookings' && !hasBooking('Completed booking') && hasBooking('Ends today'),
     'Clear filters must restore Priority Bookings')
   if (!lifecycleDropdown.open) flushSync(() => lifecycleDropdown.querySelector('summary')!.click())
   click('Select all Booking Lifecycle', lifecycleDropdown)
-  check(hasBooking('Completed booking') && hasBooking('Undated booking'), 'Advanced All should show completed and other non-priority bookings')
+  check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Undated booking'), 'Advanced All should show completed and other non-priority bookings')
   click('Advanced filters')
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
     'Company Name,Meeting Name,Status,Start,Location,Lines,Total', 'Bookings columns are out of order')
@@ -287,35 +309,31 @@ async function run() {
   const linesCell = springRow.querySelector('[data-label="Lines"]')
   check([...linesCell!.querySelectorAll('[data-line-type]')].map(badge => badge.getAttribute('data-line-type')).join() === 'hotel,dmc',
     'Bookings list badges should put Hotel before DMC even when the response sends DMC first')
-  const dateLifecycleDot = findButton('Upcoming retreat')?.closest('tr')?.querySelector<HTMLElement>('[data-label="Company Name"] [role="img"]')
-  const pipelineLifecycleDot = findButton('Pipeline prospect')?.closest('tr')?.querySelector<HTMLElement>('[data-label="Company Name"] [role="img"]')
-  const lifecycleQuickFilter = findButton('In Pipeline', lifecycleFilters)
-    ?.querySelector<HTMLElement>('.ta-chip-swatches span')
-  check(!springRow.querySelector('[data-label="Payment"]') && dateLifecycleDot?.getAttribute('aria-label') === 'Coming Soon' &&
-    dateLifecycleDot.textContent === '' && lifecycleQuickFilter && pipelineLifecycleDot?.style.backgroundColor === lifecycleQuickFilter.style.backgroundColor &&
-    dateLifecycleDot.getBoundingClientRect().right < dateLifecycleDot.nextElementSibling!.getBoundingClientRect().left,
-    'The Booking row should show only a lifecycle-colored dot before the company and omit Payment')
-  const attentionFixtures = [['Recently ended', '#dc2626'], ['Awaiting invoice payment', '#3b82f6'], ['Undated booking', '#7f1538']] as const
-  const attentionRows = attentionFixtures.map(([name, color]) => {
-    const row = findButton(name)?.closest('tr')
-    check(row?.style.getPropertyValue('--ta-booking-attention-color') === color, `Missing lifecycle tint for ${name}`)
-    return row!
+  const lifecycleLabel = (name: string) => findButton(name)?.closest('tr')?.querySelector<HTMLElement>(
+    '[data-label="Company Name"] .ta-lifecycle-label')
+  check(!springRow.querySelector('[data-label="Payment"]') &&
+    lifecycleLabel('Upcoming retreat')?.textContent === 'Coming Soon' &&
+    !lifecycleLabel('Pipeline prospect')?.hasAttribute('data-exception'),
+    'Routine booking stages must remain readable in neutral text')
+  const attentionStages = [['Recently ended', 'Needs Invoice'], ['Awaiting invoice payment', 'Awaiting Payment'],
+    ['Undated booking', 'Needs Attention']]
+  const attentionChips = attentionStages.map(([name, label]) => {
+    const chip = lifecycleLabel(name)
+    check(chip?.textContent === label && chip.hasAttribute('data-exception'), `Missing exception chip for ${name}`)
+    return chip!
   })
-  const attentionBackgrounds = attentionRows.map(row => getComputedStyle(row).backgroundColor)
-  check(new Set(attentionBackgrounds).size === attentionRows.length && !findButton('Upcoming retreat')?.closest('[data-attention]'),
-    'Only bookings that need attention should get distinct row backgrounds')
+  const attentionColors = attentionChips.map(chip => getComputedStyle(chip).backgroundColor)
+  check(new Set(attentionColors).size === 3 &&
+    new Set(attentionChips.map(chip => getComputedStyle(chip.closest('tr')!).backgroundColor)).size === 1,
+    'Exception chips need distinct fills on neutral rows')
   const hotelBadge = linesCell?.querySelector('[data-line-type="hotel"]')
   const dmcBadge = linesCell?.querySelector('[data-line-type="dmc"]')
-  check(hotelBadge && dmcBadge && linesCell?.textContent?.trim() === 'hoteldmc' &&
-    dmcBadge.getBoundingClientRect().top >= hotelBadge.getBoundingClientRect().bottom,
-    'Lines should stack the hotel and DMC badges with no count')
-  function checkCompactBadges() {
-    check([hotelBadge!, dmcBadge!].every(badge => {
-      const style = getComputedStyle(badge)
-      return style.whiteSpace === 'nowrap' && Number.parseFloat(style.fontSize) <= 10
-    }), 'Booking line badges must use compact text on a single line')
-  }
-  checkCompactBadges()
+  check(hotelBadge?.getAttribute('aria-label') === 'Hotel' && hotelBadge.getAttribute('title') === 'Hotel' &&
+    dmcBadge?.getAttribute('aria-label') === 'DMC' && dmcBadge.getAttribute('title') === 'DMC' &&
+    hotelBadge.querySelector('svg') && dmcBadge.querySelector('svg') && !linesCell?.textContent?.trim() &&
+    dmcBadge.getBoundingClientRect().top === hotelBadge.getBoundingClientRect().top &&
+    dmcBadge.getBoundingClientRect().left >= hotelBadge.getBoundingClientRect().right,
+    'Booking line types should be labeled icons side by side')
   const singleLineCells = ['Status', 'Start'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
   check(singleLineCells.every(cell => cell.getBoundingClientRect().width === 112 &&
     getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'), 'Booking status and date columns must have fixed widths and stay on one line')
@@ -328,7 +346,7 @@ async function run() {
     sortedStartDates.length > 1 && sortedStartDates.every((date, index) => index === 0 || sortedStartDates[index - 1] >= date),
     'Start should sort chronologically')
   click('Company Name')
-  check(document.querySelector('tbody tr [data-label="Company Name"]')?.textContent === 'Northstar Labs', 'Company Name did not sort')
+  check(document.querySelector('tbody tr [data-label="Company Name"] a')?.textContent === 'Northstar Labs', 'Company Name did not sort')
   const bookingDisclosure = findButton('Expand lines for Spring summit', springRow)
   check(bookingDisclosure && bookingDisclosure.closest('td') === springRow.lastElementChild, 'The disclosure must be after Total')
   const singleLineRow = findButton('Fall summit')!.closest('tr')!
@@ -354,10 +372,10 @@ async function run() {
       'Vendor,Line Type,Revenue,Commission Rate,Commission,Payment',
     'Expanded booking details must have one unsortable header row')
   const lightDetailHeader = getComputedStyle(details.tHead).backgroundColor
-  check(lightDetailHeader === 'rgb(219, 234, 254)' && lightDetailHeader !== getComputedStyle(firstDetail).backgroundColor,
+  check(lightDetailHeader !== getComputedStyle(firstDetail).backgroundColor,
     'The detail header must have a distinct tint')
   click('Use dark theme')
-  check(attentionRows.every((row, index) => getComputedStyle(row).backgroundColor !== attentionBackgrounds[index]),
+  check(attentionChips.every((chip, index) => getComputedStyle(chip).backgroundColor !== attentionColors[index]),
     'Booking attention colors must adapt to dark mode')
   check(getComputedStyle(details.tHead).backgroundColor !== lightDetailHeader &&
     getComputedStyle(details.tHead).backgroundColor !== getComputedStyle(firstDetail).backgroundColor,
@@ -366,8 +384,8 @@ async function run() {
   const detailOffsets = (row: HTMLTableRowElement) => [...row.cells].map(cell => cell.getBoundingClientRect().left).join(',')
   check(detailOffsets(details.tHead.rows[0]) === detailOffsets(firstDetail) &&
     detailOffsets(firstDetail) === detailOffsets(secondDetail), 'Expanded booking detail columns must align')
-  check(getComputedStyle(firstDetail!.querySelector('[data-line-type="hotel"]')!).fontSize === getComputedStyle(hotelBadge!).fontSize &&
-    firstDetail!.querySelector('td:last-child span.bg-blue-100')?.textContent === 'Invoiced',
+  check(firstDetail!.querySelector('[data-line-type="hotel"]')?.textContent === 'hotel' &&
+    firstDetail!.cells[5].textContent?.trim() === 'Invoiced',
     'Expanded booking lines must reuse the compact type and payment badges')
   const runningRow = findButton('Ends today')!.closest('tr')!
   click('Expand lines for Ends today', runningRow)
@@ -389,15 +407,15 @@ async function run() {
     getComputedStyle(reopenedDetails.tHead!).display === 'table-header-group',
     'The narrow booking detail table must scroll within the row and keep its header')
   check(visibleResultColumns(springRow) === 'Meeting Name,Status,Start' && bookingMeetingButton.checkVisibility() &&
-    springRow.querySelector('[data-label="Meeting Name"] [role="img"]')?.checkVisibility() && !grandTotal?.checkVisibility(),
+    springRow.querySelector('[data-label="Meeting Name"] .ta-lifecycle-label')?.checkVisibility() && !grandTotal?.checkVisibility(),
     'Mobile bookings must keep the meeting action, lifecycle marker, status and start date')
   check(singleLineCells.every(cell => getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'),
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
   check(!springRow.nextElementSibling?.matches('.ta-booking-detail'), 'The trailing booking chevron did not collapse the row')
   const narrowViewCount = lifecycleFilters.querySelectorAll('button').length
-  check((narrowViewCount === 0 || findButton('Priority Bookings', lifecycleFilters)) && !findButton('Operating', lifecycleFilters) &&
-    lifecycleFilters.textContent?.includes('|') === (narrowViewCount > 1),
+  check((narrowViewCount === 0 || findButton('All', lifecycleFilters)) && !findButton('Operating', lifecycleFilters) &&
+    lifecycleFilters.textContent?.includes('|') === (narrowViewCount > 2),
     'Move shortcuts that no longer fit into Advanced and omit a stranded divider')
   click('Advanced filters')
   const bookingAdvanced = document.querySelector('[aria-label="Advanced filter options"]')!
@@ -478,15 +496,33 @@ async function run() {
   commissionApi.listEvents = async () => data
   await fit(1440)
   const filterArea = document.querySelector('[aria-label="Commission filters"]')!
+  const chartPanel = document.querySelector('section[aria-labelledby="commission-chart-title"]')!
+  const annualSnapshot = () => document.querySelector('[aria-label$=" annual snapshot"]')!
+  const snapshotAmounts = (title: string) => [...annualSnapshot().querySelectorAll(`[aria-label="${title}"] dd`)]
+    .map(amount => amount.textContent).join(',')
+  check(chartPanel.contains(filterArea) && annualSnapshot().nextElementSibling === chartPanel &&
+    [...annualSnapshot().querySelectorAll('h2')].map(heading => heading.textContent).join(',') ===
+      `${year},${year + 1},${year + 2}`,
+    'The annual snapshot must come first with the filters inside the chart panel')
+  const snapshotCard = annualSnapshot().querySelector(`[aria-label="${year} Commission"]`)!
+  const snapshotHeading = snapshotCard.querySelector('h2')!
+  const snapshotRows = [...snapshotCard.querySelectorAll('dl > div')]
+  check(snapshotRows.map(row => row.querySelector('dt')?.textContent).join(',') === 'Definite,Pipeline,Total' &&
+    snapshotRows.every((row, index) => !index || row.getBoundingClientRect().top > snapshotRows[index - 1].getBoundingClientRect().top) &&
+    snapshotHeading.getBoundingClientRect().right < snapshotRows[0].getBoundingClientRect().left &&
+    parseFloat(getComputedStyle(snapshotRows[2].querySelector('dd')!).fontSize) >
+      parseFloat(getComputedStyle(snapshotRows[0].querySelector('dd')!).fontSize),
+    'Snapshot cards should show the year on the left and emphasize Total among the stacked amounts on the right')
   const icon = filterArea.querySelector('[data-quick-filter-icon]')
   check(icon?.getAttribute('aria-hidden') === 'true' && !icon.hasAttribute('tabindex'), 'FUX-FLT-003: the leading funnel must be decorative')
   check([...filterArea.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'Tracked,Paid,Invoiced,In Pipeline' &&
     findButton('Tracked', filterArea)?.getAttribute('aria-pressed') === 'true',
     'Tracked should be selected first and the empty Booked shortcut should be hidden')
-  check(!filterArea.querySelector('details'), 'Year must be tucked under Advanced Filters on desktop')
-  click('Advanced filters', filterArea)
-  const advanced = filterArea.querySelector('[aria-label="Advanced filter options"]')!
-  const yearControl = advanced.querySelector('details')!
+  const yearControl = filterArea.querySelector<HTMLDetailsElement>('.ta-multi-quick')!
+  check(yearControl?.checkVisibility() && yearControl.previousElementSibling?.textContent === '|' &&
+    yearControl.previousElementSibling.getAttribute('aria-hidden') === 'true' &&
+    yearControl.parentElement?.previousElementSibling?.getAttribute('aria-label') === 'Filters in bar',
+    'Year should appear after the quick filters and decorative divider on desktop')
   check(checkedOptions(yearControl) === expectedYears &&
     yearControl.querySelector('summary strong')?.textContent === `${year}, ${year + 2}, ${year + 4}`,
     'The year dropdown must check and display the exact default years')
@@ -506,13 +542,25 @@ async function run() {
     .some(tickLabel => tickLabel.textContent === String(year + 2)), 'Unchecking an individual future year must update both the chart and table')
   toggleYear(String(year + 4))
   await tick()
-  check(periodLabels() === String(year), 'Deselecting both future years should leave the current year')
+  const groupingControl = () => document.querySelector<HTMLSelectElement>('[aria-label="Chart grouping controls"] label:nth-child(2) select')?.value
+  check(groupingControl() === 'quarter' && periodLabels() === [1, 2, 3, 4].map(quarter => `${year}-Q${quarter}`).join(','),
+    'Narrowing the selection to one year must group both the chart and breakdown by quarter')
+  select('Period', 'year')
+  check(groupingControl() === 'year' && periodLabels() === String(year), 'A single year must still allow manual annual grouping')
+  if (!yearControl.open) yearControl.querySelector('summary')?.click()
   toggleYear(String(year + 2))
+  check(groupingControl() === 'year', 'Adding a year should keep the manual grouping')
+  toggleYear(String(year + 2))
+  check(groupingControl() === 'quarter', 'Narrowing to one year again should restore quarterly grouping')
+  toggleYear(String(year + 2))
+  select('Period', 'year')
   const pipelineRow = [...document.querySelectorAll('tbody > tr')].find(row => row.querySelector('[data-label="Period"]')?.firstChild?.textContent === String(year + 2))
   check(pipelineRow?.querySelector('[data-label="Tentative"]')?.textContent === '$1,250' &&
     pipelineRow.querySelector('[data-label="Other"]')?.textContent === '—', 'Pipeline and Other double-counted a tentative commission')
-  check([...advanced.querySelectorAll('summary > span')].map(node => node.textContent).join(',') === 'Year,Deal Stage,Line Type',
-    'The year, stage, and line type filters must all be in Advanced')
+  click('Advanced filters', filterArea)
+  const advanced = filterArea.querySelector('[aria-label="Advanced filter options"]')!
+  check([...advanced.querySelectorAll('summary > span')].map(node => node.textContent).join(',') === 'Deal Stage,Line Type',
+    'Advanced should contain Deal Stage and Line Type on desktop')
   check(advanced.textContent?.includes('On Hold'), 'Deal Stage omitted individual statuses')
   click('Clear filters', advanced)
   check(checkedOptions(yearControl) === expectedYears, 'Clear did not restore the exact default years')
@@ -521,11 +569,8 @@ async function run() {
   for (let i = 0; i < 20 && legend().length === 0; i++) await tick()
   check(legend().map(node => node.textContent).join(',') === 'Paid,Invoiced,Tentative',
     'Chart legend must keep the stack order and omit stages without plotted data')
-  for (const item of legend()) {
-    const chip = findButton(item.textContent === 'Tentative' ? 'In Pipeline' : item.textContent || '', filterArea)
-    check([...chip?.querySelectorAll<HTMLElement>('.ta-chip-swatches > span') ?? []]
-      .some(swatch => swatch.style.backgroundColor === item.style.color), 'Quick-filter and chart colors do not match')
-  }
+  check(!filterArea.querySelector('.ta-chip-swatches') && legend().every(item => item.style.color),
+    'Chart categories should keep their colors while filter controls use a common selection style')
   click('Paid', filterArea)
   await tick()
   check(legend().map(node => node.textContent).join(',') === 'Paid' && periodLabels() === `${year},${year + 2},${year + 4}`,
@@ -598,13 +643,16 @@ async function run() {
   const firstPeriod = document.querySelector('tbody th')?.textContent
   check(firstPeriod?.includes(`${year + 4}-Q4`), 'Manual quarter view did not preserve chronological sorting')
   const estimatedBooking = { ...data[0], id: 'estimate-only', meeting_name: 'Estimate-only retreat', booking_status: 'prospect' as const,
-    arrival_date: `${year + 1}-11-29`, depart_date: `${year + 1}-12-02`, estimated_commission: '3000', line_items: [] }
+    booked_at: null, created_at: `${year}-06-01T12:00:00Z`, arrival_date: `${year + 1}-11-29`, depart_date: `${year + 1}-12-02`, estimated_commission: '3000', line_items: [] }
   commissionApi.listEvents = async () => [estimatedBooking, {
     ...estimatedBooking, id: 'estimate-and-actual', meeting_name: 'Retreat with actual commission', estimated_commission: '9500',
     line_items: [{ ...data[0].line_items[0], id: 'actual-commission', arrival_date: estimatedBooking.arrival_date,
-      depart_date: estimatedBooking.depart_date, payment_status: 'upcoming', commission_amount: '1800' }],
+      depart_date: estimatedBooking.depart_date, payment_status: 'upcoming', commission_amount: '1800',
+      total_contract_value: '17000' }],
   }]
   await render('/commissions?test=estimate', '$4,800')
+  check(snapshotAmounts(`${year + 1} Commission`) === '$0,$4,800,$4,800',
+    'Pipeline estimates and actual amounts must count in the meeting year')
   const forecastTotal = () => document.querySelector('tfoot [data-label="Prospect"]')?.textContent
   check(forecastTotal() === '$4,800' && legend().some(node => node.textContent === 'Prospect'),
     'A prospect estimate should chart and roll up under Prospect only when there is no actual commission')
@@ -613,24 +661,59 @@ async function run() {
   check(estimateDetail?.textContent?.includes('Estimate') && estimateDetail.querySelector('[data-label="Prospect"]')?.textContent === '$3,000' &&
     findButton('Retreat with actual commission')?.closest('tr')?.querySelector('[data-label="Prospect"]')?.textContent === '$1,800',
     'The breakdown should label estimates and report actual commission without double counting')
-  select('Chart measure', 'contractValue')
-  check(document.querySelector('main h2')?.textContent?.startsWith('Total Contract Value by') && !legend().length &&
-    forecastTotal() === '$4,800', 'Contract value must ignore commission estimates and keep the commission breakdown intact')
-  select('Chart measure', 'revenue')
+  const checkMeasure = (label: string, expected: string) => {
+    const detail = findButton('Retreat with actual commission')?.closest('tr')
+    check(document.querySelector('#commission-chart-title')?.textContent?.startsWith(`${label} by`) &&
+      legend().some(node => node.textContent === 'Prospect') &&
+      annualSnapshot().getAttribute('aria-label') === `${label} annual snapshot` &&
+      snapshotAmounts(`${year + 1} Commission`) === `$0,${expected},${expected}` &&
+      forecastTotal() === expected && detail?.querySelector('[data-label="Prospect"]')?.textContent === expected &&
+      !findButton('Estimate-only retreat'), `${label} must drive the chart, cards, breakdown and expanded detail without commission estimates`)
+  }
+  select('Page measure', 'contractValue')
   await tick()
-  check(document.querySelector('main h2')?.textContent?.startsWith('Commissionable Revenue by') &&
-    legend().some(node => node.textContent === 'Prospect'), 'Commissionable revenue must plot stored line revenue')
-  select('Chart measure', 'commission')
+  checkMeasure('Total Contract Value', '$17,000')
+  select('Page measure', 'revenue')
+  await tick()
+  checkMeasure('Commissionable Revenue', '$12,500')
+  select('Page measure', 'commission')
+  check(forecastTotal() === '$4,800' && findButton('Estimate-only retreat'), 'Switching back to Commission must restore commission estimates')
+  select('Period', 'quarter')
+  for (const [value, label, expected] of [
+    ['commission', 'Commission', '$4,800'],
+    ['contractValue', 'Total Contract Value', '$17,000'],
+    ['revenue', 'Commissionable Revenue', '$12,500'],
+  ]) {
+    select('Page measure', value)
+    await tick()
+    const heading = document.querySelector('#commission-chart-title')?.textContent
+    check(heading?.startsWith(`${label} by`) && heading.endsWith('/ Quarter') &&
+      snapshotAmounts(`${year + 1} Commission`) === `$0,${expected},${expected}` && forecastTotal() === expected,
+      `${label} should use the same measure in the chart, snapshots, and quarterly breakdown`)
+  }
+  select('Page measure', 'commission')
   select('Group Bookings By', 'paid_date')
   check(!legend().some(node => node.textContent === 'Prospect'), 'Planning estimates should not appear under paid dates')
   await fit(1440)
+  commissionApi.listEvents = async () => [year + 2, year + 3, year + 4].map((meetingYear, index) => ({
+    ...estimatedBooking, id: `future-pipeline-${meetingYear}`, meeting_name: `Future pipeline ${meetingYear}`,
+    created_at: `${index === 2 ? year - 1 : year}-06-01T12:00:00Z`,
+    arrival_date: `${meetingYear}-02-12`, depart_date: `${meetingYear}-02-14`,
+    estimated_commission: String(1000 * (index + 1)),
+  }))
+  await render('/commissions?test=future-pipeline-commission', 'Period breakdown')
+  check(snapshotAmounts(`${year} Commission`) === '$0,$0,$0' && snapshotAmounts(`${year + 1} Commission`) === '$0,$0,$0' &&
+    snapshotAmounts(`${year + 2} Commission`) === '$0,$1,000,$1,000',
+    'Snapshots must include pipeline in the second future year and stop there')
   const stackStages = [
     ['Prospect', 'prospect', 'upcoming'], ['Tentative', 'tentative', 'upcoming'], ['Booked', 'definite', 'upcoming'],
     ['Invoiced', 'definite', 'invoiced'], ['Paid', 'definite', 'paid'],
   ] as const
   commissionApi.listEvents = async () => [year, year + 1].flatMap(y => stackStages.map(([stage, booking_status, payment_status], index) => ({
     ...data[0], id: `stack-${y}-${index}`, meeting_name: `Stack ${stage}`, booking_status,
-    line_items: [{ ...data[0].line_items[0], id: `stack-line-${y}-${index}`, arrival_date: `${y}-02-12`, payment_status }],
+    depart_date: `${y}-02-14`,
+    line_items: [{ ...data[0].line_items[0], id: `stack-line-${y}-${index}`, arrival_date: `${y}-02-12`,
+      depart_date: index === 0 ? null : `${y}-02-14`, payment_status }],
   })))
   const matchMedia = window.matchMedia.bind(window)
   window.matchMedia = query => {
@@ -657,11 +740,38 @@ async function run() {
     .join(','))
   check(stackOrders.length === 2 && stackOrders.every(order => order === expectedStack),
     `Each period bar must stack the five stages from Paid to Prospect. Found: ${stackOrders.join(' | ')}`)
+  check(snapshotAmounts(`${year} Commission`) === '$3,750,$2,500,$6,250' &&
+    snapshotAmounts(`${year + 1} Commission`) === '$3,750,$2,500,$6,250' &&
+    snapshotAmounts(`${year + 2} Commission`) === '$0,$0,$0',
+    'Commission snapshots must use meeting end dates and separate Definite, Pipeline, and Total')
+  click('Paid', document.querySelector('[aria-label="Commission filters"]')!)
+  check(snapshotAmounts(`${year + 1} Commission`) === '$3,750,$2,500,$6,250', 'Chart filters must leave the annual snapshot totals intact')
+  click('Tracked', document.querySelector('[aria-label="Commission filters"]')!)
   const breakdown = document.querySelector('table')!
   check([...breakdown.querySelectorAll('thead th button')].map(header => header.textContent).join(',') === `Period,${expectedStack},Other,Total` &&
     [...breakdown.querySelectorAll('tbody tr, tfoot tr')].every(row => [...row.querySelectorAll('td[data-label]')]
       .map(cell => cell.getAttribute('data-label')).join(',') === `${expectedStack},Other,Total`),
     'The breakdown header, period rows and footer must use the same stage order as the chart')
+  const checkCommissionColors = () => {
+    const stages = expectedStack.split(',')
+    const periodAmounts = stages.map(stage => breakdown.querySelector<HTMLElement>(`tfoot [data-label="${stage}"] span`)!)
+    const snapshot = annualSnapshot().querySelector(`[aria-label="${year} Commission"]`)!
+    const amounts = [...snapshot.querySelectorAll('dd')]
+    const colors = periodAmounts.map(amount => getComputedStyle(amount).color)
+    check(new Set(colors).size === stages.length &&
+      periodAmounts.every((amount, index) => amount.style.color.startsWith('color-mix') && legend()[index]?.style.color),
+      'Period amounts should use distinct colors for chart stages')
+    check(amounts.map(amount => getComputedStyle(amount).color).join('|') === [colors[2], colors[3], colors[0]].join('|'),
+      'Definite, Pipeline, and Total must use Booked, Tentative, and Paid colors')
+    check([...snapshot.querySelectorAll('dt')].every(label => !label.hasAttribute('style')) &&
+      [...breakdown.querySelectorAll('thead th button')].every(label => !label.hasAttribute('style')),
+      'Snapshot and period labels must stay neutral')
+    return colors.join('|')
+  }
+  const lightAmountColors = checkCommissionColors()
+  click('Use dark theme')
+  check(checkCommissionColors() !== lightAmountColors, 'Dollar colors should adapt for readability in dark mode')
+  click('Use light theme')
   commissionApi.listEvents = async () => [{
     ...data[0], arrival_date: dateInDays(-40), depart_date: dateInDays(-35), line_items: [{
       ...data[0].line_items[0], resort_hotel: 'Fixture hotel', company_name: 'Fixture hotel vendor',
@@ -692,14 +802,11 @@ async function run() {
     findButton('Priority Invoices', invoiceFilters)?.getAttribute('aria-pressed') === 'true' &&
     invoiceRows().length === 3 && invoiceRows().some(row => row.querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days'),
     'Invoice Tracker must default to Awaiting Payment and Needs Invoice')
-  const invoiceDot = (name: string) => invoiceRows().find(row => row.textContent?.includes(name))
-    ?.querySelector<HTMLElement>('[data-label="Who owes you"] [role="img"]')
-  const awaitingDot = invoiceDot('Future meeting with invoice')
-  const awaitingSwatch = findButton('Awaiting Payment', invoiceFilters)?.querySelector<HTMLElement>('.ta-chip-swatches span')
-  check(awaitingDot?.getAttribute('aria-label') === 'Awaiting Payment' && awaitingSwatch &&
-    awaitingDot.style.backgroundColor === awaitingSwatch.style.backgroundColor &&
-    invoiceDot('Spring summit')?.getAttribute('aria-label') === 'Needs Invoice',
-    'Invoices must show the matching lifecycle colors and distinguish each invoice line')
+  const invoiceChip = (name: string) => invoiceRows().find(row => row.textContent?.includes(name))
+    ?.querySelector('[data-label="Who owes you"] .ta-lifecycle-label[data-exception]')
+  check(invoiceChip('Future meeting with invoice')?.textContent === 'Awaiting Payment' &&
+    invoiceChip('Spring summit')?.textContent === 'Needs Invoice',
+    'Invoice rows must show their labeled exceptions')
   check(!findButton('Awaiting Invoice', invoiceFilters), 'Invoice Tracker must use the established lifecycle names')
   click('Awaiting Payment', invoiceFilters)
   check(invoiceRows().length === 1 && invoiceRows()[0].textContent?.includes('Future meeting with invoice'),
@@ -712,8 +819,9 @@ async function run() {
   flushSync(() => completedInvoice?.querySelector('input')?.click())
   check(invoiceRows().some(row => row.textContent?.includes('Paid fixture hotel') &&
     row.querySelector('[data-label="Age"]')?.textContent === 'Paid') &&
-    invoiceDot('Paid fixture hotel')?.getAttribute('aria-label') === 'Completed',
-    'Paid invoice lines must show a Paid badge instead of an age and use the Completed dot')
+    invoiceRows().find(row => row.textContent?.includes('Paid fixture hotel'))
+      ?.querySelector('.ta-lifecycle-label:not([data-exception])')?.textContent === 'Completed',
+    'Paid invoice lines must show neutral Paid and Completed labels')
   click('Advanced filters', invoiceFilters)
   click('Needs Invoice', invoiceFilters)
   check(invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
@@ -725,9 +833,9 @@ async function run() {
   commissionApi.listLineItemNotes = async () => []
   check([...document.querySelectorAll('thead th')].map(cell => cell.textContent?.trim()).join(',') ===
     'Who owes you,Invoice type,Meeting,Meeting end date,Date invoiced,Age,Amount,Notes', 'Invoice columns are out of order')
-  check(document.querySelector('tbody [data-label="Who owes you"]')?.textContent?.trim() === 'Fixture hotel' &&
+  check(document.querySelector('tbody [data-label="Who owes you"] .font-semibold')?.textContent?.trim() === 'Fixture hotel' &&
     document.querySelector('tbody [data-label="Meeting"]')?.textContent?.trim() === 'Spring summit',
-    'The hotel payer and meeting cells must contain only the primary names')
+    'The hotel payer and meeting cells must show the primary names')
   const meetingLink = document.querySelector('tbody [data-label="Meeting"] a[href="/commissions/spring"]')
   check(meetingLink?.getAttribute('target') === '_blank', 'Invoice meeting links must open in a new tab')
   click('Invoice type')
@@ -911,10 +1019,10 @@ async function run() {
     historicInvoice.querySelector('input[type="date"]')?.getAttribute('value') === `${year}-01-01`,
     'The Hotel form should load the existing invoice fields without adding booking dates')
   await fit(1440)
-  check(historicInvoice.matches('.bg-red-50') &&
+  check(historicInvoice.matches('.bg-white') &&
     [...historicInvoice.querySelectorAll('select, input')].every(control =>
       Math.abs(control.getBoundingClientRect().top - historicInvoice.querySelector('select')!.getBoundingClientRect().top) < 1),
-    'The three invoice fields should align in one red row in the full-width modal')
+    'The three invoice fields should align in one row in the full-width modal')
   click('Cancel', historicLineEditor)
   click('Use dark theme')
   await fit(320)
@@ -1032,8 +1140,8 @@ async function run() {
   check(findButton('Create Booking', newBookingForm)?.disabled, 'Creating a booking must require a company and name')
   const hotelChoice = findButton('Hotel', newBookingForm)
   const airChoice = findButton('Air', newBookingForm)
-  check(hotelChoice?.getAttribute('aria-pressed') === 'true' && hotelChoice.style.backgroundColor &&
-    airChoice?.getAttribute('aria-pressed') === 'false' && !airChoice.style.backgroundColor, 'Only Hotel should start selected and colored')
+  check(hotelChoice?.getAttribute('aria-pressed') === 'true' && getComputedStyle(hotelChoice).backgroundColor !== getComputedStyle(airChoice!).backgroundColor &&
+    airChoice?.getAttribute('aria-pressed') === 'false', 'Only Hotel should start selected and colored')
   const formInput = (selector: string) => {
     const input = newBookingForm.querySelector<HTMLInputElement>(selector)
     check(input, `Missing new booking input: ${selector}`)
@@ -1060,7 +1168,7 @@ async function run() {
   setText(peakRoomInput, '75')
   setText(roomNightInput, '220')
   click('Air', newBookingForm)
-  check(airChoice.getAttribute('aria-pressed') === 'true' && airChoice.style.backgroundColor, 'Selecting Air should color it')
+  check(airChoice.getAttribute('aria-pressed') === 'true' && getComputedStyle(airChoice).backgroundColor === getComputedStyle(hotelChoice!).backgroundColor, 'Selecting Air should color it')
   const newBookingStartDate = formInput('input[aria-label="Meeting start date"]')
   const endDate = formInput('input[aria-label="Meeting end date"]')
   const meetingName = formInput('#booking-meeting-name')
@@ -1140,7 +1248,8 @@ async function run() {
   const notesIcon = notesButton?.querySelector('svg')
   const prospectButton = findButton('Booking Status: Prospect', liveBookingHeader)
   check(notesButton && notesIcon && !notesButton.textContent?.trim() &&
-    notesIcon.getBoundingClientRect().width >= 28 && notesButton.getBoundingClientRect().height >= 48 &&
+    notesIcon.getBoundingClientRect().width === 20 && notesButton.getBoundingClientRect().height >= 48 &&
+    getComputedStyle(notesButton).backgroundColor === 'rgba(0, 0, 0, 0)' &&
     notesButton.getAttribute('aria-expanded') === 'false' && liveEventNotes.hidden && prospectButton &&
     prospectButton.getBoundingClientRect().right < notesButton.getBoundingClientRect().left &&
     !findButton('Booking Notes', liveBookingCard),
@@ -1231,8 +1340,8 @@ async function run() {
   for (const [type, label] of [['hotel', 'Hotel'], ['air', 'Air']] as const) {
     const lineBadge = document.querySelector(`[aria-label="Booking details"] [data-line-type="${type}"]`)
     const lineButton = findButton(`Add ${label}`, lineActions)
-    check(lineBadge && lineButton && getComputedStyle(lineBadge).backgroundColor === getComputedStyle(lineButton).backgroundColor,
-      `The ${label} button should match its line badge color`)
+    check(lineBadge && lineButton && lineBadge.textContent === type && lineButton.querySelector('svg'),
+      `The ${label} button should pair an icon with its line label`)
   }
   const hotelIcon = findButton('Add Hotel', lineActions)?.querySelector('svg path')?.getAttribute('d')
   click('Add Hotel', lineActions)
@@ -1320,7 +1429,7 @@ async function run() {
     'Adding the first hotel should fill the seeded line, inherit booking dates, and replace the estimate')
   const newHotelPoints = document.querySelector('[aria-label="Commission lines"] article [aria-label="Available points"]')
   check(newHotelPoints?.textContent === 'Hotel PointsContracted · amount knownNumber of Points12,000ReceivedYes' &&
-    newHotelPoints.querySelector('dd span')?.getAttribute('style')?.includes('rgb(21, 128, 61)') &&
+    newHotelPoints.querySelector('dd span')?.classList.contains('text-gray-700') &&
     [...(newHotelPoints.closest('article')?.querySelectorAll('[aria-label="Financial figures"] dt') ?? [])]
       .map(label => label.textContent).join(',') === 'Commissionable Revenue,Commission Rate,Commission Owed',
     'The Hotel card should show saved points below its financial figures as soon as it is added')
@@ -1393,7 +1502,7 @@ async function run() {
     'Each hotel card should show the points information saved for that hotel')
   check(savedLines.parentElement === financials.parentElement &&
     savedLines.getBoundingClientRect().top >= financials.getBoundingClientRect().bottom,
-    'Saved line cards should appear directly in the Financials column below the green card')
+    'Saved line cards should appear directly in the Financials column below the booking summary')
   const hotelHeader = hotelCards[0].querySelector('header')
   const hotelFinancials = hotelCards[0].querySelector('[aria-label="Financial figures"]')
   const hotelAmounts = hotelFinancials?.querySelector('dl')
@@ -1420,6 +1529,9 @@ async function run() {
   const noteButtonOffset = () => hotelNotesButton.getBoundingClientRect().top - hotelCards[0].getBoundingClientRect().top
   const emptyNoteButtonBounds = hotelNotesButton.getBoundingClientRect()
   const emptyNoteButtonColor = getComputedStyle(hotelNotesButton).backgroundColor
+  check(emptyNoteButtonColor === 'rgba(0, 0, 0, 0)' && hotelNotesButton.hasAttribute('data-empty') &&
+    hotelNotesButton.getBoundingClientRect().width >= 48 && !hotelNotesButton.querySelector('.ta-comment-count'),
+    'Empty line comments should retain the hit area and display only the quiet icon')
   click('Financial notes for Fixture Hotel', hotelCards[0])
   const hotelNotes = commentPanel(hotelNotesButton)
   const hotelComposer = hotelNotes?.querySelector('textarea')
@@ -1546,7 +1658,7 @@ async function run() {
   await tick()
   check(savedPipelineLine?.hotel_points?.received === false && savedPipelineLine.hotel_points.points === undefined &&
     newPipelineBooking?.points[0].points === 15000 && !newPipelineBooking.points[0].received &&
-    hotelCards[0].querySelector('[aria-label="Available points"] .bg-red-700')?.textContent === 'No',
+    [...hotelCards[0].querySelectorAll('[aria-label="Available points"] dd')].some(cell => cell.textContent === 'No'),
     'A receipt-only save should update the same record and preserve the amount')
   const reopenedBookingHeader = document.querySelector('main h1')?.closest('header')
   const reopenedNotes = commentPanel(reopenedBookingHeader && findButton('Booking Notes (2)', reopenedBookingHeader))
@@ -1685,7 +1797,7 @@ async function run() {
   await fit(320)
   const definiteStatus = [...document.querySelectorAll('main button')].find(button =>
     button.textContent?.includes('Contracted / booked'))
-  check(definiteStatus?.querySelector('span[style]'), 'The live booking should use the existing colored status picker')
+  check(definiteStatus && !definiteStatus.querySelector('span[style]'), 'The booking status picker should display the Definite option in neutral text')
   flushSync(() => definiteStatus.click())
   await tick()
   check(newPipelineBooking.booking_status === 'definite' && findButton('Booking Status: Definite') &&
@@ -1806,7 +1918,7 @@ async function run() {
     await tick()
     check(!document.querySelector('dialog[open]') &&
       savedPipelineLine?.line_type === type && savedPipelineLine.payment_status === 'invoiced' &&
-      savedCard.querySelector('[aria-label="Invoice details"]')?.textContent?.includes('Invoice StatusInvoiced') &&
+      savedCard.querySelector('[aria-label="Invoice details"]')?.textContent?.includes('Invoice StatusAwaiting Payment') &&
       !savedCard.querySelector('[aria-label="Points figures"]'),
       `${category} should show the saved invoice with no points row on the card`)
   }
@@ -2130,22 +2242,16 @@ async function run() {
   check(document.querySelector('main h1')?.textContent === 'Booking Lifecycle', 'The desktop Booking Lifecycle link did not navigate')
   const cards = [...document.querySelectorAll('[aria-label="Booking lifecycle stages"] article')]
   check(cards.map(card => card.querySelector('h2')?.textContent).join(',') ===
-    'Completed,Awaiting Payment,Needs Invoice,Operating,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Review',
+    'Completed,Awaiting Payment,Needs Invoice,Operating,Coming Soon,Booked,In Pipeline,On Hold,Lost,Needs Attention',
     'The reference page is missing lifecycle stages')
-  const accents = () => cards.map(card => getComputedStyle(card).borderInlineStartColor)
-  check(cards.every(card => getComputedStyle(card).borderInlineStartWidth === '4px' && card.querySelector('p')?.textContent?.trim()) &&
-    new Set(accents()).size === cards.length, 'Every stage must have a rule and a distinct color')
-  const lightAccents = accents().join(',')
-  check(cards.map(card => getComputedStyle(card).getPropertyValue('--ta-lifecycle-accent').trim()).join(',') ===
-    '#15803d,#3b82f6,#dc2626,#7c3aed,#0d9488,#16a34a,#eab308,#f97316,#080808,#7f1538',
-    'The lifecycle reference should use the shared booking palettes')
   const backgrounds = () => cards.map(card => getComputedStyle(card).backgroundColor)
   const lightBackgrounds = backgrounds()
-  check(new Set(lightBackgrounds).size === cards.length, 'Each lifecycle card must have its own background tint')
+  check(cards.every(card => card.querySelector('p')?.textContent?.trim()) &&
+    cards.filter(card => card.querySelector('[data-exception]')).length === 3 &&
+    new Set(lightBackgrounds).size === 1, 'The lifecycle guide must show three exception chips on neutral panels')
   click('Use dark theme')
-  check(accents().join(',') === lightAccents, 'Lifecycle stage colors must stay consistent in dark mode')
-  check(new Set(backgrounds()).size === cards.length && backgrounds().every((color, index) => color !== lightBackgrounds[index]),
-    'Lifecycle card tints must adapt to dark mode')
+  check(new Set(backgrounds()).size === 1 && backgrounds()[0] !== lightBackgrounds[0],
+    'Lifecycle panels must use the dark neutral surface')
   await fit(320)
   click('Use light theme')
   await fit(1440)
@@ -2185,10 +2291,12 @@ async function run() {
   }
   commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment, homeUndatedInvoice]
   await render('/dashboard', 'Meeting with an unpaid invoice')
-  check([['Pipeline bookings', '#eab308'], ['Needs Invoice', '#dc2626'], ['Awaiting Payment', '#3b82f6']].every(([label, color]) => {
-    const queue = document.querySelector(`section[aria-label="${label}"]`)
-    return queue && getComputedStyle(queue).getPropertyValue('--ta-lifecycle-accent').trim() === color
-  }), 'Home queue backgrounds should use the shared lifecycle colors')
+  const homeQueues = ['Pipeline bookings', 'Needs Invoice', 'Awaiting Payment'].map(label =>
+    document.querySelector(`section[aria-label="${label}"]`))
+  check(homeQueues.every(queue => queue) && new Set(homeQueues.map(queue => getComputedStyle(queue!).backgroundColor)).size === 1 &&
+    !homeQueues[0]?.querySelector('[data-exception]') && homeQueues[1]?.querySelector('[data-exception=needs_invoice]') &&
+    homeQueues[2]?.querySelector('[data-exception=awaiting_payment]'),
+    'Home must reserve queue color for labeled exceptions on neutral panels')
   const homeSpring = document.querySelector('main a[href="/commissions/spring"]')
   const homeFall = document.querySelector('main a[href="/commissions/fall"]')
   check(homeSpring?.textContent?.includes('Commission Line Hotel') && homeFall?.textContent?.includes('Austin, TX') &&
@@ -2304,6 +2412,8 @@ async function run() {
   if (experiments.getAttribute('aria-expanded') !== 'true') click('Experimental', desktopNav)
   const homeLabLink = desktopNav.querySelector<HTMLAnchorElement>('a[href="/experimental/home-designs"]')
   check(homeLabLink?.textContent === 'Home Design Lab', 'The Home lab must appear under Experimental')
+  check(desktopNav.querySelector('a[href="/experimental/color-standards"]')?.textContent === 'Color Standards Lab',
+    'The color standards review must appear under desktop Experimental')
   check(desktopNav.querySelector('a[href="/experimental/booking-designs"]')?.checkVisibility() &&
     desktopNav.querySelector('a[href="/experimental/pipeline-booking-designs"]')?.checkVisibility(),
     'Desktop Experimental must retain both Booking design labs')
@@ -2331,8 +2441,9 @@ async function run() {
   check(pipelinePanel.getBoundingClientRect().right < invoicePanel.getBoundingClientRect().left &&
     needsInvoice.getBoundingClientRect().bottom < awaitingPayment.getBoundingClientRect().top,
     'Board + Desk must put pipeline on the left and stack the invoice queues on the right')
-  check(new Set([pipelinePanel, needsInvoice, awaitingPayment].map(panel => getComputedStyle(panel).backgroundColor)).size === 3,
-    'Board + Desk must use the three Work Board tints')
+  check(new Set([pipelinePanel, needsInvoice, awaitingPayment].map(panel => getComputedStyle(panel).backgroundColor)).size === 1 &&
+    needsInvoice.querySelector('[data-exception=needs_invoice]') && awaitingPayment.querySelector('[data-exception=awaiting_payment]'),
+    'Board + Desk should use neutral panels and two labeled exception chips')
   const pipelineCard = pipelinePanel.querySelector('li > button')!
   const [companyHeading, meetingHeading] = pipelineCard.firstElementChild!.firstElementChild!.children
   const startDate = pipelineCard.querySelector('time')!

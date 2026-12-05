@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AccountProfilePage, AppShell, Dashboard, HomeDesignLab } from '../features/administration';
+import { AccountProfilePage, AppShell, ColorStandardsLab, Dashboard, HomeDesignLab } from '../features/administration';
 import { Login, ProtectedRoute, SignOutPage } from '../features/authentication';
 import {
   BookingDesignLab, BookingLifecyclePage, CommissionDashboard, CommissionForm, CommissionGroupingLab, CommissionList, CommissionProjections,
@@ -73,6 +73,7 @@ export function ApplicationRoutes() {
 
             <Route path="/hotel-comparisons" element={<HotelComparisons />} />
             <Route path="/experimental/home-designs" element={<HomeDesignLab />} />
+            <Route path="/experimental/color-standards" element={<ColorStandardsLab />} />
             <Route path="/experimental/booking-designs" element={<BookingDesignLab />} />
             <Route path="/experimental/booking-designs/new" element={<NewBookingDesignLab />} />
             <Route path="/experimental/pipeline-booking-designs" element={<PipelineBookingDesignLab />} />

@@ -1,15 +1,15 @@
-import { useState, type CSSProperties, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { getApiErrorMessage } from '../../platform/http'
 import { formatEnteredDollars } from '../../platform/ui/currency'
 import { formatDate } from '../../platform/ui/date'
 import CurrencyInput from '../../platform/ui/CurrencyInput'
 import { hasActualCommission } from './commission-amounts'
-import { BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, calendarDaysSince, isAwaitingInvoicePayment } from './booking-lifecycle'
+import { bookingLifecycleStage, calendarDaysSince, isAwaitingInvoicePayment } from './booking-lifecycle'
 import { invoiceParty } from './invoice-party'
 import { compareLineTypes } from './line-types'
 import { LineTypeBadge } from './LineTypeBadge'
 import { outstandingBookingPoints, outstandingPointsLabel } from './hotel-points'
-import { STAGE_COLOR } from './status-colors'
+import { BookingLifecycleLabel } from './BookingLifecycleLabel'
 import type { CommissionEventWithLineItems } from './types'
 
 function InvoiceFollowUps({ event, today }: { event: CommissionEventWithLineItems; today: Date }) {
@@ -41,11 +41,7 @@ function InvoiceFollowUps({ event, today }: { event: CommissionEventWithLineItem
             <div>
               <dt className="text-gray-600 dark:text-gray-300">Payment Status</dt>
               <dd className="mt-0.5">
-                <span className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${awaitingPayment
-                  ? 'bg-blue-100 text-blue-900 dark:bg-blue-900 dark:text-blue-100'
-                  : 'bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100'}`}>
-                  {awaitingPayment ? 'Awaiting Payment' : 'Needs Invoice'}
-                </span>
+                <BookingLifecycleLabel stage={awaitingPayment ? 'awaiting_payment' : 'needs_invoice'} />
                 {line.payment_status === 'on_hold' && <span className="ml-1 text-gray-600 dark:text-gray-300">On Hold</span>}
               </dd>
             </div>
@@ -70,13 +66,13 @@ function OutstandingPoints({ event, today }: { event: CommissionEventWithLineIte
   const outstanding = outstandingBookingPoints(event, today)
   if (!outstanding.length) return null
 
-  return <section aria-label="Outstanding points" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950">
-    <h3 className="flex items-center gap-2 text-base font-semibold text-amber-950 dark:text-amber-100">
+  return <section aria-label="Outstanding points" className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+    <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
       <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor"
         strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M5 21V4m0 1c5-5 9 4 14 0v10c-5 4-9-4-14 0" /></svg>
       Outstanding Points
     </h3>
-    <ul className="divide-y divide-amber-200 dark:divide-amber-800">
+    <ul className="divide-y divide-gray-200">
       {outstanding.map(point => <li key={point.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5 text-sm">
         <span className="min-w-0 break-words">
           <span className="font-semibold">{point.name}</span>{point.flag && <span className="text-xs"> · {point.flag}</span>}
@@ -93,8 +89,7 @@ export function BookingContractCard({ event, onSave }: {
 }) {
   const estimate = event.estimated_commission ?? null
   const today = new Date()
-  const stageKey = bookingLifecycleStage(event, today)
-  const stage = BOOKING_LIFECYCLE_STAGES.find(item => item.key === stageKey)!
+  const stage = bookingLifecycleStage(event, today)
   const [draft, setDraft] = useState(estimate ?? '')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -128,8 +123,7 @@ export function BookingContractCard({ event, onSave }: {
     }
   }
 
-  return <section className="ta-panel ta-lifecycle-card space-y-3" aria-label="Booking summary"
-    style={{ '--ta-lifecycle-accent': STAGE_COLOR.booked } as CSSProperties}>
+  return <section className="ta-panel space-y-3" aria-label="Booking summary">
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       {canEstimate ? <form className="order-2 min-w-0 flex-[1_1_15rem] space-y-2 sm:order-none" onSubmit={submit}>
         <div className="flex items-end gap-2">
@@ -141,7 +135,7 @@ export function BookingContractCard({ event, onSave }: {
                 onChange={value => { setDraft(value); setMessage(''); setError('') }} />
             </span>
           </label>
-          <button type="submit" className="ta-primary shrink-0 !bg-emerald-700 hover:!bg-emerald-800" disabled={!valid || !changed || saving}>
+          <button type="submit" className="ta-primary shrink-0" disabled={!valid || !changed || saving}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
@@ -160,14 +154,11 @@ export function BookingContractCard({ event, onSave }: {
             : estimate !== null ? formatEnteredDollars(Number(estimate)) : '—'}
         </p>
       </div>}
-      <span role="group" aria-label="Booking lifecycle"
-        className="ml-auto inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-base font-semibold text-gray-950 [background-color:color-mix(in_srgb,var(--ta-booking-stage)_22%,white)] dark:text-white dark:[background-color:color-mix(in_srgb,var(--ta-booking-stage)_30%,#111827)]"
-        style={{ '--ta-booking-stage': stage.color, borderColor: stage.color } as CSSProperties}>
-        <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: stage.color }} />
-        {stage.label}
+      <span role="group" aria-label="Booking lifecycle" className="ml-auto text-base font-semibold">
+        <BookingLifecycleLabel stage={stage} />
       </span>
     </div>
-    {(stage.key === 'needs_invoice' || stage.key === 'awaiting_payment') && <InvoiceFollowUps event={event} today={today} />}
+    {(stage === 'needs_invoice' || stage === 'awaiting_payment') && <InvoiceFollowUps event={event} today={today} />}
     <OutstandingPoints event={event} today={today} />
   </section>
 }

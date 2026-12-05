@@ -1,4 +1,3 @@
-import { LINE_TYPE_COLOR } from './LineTypeBadge';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -265,8 +264,7 @@ function BookingColumns({ event, heading, bookingDetails, financials, editingDet
     </BookingNotesLayout>
     {editingDetails && <PipelineBookingEditor event={event} onClose={onCloseDetails} onSave={onSaveDetails} />}
     {category && <BookingLabDialog title={`${editingLine ? 'Edit' : 'Add'} ${LINE_TYPE_LABEL[category]}`}
-      headingIcon={<span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white"
-        style={{ backgroundColor: LINE_TYPE_COLOR[category] }}><PipelineLineIcon type={category} /></span>}
+      headingIcon={<span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-gray-600"><PipelineLineIcon type={category} /></span>}
       busy={saving} onClose={() => setEditor(null)}>
       <LineItemEditForm
         initial={editingLine ?? {
@@ -563,7 +561,7 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
       )}
 
       <section aria-label="Financials"
-        className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4 dark:border-emerald-800 dark:bg-emerald-950">
+        className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border border-gray-200 bg-white p-3 sm:p-4">
         <LineSectionIcon section="financials" />
         <div className="grid grid-cols-2 gap-3">
           <MoneyField label={LINE_FINANCIAL_LABEL.total_contract_value} value={contractValue} onChange={setContractValue} />
@@ -581,7 +579,7 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
       </section>
 
       {invoicesEligible && <section aria-label="Invoices"
-        className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3 sm:p-4 dark:border-red-800 dark:bg-red-950">
+        className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border border-gray-200 bg-white p-3 sm:p-4">
         <LineSectionIcon section="invoices" />
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="ta-field"><span>Invoice Status</span>
@@ -602,7 +600,7 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
       </section>}
 
       {isHotel && <section aria-label="Hotel loyalty points"
-        className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 sm:p-4 dark:border-blue-800 dark:bg-blue-950">
+        className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border border-gray-200 bg-white p-3 sm:p-4">
         <LineSectionIcon section="points" />
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <label className="ta-field min-w-0"><span>Hotel Points</span>

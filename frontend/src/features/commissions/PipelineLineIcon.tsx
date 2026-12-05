@@ -14,14 +14,8 @@ export function PipelineLineIcon({ type, className = 'h-6 w-6' }: { type: LineTy
     strokeLinecap="round" strokeLinejoin="round"><path d={icons[type]} /></svg>
 }
 
-const sectionColors = {
-  financials: 'bg-emerald-200 font-semibold text-emerald-950 dark:bg-emerald-800 dark:text-emerald-100',
-  invoices: 'bg-red-200 text-red-950 dark:bg-red-800 dark:text-red-100',
-  points: 'bg-blue-200 text-blue-950 dark:bg-blue-800 dark:text-blue-100',
-}
-
-export function LineSectionIcon({ section }: { section: keyof typeof sectionColors }) {
-  return <span aria-hidden="true" className={`grid h-7 w-7 place-items-center rounded-md ${sectionColors[section]}`}>
+export function LineSectionIcon({ section }: { section: 'financials' | 'invoices' | 'points' }) {
+  return <span aria-hidden="true" className="grid h-7 w-7 place-items-center font-semibold text-gray-600">
     {section === 'financials' ? '$' : <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75"
       strokeLinecap="round" strokeLinejoin="round">
       <path d={section === 'invoices' ? INVOICE_ICON_PATH : 'M3 19h18M5 16v-1a7 7 0 0 1 14 0v1H5ZM12 8V5m-1 0h2'} />

@@ -58,7 +58,7 @@ export const BOOKING_LIFECYCLE_STAGES = [
   },
   {
     key: 'needs_review',
-    label: 'Needs Review',
+    label: 'Needs Attention',
     color: '#7f1538',
     rule: 'The booking cannot be classified reliably. Examples include missing or conflicting dates, a Prospect or Tentative meeting whose start date has passed, or an ended meeting with no commission lines and no confirmation that invoices are unnecessary.',
   },

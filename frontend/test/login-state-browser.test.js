@@ -53,6 +53,9 @@ test('Stellina login exposes unavailable semantics and retry in a real browser',
 test('TailAdmin routes preserve desktop and mobile booking and CRM workflows', { timeout: 90000 }, () =>
   renderBrowser('test/tailadmin-migration.browser.tsx', 'PASS: TailAdmin shell, filters, tables, CRM pagination, booking design labs', true))
 
+test('Stellina color standards preview supports every concept in both themes', { timeout: 90000 }, () =>
+  renderBrowser('test/color-standards-lab.browser.tsx', 'PASS: eleven color standards, both themes, four screens, responsive contrast and preview actions', true))
+
 test('IAM-IDN-003: Google sign-in clears a prior local provider session before OAuth', async () => {
   const source = await import('node:fs/promises').then(({ readFile }) => readFile(join(frontend, 'src/features/authentication/Login.tsx'), 'utf8'))
   const clearIndex = source.indexOf("signOut({ scope: 'local' })")
