@@ -42,9 +42,10 @@ function BookingBanner({ title, attention = false, children }: {
   children?: ReactNode
 }) {
   const tone = attention
-    ? 'border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-100'
+    ? 'ta-attention-banner'
     : 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100'
-  return <section aria-label={title} className={`flex items-start gap-3 rounded-xl border border-s-4 px-4 py-3 ${tone}`}>
+  return <section aria-label={title} data-work-action={attention ? 'needs_review' : undefined}
+    className={`flex items-start gap-3 rounded-xl border border-s-4 px-4 py-3 ${tone}`}>
     <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6 shrink-0" fill="none" stroke="currentColor"
       strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
       {attention ? <><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></> : <path d="m5 12 4 4L19 6" />}

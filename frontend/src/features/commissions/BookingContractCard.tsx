@@ -53,7 +53,7 @@ export function BookingContractCard({ event, onSaveEstimate, onSaveFinancials }:
     : showEstimate ? formatEnteredDollars(Number(estimate)) : '—'
 
   return <section className="ta-panel !p-0" aria-label="Booking summary">
-    <header className="ta-card-header flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5" data-accent="green">
+    <header className="ta-card-header flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5" data-accent="muted-green">
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15">
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"

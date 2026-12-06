@@ -201,8 +201,8 @@ async function run() {
   const lifecycleFilters = document.querySelector('[aria-label="Filters in bar"]')!
   const activeLifecycleView = () => lifecycleFilters.querySelector('button[aria-pressed="true"]')?.textContent?.trim()
   const lifecycleViewLabels = () => [...lifecycleFilters.querySelectorAll('button')].map(button => button.textContent?.trim()).join(',')
-  check(lifecycleViewLabels() === 'All,Priority Bookings,In Pipeline,Awaiting Payment,Needs Invoice,Operating',
-    'The priority lifecycle views must appear in the requested order')
+  check(lifecycleViewLabels() === 'All,Priority Bookings,In Pipeline,Awaiting Payment,Needs Invoice,Operating,Upcoming,Completed',
+    'The booking views must appear in the requested order')
   const dividerGroup = findButton('Priority Bookings', lifecycleFilters)?.nextElementSibling
   check(dividerGroup?.firstElementChild?.textContent === '|' && dividerGroup.firstElementChild.getAttribute('aria-hidden') === 'true' &&
     findButton('In Pipeline', dividerGroup), 'A decorative divider should separate Priority Bookings from the individual views')
@@ -213,6 +213,13 @@ async function run() {
   click('All', lifecycleFilters)
   check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Pipeline prospect'),
     'All must show bookings from every lifecycle stage')
+  click('Upcoming', lifecycleFilters)
+  check(activeLifecycleView() === 'Upcoming' && hasBooking('Upcoming retreat') && hasBooking('Later retreat') &&
+    !hasBooking('Ends today') && !hasBooking('Completed booking'),
+    'Upcoming includes both future Definite date ranges')
+  click('Completed', lifecycleFilters)
+  check(activeLifecycleView() === 'Completed' && hasBooking('Completed booking') && hasBooking('Recently ended') &&
+    !hasBooking('Upcoming retreat'), 'Completed follows meeting dates independently of invoice status')
   click('In Pipeline', lifecycleFilters)
   click('In Pipeline', lifecycleFilters)
   check(activeLifecycleView() === 'In Pipeline' && hasBooking('Pipeline prospect') && !hasBooking('Recently ended') &&
@@ -257,7 +264,7 @@ async function run() {
     'All must expand the search results across lifecycle stages')
   editBookingSearch('Recently ended')
   await tick()
-  check(lifecycleViewLabels() === 'All,Priority Bookings,Needs Invoice' && hasBooking('Recently ended'),
+  check(lifecycleViewLabels() === 'All,Priority Bookings,Needs Invoice,Completed' && hasBooking('Recently ended'),
     'Show only matching lifecycle shortcuts alongside All')
   click('Needs Invoice', lifecycleFilters)
   check(bookingSearch.value === 'Recently ended' && activeLifecycleView() === 'Needs Invoice', 'Changing views must preserve search')
@@ -265,8 +272,8 @@ async function run() {
   check(lifecycleViewLabels() === 'All,Priority Bookings' && !lifecycleFilters.textContent?.includes('|'),
     'Needs Attention alone should keep Priority Bookings available without a divider')
   editBookingSearch('Completed booking')
-  check(lifecycleViewLabels() === 'All' && findButton('Advanced filters'),
-    'All stays available when there are no matches in the priority stages')
+  check(findButton('All', lifecycleFilters) && findButton('Completed', lifecycleFilters) && findButton('Advanced filters'),
+    'The Completed shortcut stays available within a matching search')
   editBookingSearch('')
   await tick()
   click('Priority Bookings', lifecycleFilters)
@@ -834,8 +841,8 @@ async function run() {
   await tick()
   const invoiceTotals = [...document.querySelectorAll('[aria-label="Outstanding invoice totals across all bookings"] > div')]
   check(invoiceTotals.length === 3 && invoiceTotals.every(card =>
-    getComputedStyle(card).boxShadow.includes('rgb(164, 89, 80)') && getComputedStyle(card).boxShadow.includes('inset')),
-    'Invoice summary cards should use the same red inset edge as Home')
+    getComputedStyle(card).boxShadow.includes('rgb(180, 83, 9)') && getComputedStyle(card).boxShadow.includes('inset')),
+    'Outstanding invoice summaries should use the same orange inset edge as Awaiting Payment on Home')
   const invoiceFilters = document.querySelector('[aria-label="Invoice filters"]')!
   const invoiceRows = () => [...document.querySelectorAll('tbody > tr')]
   check([...invoiceFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'All,Priority Invoices,Needs Invoice,Awaiting Payment,Paid Invoices' &&
@@ -2213,11 +2220,11 @@ async function run() {
   const summaryTitle = summaryHeader?.querySelector('h2')
   const companyName = summaryBookingDetails.querySelector('dl > div:first-child dd > span')
   check(bookingSummary && summaryHeader && summaryTitle?.textContent === 'Commission' &&
-    getComputedStyle(summaryHeader).backgroundColor === 'rgb(21, 128, 61)' &&
+    getComputedStyle(summaryHeader).backgroundColor === 'rgb(70, 107, 89)' &&
     summaryHeader.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
     summaryHeader.getBoundingClientRect().width === bookingSummary.clientWidth &&
     getComputedStyle(summaryBookingDetails).boxShadow.includes('rgb(48, 83, 94)'),
-    'The Commission header should span the card in green and the booking details should keep their teal edge')
+    'The Commission header should span the card in muted green and the booking details should keep their teal edge')
   check(summaryTitle && companyName && [summaryTitle, companyName].every(title => getComputedStyle(title).fontSize === '20px'),
     'The main company and Commission titles should have the same larger type')
   const vendorCards = [...document.querySelectorAll('[aria-label="Commission lines"] > article')]
@@ -2289,8 +2296,8 @@ async function run() {
     paymentQueue.parentElement?.firstElementChild === paymentQueue,
     'Confirming the last invoice should leave both vendors awaiting payment')
   const paymentHeader = paymentQueue.querySelector('header')
-  check(paymentHeader && getComputedStyle(paymentHeader).backgroundColor === 'rgb(164, 89, 80)',
-    'Awaiting Payment should use the red action card header')
+  check(paymentHeader && getComputedStyle(paymentHeader).backgroundColor === 'rgb(180, 83, 9)',
+    'Awaiting Payment should use the orange action card header')
   const hotelPayment = paymentQueue.querySelector('li')
   check(hotelPayment?.textContent?.includes('Cedar Hotel'), 'The hotel should be first in the payment queue')
   click('Mark Payment Received', hotelPayment)
@@ -2761,8 +2768,8 @@ async function run() {
   commissionApi.listEvents = async () => [...homePipelineBookings, homeNeedsInvoice, homeAwaitingPayment, homeUndatedInvoice]
   await render('/dashboard', 'Meeting with an unpaid invoice')
   const homeFrameColors = [
-    ['Pipeline bookings', 'rgb(148, 112, 41)'], ['Needs Invoice', 'rgb(164, 89, 80)'],
-    ['Awaiting Payment', 'rgb(82, 111, 133)'], ['Outstanding Points', 'rgb(164, 89, 80)'],
+    ['Pipeline bookings', 'rgb(148, 112, 41)'], ['Needs Invoice', 'rgb(185, 28, 28)'],
+    ['Awaiting Payment', 'rgb(180, 83, 9)'], ['Outstanding Points', 'rgb(185, 28, 28)'],
   ] as const
   for (const [label, expectedColor] of homeFrameColors) {
     const queue = document.querySelector(`section[aria-label="${label}"]`)

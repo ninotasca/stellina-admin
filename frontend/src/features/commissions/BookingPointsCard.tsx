@@ -67,7 +67,7 @@ export function BookingPointsCard({ event, bookingPointsByHotel, onSave }: {
   const total = amounts.length > 0 ? amounts.reduce((sum, amount) => sum + amount, 0).toLocaleString('en-US') : '—'
 
   return <section aria-label="Points summary" className="ta-panel !p-0">
-    <header data-accent="blue" className="ta-card-header flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+    <header data-accent="slate" className="ta-card-header flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15">
         <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={STAR_ICON_PATH} /></svg>

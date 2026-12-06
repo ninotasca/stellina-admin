@@ -118,7 +118,14 @@ const allLifecycleStages = lifecycleOptions.map(({ value }) => value);
 const priorityLabel = 'Priority Bookings';
 const shortcutLifecycleStages = ['in_pipeline', 'awaiting_payment', 'needs_invoice', 'operating'] as const;
 const priorityLifecycleStages = [...shortcutLifecycleStages, 'needs_review'] as const;
-const shortcutLifecycleOptions = shortcutLifecycleStages.flatMap(stage => lifecycleOptions.filter(option => option.value === stage));
+const shortcutLifecycleOptions = [
+  ...shortcutLifecycleStages.map(value => {
+    const { label, color } = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === value)!;
+    return { value, label, color: value === 'needs_invoice' || value === 'awaiting_payment' ? color : undefined };
+  }),
+  { value: 'booked', label: 'Upcoming' },
+  { value: 'completed', label: 'Completed' },
+] as const;
 
 
 type EventSortKey = 'company' | 'status' | 'location' | 'start' | 'total' | 'lifecycle';
@@ -402,7 +409,7 @@ const BookingsTable: React.FC<{
                       </button>
                     </th>
                     <td role="cell" data-label="Status" className="px-3 py-2">
-                      <BookingStatusLabel value={ev.booking_status} displayLabel={MEETING_STATUS[status]} />
+                      <BookingStatusLabel value={ev.booking_status} meetingStatus={status} />
                     </td>
                     <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{bookingLocation(ev) || '—'}</td>
                     <td role="cell" data-label="Start Date" className="px-3 py-2 text-gray-700">
@@ -414,7 +421,7 @@ const BookingsTable: React.FC<{
                       <span className="whitespace-nowrap">{fmtMoney(total) || '—'}</span>
                     </td>
                     <td role="cell" data-label="Next Action" className="px-3 py-2">
-                      <div className="flex flex-col items-start gap-1">
+                      <div className="ta-prominent-actions flex flex-col items-start gap-1">
                         {actions.map(action => <BookingLifecycleLabel key={action} stage={action} pill />)}
                         {actions.length === 0 && <span aria-label="No next action">—</span>}
                       </div>

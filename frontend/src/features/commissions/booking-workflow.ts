@@ -3,7 +3,7 @@ import { countPlannedLines } from './planned-lines'
 import type { CommissionEventWithLineItems, CommissionLineItem, LineType } from './types'
 
 export const MEETING_STATUS = {
-  prospect: 'Prospect', tentative: 'Tentative', definite: 'Confirmed', operating: 'Operating',
+  prospect: 'Prospect', tentative: 'Tentative', definite: 'Definite', operating: 'Operating',
   ended: 'Complete', on_hold: 'On Hold', cancelled: 'Cancelled', lost: 'Lost',
 } as const
 export type MeetingStatus = keyof typeof MEETING_STATUS

@@ -111,15 +111,6 @@ export function queueViewFilters<T extends string>({ label, defaults, shortcuts,
   return { filters, customSelection: !defaultSelected && !views.some(({ values }) => matches(values)) }
 }
 
-function quickFilterLabel(filter: QuickFilter) {
-  return <>
-    {filter.colors?.length ? <span className="ta-chip-swatches" aria-hidden="true">
-      {filter.colors.map(color => <span key={color} style={{ backgroundColor: color }} />)}
-    </span> : null}
-    {filter.label}
-  </>
-}
-
 export function CollectionFilterBar({ filters, advanced, advancedActive, trailingFilter, expandTrailing, keepTrailingVisible, wrap, dividerAfter, onClear }: {
   filters: readonly QuickFilter[]; advanced?: ReactNode; advancedActive?: boolean; onClear: () => void
   trailingFilter?: (compact: boolean) => ReactNode; expandTrailing?: boolean; keepTrailingVisible?: boolean; wrap?: boolean; dividerAfter?: string
@@ -183,14 +174,14 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
   const chip = (filter: QuickFilter) => <button key={filter.label} type="button" className="ta-chip" aria-pressed={filter.active}
     data-chart-color={filter.colors?.[0]}
     style={filter.colors?.length ? { '--ta-chip-color': filter.colors.length === 1 ? filter.colors[0] : '#475569' } as CSSProperties : undefined}
-    title={filter.description} onClick={filter.onClick}>{quickFilterLabel(filter)}</button>
+    title={filter.description} onClick={filter.onClick}>{filter.label}</button>
   const withDivider = (index: number, key: string, node: ReactNode) => dividerAfter && filters[index - 1]?.label === dividerAfter
     ? <span key={key} className="inline-flex shrink-0 items-center gap-2"><span aria-hidden="true" className="text-gray-500">|</span>{node}</span>
     : node
 
   return <div className={`ta-filter-bar ${trailingOnNextRow ? 'flex-wrap' : ''}`} data-wrap={wrap || undefined} ref={ref} role="group" aria-label="Quick filters">
     <div className="ta-ruler" ref={measure} aria-hidden="true">
-      {filters.map((filter, index) => withDivider(index, filter.label, <span key={filter.label} className="ta-chip">{quickFilterLabel(filter)}</span>))}
+      {filters.map((filter, index) => withDivider(index, filter.label, <span key={filter.label} className="ta-chip">{filter.label}</span>))}
       {trailingFilter && <span className={`shrink-0 ${trailingWidthClass}`} />}
     </div>
     <svg data-quick-filter-icon aria-hidden="true" className={`h-6 w-6 shrink-0 text-gray-500 ${wrap ? 'mt-1.5' : ''}`} viewBox="0 0 24 24"

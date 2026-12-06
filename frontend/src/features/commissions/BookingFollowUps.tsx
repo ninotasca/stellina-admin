@@ -35,7 +35,7 @@ export function BookingInvoiceActions({ lines, status, onSave }: {
 
   return <>
     {lines.length > 0 && <section aria-label={title} className="ta-panel overflow-hidden !p-0">
-      <header className="ta-card-header !bg-red-700 flex items-center gap-3 px-4 py-3 sm:px-5 dark:!bg-red-800">
+      <header data-work-action={receivingPayment ? 'awaiting_payment' : 'needs_invoice'} className="ta-card-header flex items-center gap-3 px-4 py-3 sm:px-5">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor"
           strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={INVOICE_ICON_PATH} /></svg>
         <h2 className="text-xl font-semibold">{title}</h2>
@@ -109,7 +109,7 @@ export function BookingFollowUps({ outstanding, onReceive }: {
   if (!outstanding.length) return null
 
   return <section aria-label="Outstanding points" className="ta-panel overflow-hidden !p-0">
-    <header data-accent="blue" className="ta-card-header flex items-center gap-3 px-4 py-3 sm:px-5">
+    <header data-work-action="outstanding" className="ta-card-header flex items-center gap-3 px-4 py-3 sm:px-5">
       <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor"
         strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M5 21V4m0 1c5-5 9 4 14 0v10c-5 4-9-4-14 0" /></svg>
       <h2 className="text-xl font-semibold">Outstanding Points</h2>

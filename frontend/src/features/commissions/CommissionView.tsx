@@ -21,7 +21,7 @@ import { PipelineBookingEditor } from './PipelineBookingEditor';
 import { countPlannedLines, isPipelineLinePlaceholder } from './planned-lines';
 import { LINE_TYPE_LABEL, LINE_TYPE_ORDER } from './line-types';
 import { PAYMENT_STATUS_OPTIONS } from './payment-status';
-import { assessBooking, ATTENTION_RULES, bookingBusinessDay, MEETING_STATUS } from './booking-workflow';
+import { assessBooking, ATTENTION_RULES, bookingBusinessDay } from './booking-workflow';
 import { bookingLocation } from './booking-location';
 import { BookingDetailsCard } from './BookingDetailsCard';
 import { BookingNotesLayout, CardNotesDisclosure } from './CardNotesDisclosure';
@@ -112,7 +112,7 @@ const CommissionView: React.FC = () => {
   const workflow = assessBooking(event, new Date(businessDay));
   const statusPicker = (trailingAction: React.ReactNode) => (
     <BookingStatusSelect value={event.booking_status} onChange={next => void changeBookingStatus(event, next)}
-      variant="badge" displayLabel={MEETING_STATUS[workflow.status]} disabled={statusSaving} trailingAction={trailingAction} />
+      variant="badge" meetingStatus={workflow.status} disabled={statusSaving} trailingAction={trailingAction} />
   );
   const statusAlert = statusError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{statusError}</p>;
   const statusAnimation = interstitial && <StatusInterstitial variant={interstitial} onDismiss={() => setInterstitial(null)} />;
@@ -156,7 +156,7 @@ const CommissionView: React.FC = () => {
           variant="action" align="start" disabled={statusSaving} />
       )}
       heading={<>
-        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-gray-200 pb-4 sm:items-center">
+        <header className="grid grid-cols-1 items-start gap-3 border-b border-gray-200 pb-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <h1 className="min-w-0 break-words text-3xl font-bold leading-tight sm:text-4xl">{event.meeting_name}</h1>
           <CardNotesDisclosure notes={{ label: 'Booking Notes', count: notes.length + (savedBookingNote ? 1 : 0), content: bookingNoteFeed }}>
             {button => statusPicker(button)}

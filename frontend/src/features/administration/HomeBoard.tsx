@@ -7,7 +7,7 @@ import { homeQueue, homeQueueStage, type HomeItem, type HomePointsBooking, type 
 
 const dateFormat = { month: 'short', day: 'numeric', year: 'numeric' } as const
 const cardClass = 'ta-card-accent ta-home-queue-card block w-full rounded-lg border border-gray-200 bg-white p-3 text-left focus-visible:border-brand-500'
-const queueFrameColors = { in_pipeline: 'var(--ta-action-gold)', needs_invoice: 'var(--ta-card-red)', awaiting_payment: 'var(--ta-card-slate)' } as const
+const queueFrameColors = { in_pipeline: 'var(--ta-action-gold)', needs_invoice: 'var(--ta-needs-invoice)', awaiting_payment: 'var(--ta-awaiting-payment)' } as const
 const upcomingColor = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === 'booked')!.color
 
 function HomeCard({ record, onOpen, children }: {
@@ -139,7 +139,7 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
           <HomeCard record={item}><BookingCardDetails item={item} /></HomeCard>
         </li>)}</ul> : <p className="text-sm text-gray-600">No booked meetings are coming up.</p>}
       </QueueSection>}
-      {outstandingPoints.length > 0 && <QueueSection title="Outstanding Points" color={queueFrameColors.needs_invoice} lightText href="/points" linkLabel="See all points">
+      {outstandingPoints.length > 0 && <QueueSection title="Outstanding Points" color="var(--ta-needs-invoice)" lightText href="/points" linkLabel="See all points">
         <ul className="space-y-2">{outstandingPoints.map(booking => <li key={booking.eventId}>
           <OutstandingPointsCard booking={booking} />
         </li>)}</ul>

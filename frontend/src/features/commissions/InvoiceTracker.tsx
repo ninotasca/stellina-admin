@@ -201,7 +201,7 @@ const InvoiceTracker: React.FC = () => {
                           {row.event.meeting_name}
                         </Link>
                       </td>
-                      <td role="cell" data-label="Invoice Status">
+                      <td role="cell" data-label="Invoice Status" className="ta-prominent-actions">
                         {row.stage === 'not_due' || row.stage === 'no_commission' || row.stage === 'cancelled'
                           ? <span className="text-sm text-gray-600 dark:text-gray-300">{INVOICE_STATUS[row.stage]}</span>
                           : <BookingLifecycleLabel stage={row.stage} label={INVOICE_STATUS[row.stage]} pill />}
@@ -240,7 +240,7 @@ const InvoiceTracker: React.FC = () => {
 };
 
 const SummaryCard: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div data-accent="red" className="ta-card-accent rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+  <div data-work-action="awaiting_payment" className="ta-card-accent rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
     <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">{label}</p>
     <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{value}</p>
   </div>

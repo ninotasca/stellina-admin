@@ -1219,7 +1219,7 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
           </div>
         </div>
       ) : (
-        <p className="mt-3 text-xs text-gray-400 italic">Payment status applies once the booking is Confirmed.</p>
+        <p className="mt-3 text-xs text-gray-400 italic">Payment status applies once the booking is Definite.</p>
       )}
 
       {/* Notes feed */}

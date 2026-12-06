@@ -11,13 +11,13 @@ export const BOOKING_LIFECYCLE_STAGES = [
   {
     key: 'awaiting_payment',
     label: 'Awaiting Payment',
-    color: STAGE_COLOR.invoiced,
+    color: 'var(--ta-awaiting-payment-marker)',
     rule: 'The booking is Definite, the meeting has ended, and every unpaid invoice has a recorded sent date. At least one invoice is still unpaid.',
   },
   {
     key: 'needs_invoice',
     label: 'Needs Invoice',
-    color: '#dc2626',
+    color: 'var(--ta-needs-invoice-marker)',
     rule: 'The booking is Definite, the meeting has ended, and at least one unpaid commission line has no recorded invoice sent date. This stage takes precedence even if another invoice is awaiting payment.',
   },
   {
@@ -59,7 +59,7 @@ export const BOOKING_LIFECYCLE_STAGES = [
   {
     key: 'needs_review',
     label: 'Needs Attention',
-    color: '#7f1538',
+    color: 'var(--ta-needs-review-marker)',
     rule: 'The booking cannot be classified reliably. Examples include missing or conflicting dates, a Prospect or Tentative meeting whose start date has passed, or an ended meeting with no commission lines and no confirmation that invoices are unnecessary.',
   },
 ] as const

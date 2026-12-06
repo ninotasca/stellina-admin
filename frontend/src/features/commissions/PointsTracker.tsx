@@ -15,8 +15,8 @@ type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'status';
 type SortDir = 'asc' | 'desc';
 const statuses = {
   received: { label: 'Received', priority: 0, color: '#417455' },
-  pending: { label: 'Pending', priority: 1, color: '#94712d' },
-  outstanding: { label: 'Outstanding', priority: 2, color: '#a45950' },
+  pending: { label: 'Pending', priority: 1, color: 'var(--ta-awaiting-payment-marker)' },
+  outstanding: { label: 'Outstanding', priority: 2, color: 'var(--ta-needs-invoice-marker)' },
 } as const;
 type PointsStatus = keyof typeof statuses;
 const statusOrder: PointsStatus[] = ['received', 'pending', 'outstanding'];
@@ -158,9 +158,9 @@ const PointsTracker: React.FC = () => {
                         </button>
                         {r.hotel_property && <div className="text-[13px] font-medium text-gray-500">{r.hotel_property}</div>}
                       </th>
-                      <td role="cell" data-label="Status" className="px-3 py-2">
-                        <span className="ta-lifecycle-label" data-pill
-                          style={{ '--ta-exception': statuses[r.status].color } as CSSProperties}>
+                      <td role="cell" data-label="Status" className="ta-prominent-actions px-3 py-2">
+                        <span className="ta-lifecycle-label" data-pill data-work-action={r.status === 'received' ? undefined : r.status}
+                          style={r.status === 'received' ? { '--ta-exception': statuses.received.color } as CSSProperties : undefined}>
                           {statuses[r.status].label}
                         </span>
                         {r.received && r.received_date && <time dateTime={r.received_date}
