@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatDate } from '../../platform/ui/date'
+import { WARNING_ICON_PATH } from '../../platform/ui/icon-paths'
 import type { MeetingStatus } from './booking-workflow'
 
 export function BookingStatusBanner({ status, startDate, startsIn, complete, ready }: {
@@ -48,7 +49,7 @@ function BookingBanner({ title, attention = false, children }: {
     className={`flex items-start gap-3 rounded-xl border border-s-4 px-4 py-3 ${tone}`}>
     <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6 shrink-0" fill="none" stroke="currentColor"
       strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-      {attention ? <><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></> : <path d="m5 12 4 4L19 6" />}
+      <path d={attention ? WARNING_ICON_PATH : 'm5 12 4 4L19 6'} />
     </svg>
     <div className="min-w-0">
       <h2 className="font-semibold">{title}</h2>

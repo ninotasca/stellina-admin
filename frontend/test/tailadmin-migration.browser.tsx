@@ -882,7 +882,7 @@ async function run() {
   commissionApi.listEvents = async () => data
   commissionApi.listLineItemNotes = async () => []
   check([...document.querySelectorAll('thead th')].map(cell => cell.textContent?.trim()).join(',') ===
-    'Who owes you,Meeting,Invoice Status,Invoice type,Meeting end date,Date invoiced,Age,Amount,Notes', 'Invoice columns are out of order')
+    'Who owes you,Meeting,Invoice Status,Meeting end date,Date invoiced,Age,Amount,Notes', 'Invoice columns are out of order')
   check(document.querySelector('tbody [data-label="Who owes you"] .font-semibold')?.textContent?.trim() === 'Fixture hotel' &&
     document.querySelector('tbody [data-label="Meeting"]')?.textContent?.trim() === 'Spring summit',
     'The hotel payer and meeting cells must show the primary names')
@@ -891,10 +891,9 @@ async function run() {
   const payerLink = meetingLink.closest('tr')?.querySelector<HTMLAnchorElement>('[data-label="Who owes you"] a')
   check(payerLink?.href === meetingLink.href && payerLink?.target === '_blank' &&
     payerLink?.textContent === 'Fixture hotel', 'The payer name must link to the same booking in a new tab')
-  click('Invoice type')
-  check(document.querySelector('tbody [data-label="Invoice type"] [data-line-type="dmc"]')?.closest('tr') ===
-    document.querySelector('tbody tr'), 'Invoice type must sort the rows by the type shown')
-  const [payerName, payerProperty] = document.querySelector('tbody [data-label="Who owes you"]')!.children
+  const dmcPayer = [...document.querySelectorAll('tbody [data-label="Who owes you"]')]
+    .find(cell => cell.firstElementChild?.textContent === 'Fixture DMC')
+  const [payerName, payerProperty] = dmcPayer?.children ?? []
   check(payerName?.textContent === 'Fixture DMC' && payerProperty?.textContent === 'Fixture property' &&
     Number.parseFloat(getComputedStyle(payerProperty).fontSize) < Number.parseFloat(getComputedStyle(payerName).fontSize) &&
     payerProperty.getBoundingClientRect().top >= payerName.getBoundingClientRect().bottom,
@@ -2775,16 +2774,21 @@ async function run() {
     const queue = document.querySelector(`section[aria-label="${label}"]`)
     const header = queue?.querySelector('header')
     const record = queue?.querySelector('li > a')
-    check(header && record && getComputedStyle(header).backgroundColor === expectedColor &&
-      getComputedStyle(record).backgroundColor !== expectedColor && getComputedStyle(record).boxShadow.includes(expectedColor),
-      `${label} must use its stage color on the header and record edge`)
+    check(header && record && getComputedStyle(record).boxShadow.includes(expectedColor),
+      `${label} must use its stage color on the record edge`)
+    if (label === 'Needs Invoice' || label === 'Awaiting Payment' || label === 'Outstanding Points') {
+      const icon = header.querySelector('[data-home-queue-icon]')
+      check(getComputedStyle(header).backgroundColor !== expectedColor && icon &&
+        icon.getAttribute('aria-hidden') === 'true' && icon.getBoundingClientRect().width === 32 &&
+        getComputedStyle(icon).color === expectedColor, `${label} should use a muted header and a prominent action icon`)
+    } else {
+      check(getComputedStyle(header).backgroundColor === expectedColor, `${label} should retain its header color`)
+    }
   }
-  for (const label of ['Pipeline bookings', 'Awaiting Payment']) {
-    const header = document.querySelector(`[aria-label="${label}"] header`)!
-    check(getComputedStyle(header.querySelector('h2')!).color === 'rgb(255, 255, 255)' &&
-      getComputedStyle(header.querySelector('a')!).color === 'rgb(255, 255, 255)',
-      `${label} should use white heading and link text`)
-  }
+  const pipelineHeader = document.querySelector('[aria-label="Pipeline bookings"] header')!
+  check(getComputedStyle(pipelineHeader.querySelector('h2')!).color === 'rgb(255, 255, 255)' &&
+    getComputedStyle(pipelineHeader.querySelector('a')!).color === 'rgb(255, 255, 255)',
+    'The pipeline should use white heading and link text')
   const homeSpring = document.querySelector('main a[href="/commissions/spring"]')
   const homeFall = document.querySelector('main a[href="/commissions/fall"]')
   check(homeSpring?.textContent?.includes('Commission Line Hotel') && homeFall?.textContent?.includes('Austin, TX') &&

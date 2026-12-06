@@ -75,6 +75,12 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
   border-start-start-radius: inherit;
   border-start-end-radius: inherit;
 }
+.ta-home-frame-header[data-work-action] {
+  background-color: color-mix(in srgb, var(--ta-home-frame) 14%, var(--ta-work-surface));
+  color: #1f2937;
+}
+.dark .ta-home-frame-header[data-work-action] { color: #f1f5f9; }
+.ta-home-frame-header [data-home-queue-icon] { color: var(--ta-exception); }
 .ta-shell .ta-home-frame-header a:focus-visible { outline-color: currentColor; }
 .ta-shell .ta-card-accent {
   box-shadow: inset 3px 0 var(--ta-card-accent), var(--tw-shadow, 0 0 #0000);
@@ -172,7 +178,6 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 }
 @container ta-collection (max-width: 640px) {
   .ta-bookings-table > :is(thead, tbody) > tr > [data-label="Location"],
-  .ta-invoices-table > :is(thead, tbody) > tr > [data-label="Invoice type"],
   .ta-points-table > :is(thead, tbody) > tr > [data-label="Hotel Flag"] { display: none; }
 }
 @container ta-collection (max-width: 560px) {
@@ -356,6 +361,7 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
   color: color-mix(in srgb, var(--ta-exception) 52%, #1e1231);
 }
 .dark .ta-attention-banner { color: color-mix(in srgb, var(--ta-exception) 55%, white); }
+.ta-attention-banner > svg { color: var(--ta-exception); }
 .ta-crm-status { --ta-exception: var(--ta-context); }
 .ta-lifecycle-label:is([data-exception], [data-pill]) {
   display: inline-flex;

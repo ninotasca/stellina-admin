@@ -1,6 +1,5 @@
 import { useBookingBusinessDay } from './useBookingBusinessDay';
 import { BookingLifecycleLabel } from './BookingLifecycleLabel';
-import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -17,7 +16,7 @@ import { BOOKING_LIFECYCLE_STAGES, calendarDaysSince } from './booking-lifecycle
 import { assessBooking, INVOICE_STATUS, type InvoiceStatus } from './booking-workflow';
 
 const invoiceColumns = [
-  ['party', 'Who owes you'], ['meeting', 'Meeting'], ['status', 'Invoice Status'], ['type', 'Invoice type'], ['end', 'Meeting end date'],
+  ['party', 'Who owes you'], ['meeting', 'Meeting'], ['status', 'Invoice Status'], ['end', 'Meeting end date'],
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
@@ -132,7 +131,6 @@ const InvoiceTracker: React.FC = () => {
           case 'amount': return (Number(a.line.commission_amount || 0) - Number(b.line.commission_amount || 0)) * direction;
           case 'meeting': return a.event.meeting_name.localeCompare(b.event.meeting_name) * direction;
           case 'party': return invoiceParty(a.line).name.localeCompare(invoiceParty(b.line).name) * direction;
-          case 'type': return a.line.line_type.localeCompare(b.line.line_type) * direction;
           case 'status': return (lifecycleOptions.findIndex(option => option.value === a.stage) -
             lifecycleOptions.findIndex(option => option.value === b.stage)) * direction;
         }
@@ -205,9 +203,6 @@ const InvoiceTracker: React.FC = () => {
                         {row.stage === 'not_due' || row.stage === 'no_commission' || row.stage === 'cancelled'
                           ? <span className="text-sm text-gray-600 dark:text-gray-300">{INVOICE_STATUS[row.stage]}</span>
                           : <BookingLifecycleLabel stage={row.stage} label={INVOICE_STATUS[row.stage]} pill />}
-                      </td>
-                      <td role="cell" data-label="Invoice type">
-                        <LineTypeBadge type={row.line.line_type} />
                       </td>
                       <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
                       <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date, '—')}</td>
