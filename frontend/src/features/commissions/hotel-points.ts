@@ -1,14 +1,17 @@
 import { calendarDaysSince } from './booking-lifecycle';
 import { invoiceParty } from './invoice-party';
+import { isPipelineLinePlaceholder } from './planned-lines';
 import { pointTypeDraft, pointTypeValue } from './point-types';
-import type { CommissionEventWithLineItems, CommissionPoints, HotelPointsStatus } from './types';
+import type { CommissionEventWithLineItems, CommissionLineItem, CommissionPoints, HotelPointsStatus } from './types';
+
+export type BookingPointsTarget = { line: CommissionLineItem; point?: CommissionPoints } | { line?: never; point: CommissionPoints };
 
 export const HOTEL_POINTS_STATUS_LABEL: Record<HotelPointsStatus, string> = {
   unavailable: 'No points available',
   undetermined: 'To be determined',
   negotiating: 'In negotiations',
   contracted_tbd: 'Contracted · amount TBD',
-  contracted_known: 'Contracted · amount known',
+  contracted_known: 'Contracted',
 };
 
 export function pointsHotelId(point: CommissionPoints) {
@@ -16,8 +19,34 @@ export function pointsHotelId(point: CommissionPoints) {
   return point.hotel_line_item_id === undefined ? point.id : point.hotel_line_item_id;
 }
 
+export function groupBookingPoints(event: CommissionEventWithLineItems) {
+  const hotels = event.line_items.filter(line => line.line_type === 'hotel' && !isPipelineLinePlaceholder(line, event));
+  const hotelIds = new Set(hotels.map(line => line.id));
+  const eligibleHotels = hotels.filter(line => line.hotel_points_status !== 'unavailable' && line.payment_status !== 'cancelled');
+  const points = event.points ?? [];
+  const bookingPointsByHotel = new Map<string | null, CommissionPoints[]>();
+  for (const point of points) {
+    if (hotelIds.has(pointsHotelId(point) ?? '')) continue;
+    // Only display legacy booking records beside a hotel when the match is clear.
+    const flag = pointTypeValue(pointTypeDraft(point.point_type)).toLowerCase();
+    const matchingHotels = eligibleHotels.filter(line => flag && line.hotel_flag &&
+      pointTypeValue(pointTypeDraft(line.hotel_flag)).toLowerCase() === flag);
+    const fallbackHotel = hotels.length === 1 ? eligibleHotels.find(line => !line.hotel_flag || !flag) : undefined;
+    const hotel = matchingHotels.length === 1 ? matchingHotels[0] : fallbackHotel;
+    const key = point.hotel_line_item_id ? null : hotel?.id ?? null;
+    const group = bookingPointsByHotel.get(key) ?? [];
+    group.push(point);
+    bookingPointsByHotel.set(key, group);
+  }
+  return bookingPointsByHotel;
+}
+
 export function resolvedHotelPointsStatus(status?: HotelPointsStatus | null, point?: CommissionPoints): HotelPointsStatus {
   return status ?? (point?.points == null ? 'undetermined' : 'contracted_known');
+}
+
+export function hasKnownPointsAmount({ line, point }: BookingPointsTarget): boolean {
+  return point?.points != null && (!line || resolvedHotelPointsStatus(line.hotel_points_status, point) === 'contracted_known');
 }
 
 export function pointsReceiptStatus(received: boolean, meetingEnd: string | null, today: Date): 'received' | 'outstanding' | 'pending' {

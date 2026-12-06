@@ -3,12 +3,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { commissionApi } from './api';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue } from './point-types';
-import { HOTEL_POINTS_STATUS_LABEL, pointsHotelId, resolvedHotelPointsStatus } from './hotel-points';
+import { groupBookingPoints, hasKnownPointsAmount, HOTEL_POINTS_STATUS_LABEL, outstandingBookingPoints, pointsHotelId, resolvedHotelPointsStatus, type BookingPointsTarget } from './hotel-points';
 import NoteFeed from './NoteFeed';
 import { BookingLabDialog } from './BookingLabDialog';
-import { hasActualCommission, LINE_FINANCIAL_LABEL } from './commission-amounts';
+import { calculatedLineCommission, hasActualCommission, LINE_FINANCIAL_LABEL } from './commission-amounts';
+import { CommissionRateField, MoneyField } from './LineFinancialFields';
 import { BookingCommissionEstimate, BookingContractCard } from './BookingContractCard';
 import { BookingFollowUps, BookingInvoiceActions } from './BookingFollowUps';
+import { BookingPointsCard } from './BookingPointsCard';
+import { BookingPointsEditor, type BookingPointsValues } from './BookingPointsEditor';
+import { PointsReceivedDateField } from './PointsReceivedDateField';
 import { PipelineLineCards } from './PipelineLineCards';
 import { PipelineLineButton } from './PipelineLineButton';
 import { LineSectionIcon, PipelineLineIcon } from './PipelineLineIcon';
@@ -21,8 +25,8 @@ import { bookingLocation } from './booking-location';
 import { BookingDetailsCard } from './BookingDetailsCard';
 import { BookingNotesLayout, CardNotesDisclosure } from './CardNotesDisclosure';
 import { BookingStatusSelect } from './BookingStatusSelect';
+import { BookingStatusBanner } from './BookingStatusBanner';
 import { classifyTransition, StatusInterstitial, type InterstitialVariant } from './StatusInterstitial';
-import CurrencyInput from '../../platform/ui/CurrencyInput';
 import { formatDateInputValue } from '../../platform/ui/date';
 import type {
   BookingStatus,
@@ -31,6 +35,7 @@ import type {
   CommissionLineItem,
   CommissionLineItemCreate,
   CommissionPoints,
+  CommissionPointsUpdate,
   HotelPointsStatus,
   LineType,
   PaymentStatus,
@@ -110,6 +115,7 @@ const CommissionView: React.FC = () => {
   const statusAnimation = interstitial && <StatusInterstitial variant={interstitial} onDismiss={() => setInterstitial(null)} />;
   const notes = event.event_notes ?? [];
   const savedBookingNote = event.notes?.trim();
+  const bookingPointsByHotel = groupBookingPoints(event);
   const bookingNoteFeed = <>
     {savedBookingNote && <div className="mb-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
       <p className="text-xs font-semibold text-gray-600">Saved booking note</p>
@@ -141,6 +147,7 @@ const CommissionView: React.FC = () => {
       <Link className="text-sm font-medium text-brand-700 hover:underline" to="/commissions/list">Bookings</Link>
     </nav>
     <BookingColumns key={event.id} event={event} editingDetails={editingIntakeId === event.id}
+      bookingPointsByHotel={bookingPointsByHotel}
       changeStatusAction={(event.booking_status === 'prospect' || event.booking_status === 'tentative') && (
         <BookingStatusSelect value={event.booking_status} onChange={next => void changeBookingStatus(event, next)}
           variant="action" align="start" disabled={statusSaving} />
@@ -173,16 +180,16 @@ const CommissionView: React.FC = () => {
         setEvent(previous => previous?.id === event.id ? { ...previous, estimated_commission: saved } : previous);
         return saved;
       }}
+      onSavePointRecord={async (point, values) => {
+        const saved = await commissionApi.updatePoint(point.id, values);
+        setEvent(previous => previous?.id === event.id ? {
+          ...previous,
+          points: (previous.points ?? []).map(record => record.id === saved.id ? saved : record),
+        } : previous);
+      }}
       onSaveInvoiceStatus={async (line, status, date) => {
         const updated = await commissionApi.updateLineItem(line.id, {
-          line_type: line.line_type,
-          company_name: line.company_name,
-          resort_hotel: line.resort_hotel,
-          arrival_date: line.arrival_date,
-          depart_date: line.depart_date,
-          revenue: line.revenue,
-          commission_pct: line.commission_pct,
-          commission_amount: line.commission_amount,
+          ...lineItemUpdatePayload(line),
           paid_date: status === 'paid' ? date : line.paid_date,
           payment_status: status,
           invoice_sent_date: status === 'invoiced' ? date : line.invoice_sent_date,
@@ -229,13 +236,31 @@ const trimToNullStr = (s: string): string | null => {
   return t === '' ? null : t;
 };
 
-function BookingColumns({ event, heading, bookingDetails, changeStatusAction, onSaveEstimate, onSaveInvoiceStatus, editingDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
+function lineItemUpdatePayload(line: CommissionLineItem): CommissionLineItemCreate {
+  return {
+    line_type: line.line_type,
+    company_name: line.company_name,
+    resort_hotel: line.resort_hotel,
+    arrival_date: line.arrival_date,
+    depart_date: line.depart_date,
+    revenue: line.revenue,
+    commission_pct: line.commission_pct,
+    commission_amount: line.commission_amount,
+    payment_status: line.payment_status,
+    invoice_sent_date: line.invoice_sent_date,
+    paid_date: line.paid_date,
+  };
+}
+
+function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, changeStatusAction, onSaveEstimate, onSaveInvoiceStatus, onSavePointRecord, editingDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
   event: CommissionEventWithLineItems;
+  bookingPointsByHotel: ReadonlyMap<string | null, CommissionPoints[]>;
   heading: React.ReactNode;
   bookingDetails: React.ReactNode;
   changeStatusAction: React.ReactNode;
   onSaveEstimate: (amount: string | null) => Promise<string | null>;
   onSaveInvoiceStatus: (line: CommissionLineItem, status: 'invoiced' | 'paid', date: string) => Promise<void>;
+  onSavePointRecord: (point: CommissionPoints, values: CommissionPointsUpdate) => Promise<void>;
   editingDetails: boolean;
   onCloseDetails: () => void;
   onSaveDetails: (value: CommissionEvent) => void;
@@ -249,9 +274,12 @@ function BookingColumns({ event, heading, bookingDetails, changeStatusAction, on
     ? event.points?.find(point => pointsHotelId(point) === editingLine.id)
     : undefined;
   const [saving, setSaving] = useState(false);
+  const [pointsReceipt, setPointsReceipt] = useState<BookingPointsTarget | null>(null);
   const [message, setMessage] = useState('');
-  const invoicesEligible = canInvoiceBooking(event);
-  const stage = bookingLifecycleStage(event, new Date());
+  const today = new Date();
+  const invoicesEligible = canInvoiceBooking(event, today);
+  const stage = bookingLifecycleStage(event, today);
+  const outstandingPoints = outstandingBookingPoints(event, today);
   const showInvoiceActions = stage === 'needs_invoice' || stage === 'awaiting_payment';
   const canEstimate = event.booking_status === 'prospect' && !event.line_items.some(hasActualCommission);
   const savedCounts = countPlannedLines(event.line_items
@@ -273,17 +301,53 @@ function BookingColumns({ event, heading, bookingDetails, changeStatusAction, on
     setEditor({ category: type, line });
   }
 
+  async function savePoints(target: BookingPointsTarget, values: BookingPointsValues) {
+    const { line, point } = target;
+    const { program, status, amount, received, receivedDate } = values;
+    if (!line) {
+      await onSavePointRecord(point, { point_type: program, points: amount, received, received_date: receivedDate });
+      return;
+    }
+    const hotelPoints = status === 'contracted_known'
+      ? { request_id: point?.id ?? line.id, point_type: program, points: amount, received, received_date: receivedDate }
+      : point && program && program !== point.point_type ? { request_id: point.id, point_type: program } : undefined;
+    const updated = await commissionApi.updateLineItem(line.id, {
+      ...lineItemUpdatePayload(line),
+      hotel_flag: program || null,
+      hotel_points_status: status,
+      ...(hotelPoints && { hotel_points: hotelPoints }),
+    });
+    onSaved(updated, hotelPoints ? true : undefined, hotelPoints && savedHotelPoint(updated, hotelPoints, point));
+  }
+
   return <div className="min-w-0">
     <BookingNotesLayout heading={heading}>
       <div className="grid min-w-0 grid-cols-1 gap-4">
         {bookingDetails}
-        <BookingContractCard event={event} onSaveEstimate={canEstimate ? onSaveEstimate : undefined} />
+        <BookingContractCard event={event} onSaveEstimate={canEstimate ? onSaveEstimate : undefined}
+          onSaveFinancials={async (line, values) => {
+            const saved = await commissionApi.updateLineItem(line.id, { ...lineItemUpdatePayload(line), ...values });
+            onSaved(saved);
+            return saved;
+          }} />
+        <BookingPointsCard event={event} bookingPointsByHotel={bookingPointsByHotel} onSave={savePoints} />
       </div>
       <section aria-label="Booking actions" className="grid min-w-0 grid-cols-1 gap-4">
+        <BookingStatusBanner stage={stage} startDate={event.arrival_date} today={today} hasOutstandingPoints={outstandingPoints.length > 0} />
         {stage === 'needs_invoice' && <BookingInvoiceActions event={event} status="invoiced" onSave={onSaveInvoiceStatus} />}
         {showInvoiceActions && <BookingInvoiceActions event={event} status="paid" onSave={onSaveInvoiceStatus} />}
         {canEstimate && event.estimated_commission == null && <BookingCommissionEstimate estimate={null} onSave={onSaveEstimate} />}
-        <BookingFollowUps event={event} />
+        <BookingFollowUps outstanding={outstandingPoints} onReceive={async entry => {
+          const points = event.points ?? [];
+          const line = event.line_items.find(item => item.id === entry.id && item.line_type === 'hotel');
+          const point = line ? points.find(record => pointsHotelId(record) === line.id)
+            : points.find(record => `booking:${record.id}` === entry.id);
+          if (line) {
+            setPointsReceipt({ line, point });
+          } else if (point) {
+            setPointsReceipt({ point });
+          }
+        }} />
         {(changeStatusAction || pending.length > 0) && <section aria-label="Booking and category actions" className="flex flex-wrap gap-2">
           {changeStatusAction}
           {pending.map(({ type, index, label, accessibleLabel }) => <PipelineLineButton key={`${type}-${index}`}
@@ -291,9 +355,18 @@ function BookingColumns({ event, heading, bookingDetails, changeStatusAction, on
             onClick={() => openLine(type)} />)}
         </section>}
         {message && <p className="text-sm text-gray-700" role="status">{message}</p>}
-        <PipelineLineCards event={event} invoicesEligible={invoicesEligible && !showInvoiceActions} onEdit={line => openLine(line.line_type, line)} />
+        <PipelineLineCards event={event} bookingPointsByHotel={bookingPointsByHotel}
+          invoicesEligible={invoicesEligible && !showInvoiceActions} onEdit={line => openLine(line.line_type, line)} />
       </section>
     </BookingNotesLayout>
+    {pointsReceipt && <BookingPointsEditor targets={[pointsReceipt]} receiving onClose={() => setPointsReceipt(null)}
+      onSave={async (target, values) => {
+        if (target.point && hasKnownPointsAmount(target)) {
+          await onSavePointRecord(target.point, { received: true, received_date: values.receivedDate });
+        } else {
+          await savePoints(target, values);
+        }
+      }} />}
     {editingDetails && <PipelineBookingEditor event={event} onClose={onCloseDetails} onSave={onSaveDetails} />}
     {category && <BookingLabDialog title={`${editingLine ? 'Edit' : 'Add'} ${LINE_TYPE_LABEL[category]}`}
       headingIcon={<span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-gray-600"><PipelineLineIcon type={category} /></span>}
@@ -328,17 +401,7 @@ function BookingColumns({ event, heading, bookingDetails, changeStatusAction, on
           const linePayload = hotelPoints ? { ...payload, hotel_points: hotelPoints } : payload;
           const saved = existingId ? await commissionApi.updateLineItem(existingId, linePayload)
             : await commissionApi.addLineItem(event.id, linePayload);
-          const savedPoint: CommissionPoints | undefined = hotelPoints && {
-            id: hotelPoints.request_id,
-            event_id: saved.event_id,
-            hotel_line_item_id: saved.id,
-            point_type: hotelPoints.point_type ?? initialHotelPoints?.point_type ?? '',
-            points: hotelPoints.points ?? initialHotelPoints?.points ?? null,
-            notes: initialHotelPoints?.notes ?? '',
-            received: hotelPoints.received ?? initialHotelPoints?.received ?? false,
-            created_at: initialHotelPoints?.created_at ?? saved.updated_at,
-            updated_at: saved.updated_at,
-          };
+          const savedPoint = hotelPoints && savedHotelPoint(saved, hotelPoints, initialHotelPoints);
           onSaved(saved, hotelPoints ? true : undefined, savedPoint);
           setEditor(null);
           setMessage(`${LINE_TYPE_LABEL[category]} ${editingLine ? 'updated' : 'added'}.`);
@@ -346,6 +409,22 @@ function BookingColumns({ event, heading, bookingDetails, changeStatusAction, on
       />
     </BookingLabDialog>}
   </div>;
+}
+
+function savedHotelPoint(line: CommissionLineItem, values: NonNullable<CommissionLineItemCreate['hotel_points']>, previous?: CommissionPoints): CommissionPoints {
+  const received = values.received ?? previous?.received ?? false;
+  return {
+    id: values.request_id,
+    event_id: line.event_id,
+    hotel_line_item_id: line.id,
+    point_type: values.point_type ?? previous?.point_type ?? '',
+    points: values.points === undefined ? previous?.points ?? null : values.points,
+    notes: previous?.notes ?? '',
+    received,
+    received_date: received ? (values.received_date === undefined ? previous?.received_date ?? null : values.received_date) : null,
+    created_at: previous?.created_at ?? line.updated_at,
+    updated_at: line.updated_at,
+  };
 }
 
 interface LineItemEditFormProps {
@@ -362,27 +441,6 @@ interface LineItemEditFormProps {
   onDelete?: () => Promise<void>;
   // Notes feed (accumulating). Omitted when isNew (line item not yet persisted).
 
-}
-
-function calculatedLineCommission(revenue: string | null = '', percentage: string | null = '') {
-  if (!revenue || !percentage) return '';
-  const amount = Number(revenue);
-  const rate = Number(percentage);
-  return Number.isFinite(amount) && Number.isFinite(rate) ? (amount * rate / 100).toFixed(2) : '';
-}
-
-function MoneyField({ label, value, onChange }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return <label className="ta-field min-w-0">
-    <span>{label}</span>
-    <span className="relative">
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-gray-500">$</span>
-      <CurrencyInput value={value} onChange={onChange} className="ta-control w-full !pl-7 tabular-nums" />
-    </span>
-  </label>;
 }
 
 const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
@@ -412,6 +470,8 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
   );
   const [pointCount, setPointCount] = useState(initialHotelPoints?.points?.toString() ?? '');
   const [pointsReceived, setPointsReceived] = useState(initialHotelPoints?.received ?? false);
+  const [pointsReceivedDate, setPointsReceivedDate] = useState(initialHotelPoints?.received_date ?? '');
+  const requiresPointsDate = pointsReceived && (!initialHotelPoints?.received || Boolean(initialHotelPoints.received_date));
   const [pointsRequestId] = useState(() => crypto.randomUUID());
   const [amountManual, setAmountManual] = useState(() => Boolean(
     initial.commission_amount != null &&
@@ -474,6 +534,8 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
     const points = pointCount.trim() === '' ? null : Number(pointCount);
     const updatePointAmount = amountKnown && points !== initialHotelPoints?.points;
     const updatePointsReceived = amountKnown && pointsReceived !== (initialHotelPoints?.received ?? false);
+    const receivedDate = pointsReceived ? pointsReceivedDate || null : null;
+    const updatePointsDate = amountKnown && receivedDate !== (initialHotelPoints?.received_date ?? null);
     const updatePointProgram = Boolean(hotelFlag && hotelFlag !== initialHotelPoints?.point_type);
     if (isHotel && flag.selection === 'Other' && !hotelFlag) {
       setErr('Enter the hotel flag or choose a flag from the list.');
@@ -487,8 +549,12 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
       setErr('Choose a hotel flag for these points.');
       return;
     }
+    if (amountKnown && requiresPointsDate && !receivedDate) {
+      setErr('Enter the date the points were received.');
+      return;
+    }
     const savePoints = isHotel && (
-      updatePointAmount || updatePointsReceived || (updatePointProgram && (amountKnown || initialHotelPoints))
+      updatePointAmount || updatePointsReceived || updatePointsDate || (updatePointProgram && (amountKnown || initialHotelPoints))
     );
     setErr(null);
     setSaving(true);
@@ -514,6 +580,7 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
             ...(updatePointProgram ? { point_type: hotelFlag } : {}),
             ...(updatePointAmount ? { points } : {}),
             ...(updatePointsReceived ? { received: pointsReceived } : {}),
+            ...(updatePointsDate ? { received_date: receivedDate } : {}),
           },
         } : {}),
         payment_status: paymentStatus,
@@ -598,13 +665,7 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
         <div className="grid grid-cols-2 gap-3">
           <MoneyField label={LINE_FINANCIAL_LABEL.total_contract_value} value={contractValue} onChange={setContractValue} />
           <MoneyField label={LINE_FINANCIAL_LABEL.revenue} value={revenue} onChange={setRevenue} />
-          <label className="ta-field min-w-0">{LINE_FINANCIAL_LABEL.commission_pct}
-            <span className="relative">
-              <input type="text" inputMode="decimal" value={commissionPct} className="ta-control w-full !pr-8 tabular-nums"
-                onChange={event => { if (/^\d*(?:\.\d*)?$/.test(event.target.value)) setCommissionPct(event.target.value); }} />
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-gray-500">%</span>
-            </span>
-          </label>
+          <CommissionRateField value={commissionPct} onChange={setCommissionPct} />
           <MoneyField label={LINE_FINANCIAL_LABEL.commission_amount} value={commissionAmount}
             onChange={value => { setCommissionAmount(value); setAmountManual(Boolean(value)); }} />
         </div>
@@ -649,11 +710,18 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
             </label>
             <label className="ta-field"><span>Received</span>
               <select className="ta-control" value={pointsReceived ? 'yes' : 'no'}
-                onChange={event => setPointsReceived(event.target.value === 'yes')}>
+                onChange={event => {
+                  const received = event.target.value === 'yes';
+                  setPointsReceived(received);
+                  if (received) setPointsReceivedDate(previous => previous || formatDateInputValue(new Date()));
+                }}>
                 <option value="no">No</option>
                 <option value="yes">Yes</option>
               </select>
             </label>
+          </div>}
+          {pointsStatus === 'contracted_known' && pointsReceived && <div className="sm:col-span-2">
+            <PointsReceivedDateField value={pointsReceivedDate} onChange={setPointsReceivedDate} required={requiresPointsDate} />
           </div>}
         </div>
       </section>}

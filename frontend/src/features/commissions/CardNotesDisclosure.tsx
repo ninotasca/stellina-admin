@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { CommentIcon } from './CommentIcon'
 
@@ -8,74 +8,21 @@ interface CardNotes {
   content: ReactNode
 }
 
-type ActiveThread = { id: string; trigger: HTMLButtonElement }
-
 const CardNotesContext = createContext<{
-  activeThread: ActiveThread | null
-  setActiveThread: Dispatch<SetStateAction<ActiveThread | null>>
+  activeThread: string | null
+  setActiveThread: Dispatch<SetStateAction<string | null>>
   panelHost: HTMLElement | null
 } | null>(null)
 
 export function BookingNotesLayout({ heading, children }: { heading: ReactNode; children: ReactNode }) {
-  const [activeThread, setActiveThread] = useState<ActiveThread | null>(null)
+  const [activeThread, setActiveThread] = useState<string | null>(null)
   const [panelHost, setPanelHost] = useState<HTMLElement | null>(null)
-  const columnsRef = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    const columns = columnsRef.current
-    if (!activeThread || !panelHost || !columns) return
-    const { trigger } = activeThread
-    const panel = document.getElementById(activeThread.id)
-    const header = panel?.querySelector('header')
-    const scrollArea = panel?.querySelector('[data-comments-scroll]')
-    const content = scrollArea?.firstElementChild
-    if (!header || !scrollArea || !content) return
-    let frame = 0
-
-    function alignPanel() {
-      if (!panelHost || !columns || !header || !scrollArea || getComputedStyle(panelHost).position !== 'relative') return
-      const gapFromBottom = 16
-      const minimumPanelHeight = 224
-      const viewportHeight = window.innerHeight
-      const topClearance = Math.min(96, Math.max(16, viewportHeight - minimumPanelHeight - gapFromBottom))
-      const available = viewportHeight - topClearance - gapFromBottom
-      const naturalHeight = header.getBoundingClientRect().height + scrollArea.scrollHeight + 2
-      const preferredHeight = Math.min(available, Math.max(minimumPanelHeight, naturalHeight))
-      const latestTop = viewportHeight - preferredHeight - gapFromBottom
-      const viewportTop = Math.min(latestTop, Math.max(topClearance, trigger.getBoundingClientRect().top))
-      panelHost.style.setProperty('--ta-comments-offset', `${viewportTop - columns.getBoundingClientRect().top}px`)
-      panelHost.style.setProperty('--ta-comments-height', `${window.innerHeight - viewportTop - gapFromBottom}px`)
-    }
-
-    const scheduleAlignment = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(alignPanel)
-    }
-    const observer = new ResizeObserver(scheduleAlignment)
-    observer.observe(columns)
-    observer.observe(trigger)
-    observer.observe(header)
-    observer.observe(content)
-    window.addEventListener('resize', alignPanel)
-    window.addEventListener('scroll', scheduleAlignment, { capture: true, passive: true })
-    alignPanel()
-
-    return () => {
-      cancelAnimationFrame(frame)
-      observer.disconnect()
-      window.removeEventListener('resize', alignPanel)
-      window.removeEventListener('scroll', scheduleAlignment, true)
-    }
-  }, [activeThread, panelHost])
-
   return <CardNotesContext.Provider value={{ activeThread, setActiveThread, panelHost }}>
-    <div className="ta-booking-notes-layout min-w-0">
-      <div ref={columnsRef} className="ta-booking-columns grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <div className="ta-booking-heading col-span-full min-w-0">{heading}</div>
-        {children}
-        <aside ref={setPanelHost} aria-label="Comments" hidden={activeThread === null} className="ta-panel ta-card-notes-sidebar !p-0" />
-      </div>
+    <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div className="col-span-full min-w-0">{heading}</div>
+      {children}
     </div>
+    <aside ref={setPanelHost} aria-label="Comments" hidden={activeThread === null} className="ta-panel ta-comments-drawer !p-0" />
   </CardNotesContext.Provider>
 }
 
@@ -87,13 +34,13 @@ export function CardNotesDisclosure({ notes, children }: {
   const titleId = useId()
   const layout = useContext(CardNotesContext)
   const setActiveThread = layout?.setActiveThread
-  const open = layout?.activeThread?.id === notesId
+  const open = layout?.activeThread === notesId
   const hasNotes = notes.count > 0
   const trigger = useRef<HTMLButtonElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => () => {
-    setActiveThread?.(current => current?.id === notesId ? null : current)
+    setActiveThread?.(current => current === notesId ? null : current)
   }, [notesId, setActiveThread])
 
   useEffect(() => {
@@ -110,9 +57,9 @@ export function CardNotesDisclosure({ notes, children }: {
     className="ta-comment-button relative inline-grid h-12 w-12 shrink-0 place-items-center rounded-lg border"
     data-empty={hasNotes ? undefined : true}
     aria-label={hasNotes ? `${notes.label} (${notes.count})` : notes.label}
-    title={notes.label} aria-expanded={open} aria-controls={notesId} onClick={event => {
+    title={notes.label} aria-expanded={open} aria-controls={notesId} onClick={() => {
       if (open) close()
-      else setActiveThread?.({ id: notesId, trigger: event.currentTarget })
+      else setActiveThread?.(notesId)
     }}>
     <CommentIcon count={notes.count} />
   </button>

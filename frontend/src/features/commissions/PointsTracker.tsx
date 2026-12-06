@@ -7,7 +7,7 @@ import { QueueSearchFilterBar } from '../../platform/ui/QueueSearchFilterBar';
 import { parseLocalDate } from '../../platform/ui/date';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
 import { HOTEL_POINTS_STATUS_LABEL, pointsReceiptStatus } from './hotel-points';
-import { LineNotes, useLineNotes } from './LineNotes';
+import { CommentThread, useCommentThread } from './CommentThread';
 import { NotesButton, NotesDialog } from './TrackerNotes';
 import type { CommissionPointsRow } from './types';
 
@@ -23,7 +23,7 @@ const statusOrder: PointsStatus[] = ['received', 'pending', 'outstanding'];
 const defaultStatuses: PointsStatus[] = ['outstanding', 'pending'];
 const statusOptions = statusOrder.map(value => ({ value, ...statuses[value] }));
 const statusShortcuts = ([...defaultStatuses, 'received'] as const).map(value => ({
-  value, color: statuses[value].color, label: value === 'received' ? 'Completed' : statuses[value].label,
+  value, color: statuses[value].color, label: statuses[value].label,
 }));
 const hotelFlagOptions = POINT_TYPE_OPTIONS.map(value => ({ value, label: value }));
 
@@ -41,7 +41,6 @@ const PointsTracker: React.FC = () => {
   const [rows, setRows] = useState<CommissionPointsRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<CommissionPointsRow | null>(null);
 
   const [typeFilter, setTypeFilter] = useState<Set<PointTypeOption> | null>(null);
   const [statusFilter, setStatusFilter] = useState(() => new Set(defaultStatuses));
@@ -164,14 +163,14 @@ const PointsTracker: React.FC = () => {
                           style={{ '--ta-exception': statuses[r.status].color } as CSSProperties}>
                           {statuses[r.status].label}
                         </span>
+                        {r.received && r.received_date && <time dateTime={r.received_date}
+                          className="mt-1 block text-xs text-gray-600">{fmtDate(r.received_date)}</time>}
                       </td>
                       <td role="cell" data-label="Meeting End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(r.event_depart_date)}</td>
                       <td role="cell" data-label="Hotel Flag" className="px-3 py-2 text-gray-700">{r.hotel_flag || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{pointsAmountLabel(r)}</td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
-                        {r.hotel_line_item_id ? (
-                          <HotelPointsNotesCell row={r} lineId={r.hotel_line_item_id} />
-                        ) : <NotesButton count={r.notes?.trim() ? 1 : 0} onOpen={() => setSelected(r)} />}
+                        <PointsComments row={r} />
                       </td>
                     </tr>
                   ))}
@@ -180,77 +179,26 @@ const PointsTracker: React.FC = () => {
           </TableFrame>
         )}
       </section>
-      {selected && (
-        <PointNotesDialog key={selected.id} row={selected} onClose={() => setSelected(null)}
-          onSaved={notes => {
-            setRows(previous => previous.map(row => row.id === selected.id ? { ...row, notes } : row));
-            setSelected(null);
-          }} />
-      )}
     </div>
   );
 };
 
-function HotelPointsNotesCell({ row, lineId }: { row: CommissionPointsRow; lineId: string }) {
-  const notes = useLineNotes(lineId, 'points');
+function PointsComments({ row }: { row: CommissionPointsRow }) {
+  const lineId = row.hotel_line_item_id;
+  const parent = lineId ? 'line_item' : 'event';
+  const id = lineId ?? row.event_id;
+  const notes = useCommentThread(parent, id);
   const [open, setOpen] = useState(false);
-  const saved = row.notes?.trim() ? [row] : [];
-  const count = (notes.data?.length ?? 0) + saved.length;
+  const count = notes.data?.length ?? 0;
   const title = row.hotel_property || row.event_meeting_name;
+  const label = lineId ? 'Line-item comments' : 'Booking comments';
   return <>
-    <NotesButton count={count} label={`Points comments for ${title} (${count})`} onOpen={() => setOpen(true)} />
-    {open && <NotesDialog label="Points comments" title={title} details={row.hotel_flag ?? undefined} onClose={() => setOpen(false)}>
-      <LineNotes lineId={lineId} scope="points" notes={notes} savedPointNotes={saved} />
+    <NotesButton count={count} label={count ? `Notes for ${title} (${count})` : `Notes for ${title}`}
+      onOpen={() => setOpen(true)} showEmpty />
+    {open && <NotesDialog label={label} title={title} details={lineId ? row.event_meeting_name : undefined} onClose={() => setOpen(false)}>
+      <CommentThread parent={parent} id={id} notes={notes} />
     </NotesDialog>}
   </>;
-}
-
-function PointNotesDialog({ row, onClose, onSaved }: {
-  row: CommissionPointsRow;
-  onClose: () => void;
-  onSaved: (notes: string) => void;
-}) {
-  const [editing, setEditing] = useState(!row.notes?.trim());
-  const [draft, setDraft] = useState(row.notes ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const changed = draft.trim() !== (row.notes ?? '').trim();
-
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!changed || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const saved = await commissionApi.updatePoint(row.point_record_id ?? row.id, { notes: draft.trim() });
-      onSaved(saved.notes);
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Could not save the points note. Please try again.'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return <NotesDialog label="Points notes" title={row.event_meeting_name} details={row.hotel_flag ?? undefined}
-    onClose={onClose} busy={saving}>
-    {editing ? <form className="space-y-3" onSubmit={save}>
-      <label className="ta-field">Point note
-        <textarea className="ta-control w-full resize-y" rows={5} value={draft} disabled={saving}
-          onChange={event => setDraft(event.target.value)} />
-      </label>
-      {error && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{error}</p>}
-      <div className="flex justify-end">
-        <button type="submit" className="ta-primary" disabled={!changed || saving}>{saving ? 'Saving…' : 'Save note'}</button>
-      </div>
-    </form> : <div className="space-y-3">
-      <p className="whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-gray-50/60 p-4 text-sm leading-6 text-gray-800">
-        {row.notes}
-      </p>
-      <div className="flex justify-end">
-        <button type="button" className="ta-control" onClick={() => setEditing(true)}>Edit note</button>
-      </div>
-    </div>}
-  </NotesDialog>;
 }
 
 export default PointsTracker;

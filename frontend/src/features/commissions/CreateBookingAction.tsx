@@ -24,7 +24,12 @@ export function CreateBookingAction(props: Props) {
   }
 
   return <Link to={NEW_BOOKING_PATH} aria-label="Create New Booking" title="Create New Booking"
-    className="ta-create-action inline-flex h-10 min-w-10 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold whitespace-nowrap min-[440px]:px-3">
-    {icon}<span className="hidden min-[440px]:inline">Create New Booking</span>
+    className="ta-create-action inline-flex h-10 min-w-10 items-center justify-center rounded-lg px-2 text-sm font-semibold whitespace-nowrap min-[440px]:px-3">
+    <span className="inline-flex items-center gap-1 min-[440px]:hidden">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.5"
+        strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+      Booking
+    </span>
+    <span className="hidden items-center gap-2 min-[440px]:inline-flex">{icon}Create New Booking</span>
   </Link>
 }

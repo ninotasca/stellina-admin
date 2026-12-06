@@ -3,7 +3,10 @@ import { getApiErrorMessage } from '../../platform/http'
 import { formatEnteredDollars } from '../../platform/ui/currency'
 import { COMMISSION_ICON_PATH } from '../../platform/ui/icon-paths'
 import CurrencyInput from '../../platform/ui/CurrencyInput'
-import { hasActualCommission, LINE_FINANCIAL_LABEL } from './commission-amounts'
+import { hasActualCommission, LINE_FINANCIAL_LABEL, type LineFinancialValues } from './commission-amounts'
+import { BookingCommissionEditor } from './BookingCommissionEditor'
+import { BookingBreakdownFields } from './BookingBreakdownFields'
+import { BookingEditIcon } from './BookingEditIcon'
 import { invoiceParty } from './invoice-party'
 import { compareLineTypes } from './line-types'
 import { PipelineLineIcon } from './PipelineLineIcon'
@@ -28,25 +31,20 @@ function CommissionLineBreakdown({ line }: { line: CommissionLineItem }) {
         {line.payment_status === 'cancelled' && <span className="ml-2 text-xs font-medium text-gray-500">Cancelled</span>}
       </span>
     </h3>
-    <dl className="grid gap-y-1 text-sm">
-      {fields.map(({ label, value }) => <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <dt className="text-gray-600">{label}</dt>
-        <dd className="ml-auto break-words text-right font-medium tabular-nums">{value}</dd>
-      </div>)}
-    </dl>
+    <BookingBreakdownFields fields={fields} />
   </article>
 }
 
-export function BookingContractCard({ event, onSaveEstimate }: {
+export function BookingContractCard({ event, onSaveEstimate, onSaveFinancials }: {
   event: CommissionEventWithLineItems
   onSaveEstimate?: (amount: string | null) => Promise<string | null>
+  onSaveFinancials: (line: CommissionLineItem, values: LineFinancialValues) => Promise<CommissionLineItem>
 }) {
   const [editingEstimate, setEditingEstimate] = useState(false)
+  const [editingFinancials, setEditingFinancials] = useState(false)
   const lines = event.line_items.filter(line => !isPipelineLinePlaceholder(line, event)).sort(compareLineTypes)
   const estimate = event.estimated_commission ?? null
-  const hasFinancialValues = lines.some(line => line.commission_amount != null || line.commission_pct != null ||
-    line.revenue != null || line.total_contract_value != null)
-  if (estimate === null && !hasFinancialValues) return null
+  if (estimate === null && lines.length === 0) return null
 
   const actualLines = lines.filter(hasActualCommission)
   const actualCents = actualLines.reduce((total, line) => total + Math.round(Number(line.commission_amount) * 100), 0)
@@ -55,12 +53,20 @@ export function BookingContractCard({ event, onSaveEstimate }: {
     : showEstimate ? formatEnteredDollars(Number(estimate)) : '—'
 
   return <section className="ta-panel !p-0" aria-label="Booking summary">
-    <header className="ta-card-header flex items-center gap-3 px-4 py-3 sm:px-5" data-accent="green">
-      <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15">
-        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={COMMISSION_ICON_PATH} /></svg>
-      </span>
-      <h2 className="text-xl font-semibold leading-tight">Commission</h2>
+    <header className="ta-card-header flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5" data-accent="green">
+      <div className="flex min-w-0 items-center gap-3">
+        <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15">
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={COMMISSION_ICON_PATH} /></svg>
+        </span>
+        <h2 className="min-w-0 text-xl font-semibold leading-tight [overflow-wrap:anywhere]">Commission</h2>
+      </div>
+      {lines.length > 0 && <button type="button" aria-label="Edit commission financials" aria-haspopup="dialog"
+        className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-white/60 px-2.5 text-sm font-semibold text-white hover:bg-white/10"
+        onClick={() => setEditingFinancials(true)}>
+        <BookingEditIcon />
+        Edit
+      </button>}
     </header>
     <div className="px-4 py-3 sm:px-5">
       {editingEstimate && onSaveEstimate && showEstimate ? (
@@ -71,13 +77,18 @@ export function BookingContractCard({ event, onSaveEstimate }: {
           <dt className="text-sm font-semibold text-gray-600">{showEstimate ? 'Estimated Commission' : 'Total Commission Owed'}</dt>
           <dd className="mt-1 text-3xl font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] sm:text-4xl">{total}</dd>
         </dl>
-        {showEstimate && onSaveEstimate && <button type="button" className="ta-control"
-          aria-label="Edit estimated commission" onClick={() => setEditingEstimate(true)}>Edit</button>}
+        {showEstimate && onSaveEstimate && <button type="button"
+          className="ta-control inline-flex !min-h-11 items-center gap-2 font-semibold hover:bg-brand-50 dark:hover:bg-gray-800"
+          aria-label="Edit estimated commission" onClick={() => setEditingEstimate(true)}>
+          <BookingEditIcon />
+          Edit
+        </button>}
       </div>}
       {lines.length > 0 && <section aria-label="Commission breakdown" className="mt-3 divide-y divide-gray-200 border-t border-gray-200">
         {lines.map(line => <CommissionLineBreakdown key={line.id} line={line} />)}
       </section>}
     </div>
+    {editingFinancials && <BookingCommissionEditor lines={lines} onSave={onSaveFinancials} onClose={() => setEditingFinancials(false)} />}
   </section>
 }
 

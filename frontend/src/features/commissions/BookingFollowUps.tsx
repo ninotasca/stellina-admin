@@ -6,7 +6,7 @@ import { BookingLabDialog } from './BookingLabDialog'
 import { calendarDaysSince, isAwaitingInvoicePayment } from './booking-lifecycle'
 import { invoiceParty } from './invoice-party'
 import { compareLineTypes } from './line-types'
-import { outstandingBookingPoints, outstandingPointsLabel, type OutstandingPointsEntry } from './hotel-points'
+import { outstandingPointsLabel, type OutstandingPointsEntry } from './hotel-points'
 import { isPipelineLinePlaceholder } from './planned-lines'
 import { INVOICE_ICON_PATH } from '../../platform/ui/icon-paths'
 import type { CommissionEventWithLineItems, CommissionLineItem } from './types'
@@ -101,29 +101,45 @@ export function BookingInvoiceActions({ event, status, onSave }: {
   </>
 }
 
-function OutstandingPoints({ outstanding }: { outstanding: OutstandingPointsEntry[] }) {
-  return <section aria-label="Outstanding points" className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
-    <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor"
-        strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M5 21V4m0 1c5-5 9 4 14 0v10c-5 4-9-4-14 0" /></svg>
-      Outstanding Points
-    </h2>
-    <ul className="divide-y divide-gray-200">
-      {outstanding.map(point => <li key={point.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5 text-sm">
-        <span className="min-w-0 break-words">
-          <span className="font-semibold">{point.name}</span>{point.flag && <span className="text-xs"> · {point.flag}</span>}
-        </span>
-        <span className="ml-auto text-right">{outstandingPointsLabel(point)}</span>
-      </li>)}
-    </ul>
-  </section>
-}
-
-export function BookingFollowUps({ event }: { event: CommissionEventWithLineItems }) {
-  const outstanding = outstandingBookingPoints(event, new Date())
+export function BookingFollowUps({ outstanding, onReceive }: {
+  outstanding: OutstandingPointsEntry[]
+  onReceive: (entry: OutstandingPointsEntry) => Promise<void>
+}) {
+  const [saving, setSaving] = useState<string | null>(null)
+  const [error, setError] = useState<{ id: string; message: string } | null>(null)
+  const inFlight = useRef(false)
   if (!outstanding.length) return null
 
-  return <section className="ta-panel space-y-3" aria-label="Booking follow-ups">
-    <OutstandingPoints outstanding={outstanding} />
+  return <section aria-label="Outstanding points" className="ta-panel overflow-hidden !p-0">
+    <header data-accent="blue" className="ta-card-header flex items-center gap-3 px-4 py-3 sm:px-5">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor"
+        strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M5 21V4m0 1c5-5 9 4 14 0v10c-5 4-9-4-14 0" /></svg>
+      <h2 className="text-xl font-semibold">Outstanding Points</h2>
+    </header>
+    <ul className="divide-y divide-gray-200">
+      {outstanding.map(point => <li key={point.id} className="space-y-2 px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 break-words">
+            <p className="font-semibold">{point.name}{point.flag && <span className="text-xs font-normal"> · {point.flag}</span>}</p>
+            <p className="text-sm text-gray-700">{outstandingPointsLabel(point)}</p>
+          </div>
+          <button type="button" className="ta-primary" disabled={saving !== null} onClick={async () => {
+            if (inFlight.current) return
+            inFlight.current = true
+            setSaving(point.id)
+            setError(null)
+            try {
+              await onReceive(point)
+            } catch (err) {
+              setError({ id: point.id, message: getApiErrorMessage(err, 'Could not mark points received.') })
+            } finally {
+              inFlight.current = false
+              setSaving(null)
+            }
+          }}>{saving === point.id ? 'Saving…' : 'Mark Received'}</button>
+        </div>
+        {error?.id === point.id && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error.message}</p>}
+      </li>)}
+    </ul>
   </section>
 }

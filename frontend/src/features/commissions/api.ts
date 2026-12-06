@@ -75,16 +75,16 @@ export const commissionApi = {
   },
 
   // Notes (timestamped, append-only)
-  listEventNotes: async (eventId: string): Promise<CommissionNote[]> => {
-    const res = await apiClient.get(`/commissions/events/${eventId}/notes`);
+  listEventNotes: async (eventId: string, signal?: AbortSignal): Promise<CommissionNote[]> => {
+    const res = await apiClient.get(`/commissions/events/${eventId}/notes`, { signal });
     return res.data;
   },
   addEventNote: async (eventId: string, body: string): Promise<CommissionNote> => {
     const res = await apiClient.post(`/commissions/events/${eventId}/notes`, { body });
     return res.data;
   },
-  listLineItemNotes: async (lineItemId: string, signal?: AbortSignal, scope?: 'points'): Promise<CommissionNote[]> => {
-    const res = await apiClient.get(`/commissions/line-items/${lineItemId}/notes`, { signal, params: scope ? { scope } : undefined });
+  listLineItemNotes: async (lineItemId: string, signal?: AbortSignal): Promise<CommissionNote[]> => {
+    const res = await apiClient.get(`/commissions/line-items/${lineItemId}/notes`, { signal });
     return res.data;
   },
   listHotelNotes: async (hotelId: string): Promise<CommissionNote[]> => {
@@ -96,8 +96,8 @@ export const commissionApi = {
     return res.data;
   },
 
-  addLineItemNote: async (lineItemId: string, body: string, scope?: 'points'): Promise<CommissionNote> => {
-    const res = await apiClient.post(`/commissions/line-items/${lineItemId}/notes`, { body }, { params: scope ? { scope } : undefined });
+  addLineItemNote: async (lineItemId: string, body: string): Promise<CommissionNote> => {
+    const res = await apiClient.post(`/commissions/line-items/${lineItemId}/notes`, { body });
     return res.data;
   },
   updateNote: async (noteId: string, body: string): Promise<CommissionNote> => {

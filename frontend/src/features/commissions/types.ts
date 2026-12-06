@@ -2,7 +2,7 @@ export type BookingStatus = 'prospect' | 'tentative' | 'definite' | 'on_hold' | 
 export type LineType = 'hotel' | 'dmc' | 'air' | 'cruise' | 'other';
 export type ConsiderationType = LineType;
 export type PaymentStatus = 'pending_booking' | 'upcoming' | 'invoiced' | 'paid' | 'on_hold' | 'cancelled';
-export type NoteParentType = 'event' | 'line_item' | 'hotel' | 'hotel_points';
+export type NoteParentType = 'event' | 'line_item' | 'hotel';
 
 export type HotelStatus = 'considered' | 'no_longer_considered' | 'winner';
 
@@ -127,6 +127,7 @@ export interface CommissionPoints {
   notes: string;
   points: number | null;
   received: boolean;
+  received_date?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -136,14 +137,10 @@ export interface CommissionPointsCreate {
   notes?: string;
   points?: number | null;
   received?: boolean;
+  received_date?: string | null;
 }
 
-export interface CommissionPointsUpdate {
-  point_type?: string;
-  notes?: string;
-  points?: number | null;
-  received?: boolean;
-}
+export type CommissionPointsUpdate = CommissionPointsCreate;
 
 export interface CommissionPointsRow extends CommissionPoints {
   point_record_id?: string | null;

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatDate } from '../../platform/ui/date'
+import { BookingEditIcon } from './BookingEditIcon'
 import { LineTypeBadge } from './LineTypeBadge'
 import { LINE_TYPE_ORDER } from './line-types'
 import type { ConsiderationType } from './types'
@@ -65,10 +66,7 @@ export function BookingDetailsCard({ intake, onEdit }: {
     {onEdit && <footer className="flex justify-end border-t border-gray-200 pt-2">
       <button type="button" className="ta-control inline-flex !min-h-11 items-center gap-2 font-semibold hover:bg-brand-50 dark:hover:bg-gray-800"
         aria-label="Edit booking details" onClick={onEdit}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
-          strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
-          <path d="m14 6 4 4M4 20l4.2-.8L20 7.4 16.6 4 4.8 15.8 4 20Z" />
-        </svg>
+        <BookingEditIcon />
         Edit
       </button>
     </footer>}

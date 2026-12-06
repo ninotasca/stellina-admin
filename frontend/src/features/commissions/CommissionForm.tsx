@@ -13,6 +13,7 @@ import { PAYMENT_STATUS_OPTIONS } from './payment-status';
 import { countPlannedLines } from './planned-lines';
 import { CreateBookingAction } from './CreateBookingAction';
 import { PointTypeField } from './PointTypeField';
+import { PointsReceivedDateField } from './PointsReceivedDateField';
 import { pointTypeDraft, pointTypeValue, type PointTypeDraft } from './point-types';
 import { pointsHotelId } from './hotel-points';
 import type { NimbleSelection } from '../nimble';
@@ -20,6 +21,7 @@ import { useBookingContacts } from './useBookingContacts';
 import NoteFeed from './NoteFeed';
 import CurrencyInput from '../../platform/ui/CurrencyInput';
 import { formatWholeDollars } from '../../platform/ui/currency';
+import { formatDateInputValue } from '../../platform/ui/date';
 import type {
   BookingStatus,
   CommissionLineItem,
@@ -71,16 +73,18 @@ interface DraftPoint {
   _id?: string;
   _persisted?: boolean;
   type: PointTypeDraft;
-  notes: string;
   points: number | null;
   received: boolean;
+  receivedDate: string;
+  requiresReceivedDate: boolean;
 }
 
 const blankPoint = (): DraftPoint => ({
   type: pointTypeDraft(''),
-  notes: '',
   points: null,
   received: false,
+  receivedDate: '',
+  requiresReceivedDate: false,
 });
 
 const lineItemHasData = (li: DraftLineItem): boolean => {
@@ -216,9 +220,10 @@ const CommissionForm: React.FC = () => {
         setPointsList((ev.points || []).filter(point => !hotelIds.has(pointsHotelId(point) ?? '')).map(p => ({
           _id: p.id, _persisted: true,
           type: pointTypeDraft(p.point_type),
-          notes: p.notes || '',
           points: p.points,
           received: p.received,
+          receivedDate: p.received_date ?? '',
+          requiresReceivedDate: Boolean(p.received_date),
         })));
       } catch (err: any) {
         setError(getApiErrorMessage(err, 'Failed to load booking'));
@@ -452,8 +457,11 @@ const CommissionForm: React.FC = () => {
       const pointEntries = canEarnPoints
         ? pointsList.map(p => ({
             id: p._id,
-            payload: { point_type: pointTypeValue(p.type), notes: p.notes.trim(), points: p.points, received: p.received },
-          })).filter(({ id, payload }) => id || payload.point_type || payload.notes || payload.points != null || payload.received)
+            payload: {
+              point_type: pointTypeValue(p.type), points: p.points, received: p.received,
+              received_date: p.received ? p.receivedDate || null : null,
+            },
+          })).filter(({ id, payload }) => id || payload.point_type || payload.points != null || payload.received)
         : [];
 
       const linesToSave = editing ? lineItems : Array.from(considerations, blankLineItem);
@@ -889,7 +897,14 @@ const CommissionForm: React.FC = () => {
                         <label className="ta-field">
                           <span>Received</span>
                           <select className="ta-control" value={p.received ? 'yes' : 'no'}
-                            onChange={e => updatePoint(i, { received: e.target.value === 'yes' })}>
+                            onChange={e => {
+                              const received = e.target.value === 'yes';
+                              updatePoint(i, {
+                                received,
+                                requiresReceivedDate: received,
+                                receivedDate: received ? p.receivedDate || formatDateInputValue(new Date()) : '',
+                              });
+                            }}>
                             <option value="no">No</option>
                             <option value="yes">Yes</option>
                           </select>
@@ -897,11 +912,10 @@ const CommissionForm: React.FC = () => {
                         <button type="button" onClick={() => removePointRow(i)}
                           className="justify-self-start text-sm text-gray-600 hover:text-red-600 sm:mt-8">Remove</button>
                       </div>
-                      <label className="ta-field mt-3">
-                        <span>Notes</span>
-                        <textarea className="ta-control" rows={2} value={p.notes}
-                          onChange={e => updatePoint(i, { notes: e.target.value })} />
-                      </label>
+                      {p.received && <div className="mt-3 max-w-xs">
+                        <PointsReceivedDateField value={p.receivedDate} required={p.requiresReceivedDate}
+                          onChange={receivedDate => updatePoint(i, { receivedDate })} />
+                      </div>}
                     </div>
                   ))}
                 </div>

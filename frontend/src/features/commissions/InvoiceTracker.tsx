@@ -257,12 +257,12 @@ const NotesOverlay: React.FC<{ row: InvoiceRow; lineNotes: CommissionNote[]; mee
 ({ row, lineNotes, meetingNotes, onClose }) => {
   const party = invoiceParty(row.line);
   const notes = [
-    ...lineNotes.map((note) => ({ ...note, source: 'Invoice' })),
+    ...lineNotes.map((note) => ({ ...note, source: 'Line item' })),
     ...meetingNotes.map((note) => ({ ...note, source: 'Meeting' })),
   ].sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   return (
-    <NotesDialog label="Invoice notes" title={party.name} onClose={onClose}
+    <NotesDialog label="Line-item and booking notes" title={party.name} onClose={onClose}
       details={`${row.event.meeting_name} · ${formatWholeDollars(Number(row.line.commission_amount || 0))}`}>
       <div className="space-y-3">
         {row.event.notes?.trim() && <article className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">

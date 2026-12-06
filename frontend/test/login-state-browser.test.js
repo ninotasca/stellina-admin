@@ -41,7 +41,7 @@ async function renderBrowser(entry, expected, responsive = false) {
       frame.srcdoc = ${JSON.stringify(frameDocument).replaceAll('<', '\\u003c')};
     </script>`
     await writeFile(page, responsive ? frameHost : document)
-    const { stdout, stderr } = await promisify(execFile)(chrome, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${join(directory, 'profile')}`, '--virtual-time-budget=8000', '--dump-dom', pathToFileURL(page).href], { timeout: 70000, maxBuffer: 8 * 1024 * 1024 })
+    const { stdout, stderr } = await promisify(execFile)(chrome, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${join(directory, 'profile')}`, `--virtual-time-budget=${responsive ? 12000 : 8000}`, '--dump-dom', pathToFileURL(page).href], { timeout: 70000, maxBuffer: 16 * 1024 * 1024 })
     const result = stdout.match(/<pre id="result">([^<]*)<\/pre>/)?.[1]
     assert.equal(result, expected, result ?? stderr.slice(-2000))
   } finally { await rm(directory, { recursive: true, force: true }) }
