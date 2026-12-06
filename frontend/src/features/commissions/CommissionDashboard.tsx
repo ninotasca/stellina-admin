@@ -153,8 +153,7 @@ function annualSnapshots(rows: CommissionRow[], currentYear: number, measure: Me
       const amount = row[measure];
       if (amount === null || !Number.isFinite(amount) || amountBucket(row.stage) === 'other') continue;
       const isPipeline = PIPELINE_STAGES.includes(row.stage);
-      const date = row.dates.end_date ?? row.event.depart_date;
-      if (periodKey(date, 'year') !== String(year)) continue;
+      if (periodKey(row.dates.end_date, 'year') !== String(year)) continue;
       totals[isPipeline ? 'Pipeline' : 'Definite'] += amount;
     }
     return { year, totals: { ...totals, Total: totals.Definite + totals.Pipeline } };
@@ -171,7 +170,7 @@ const CommissionDashboard: React.FC = () => {
   const currentYear = new Date().getFullYear();
 
   const [grouping, setGrouping] = useState<Grouping>('year');
-  const [dateBasis, setDateBasis] = useState<DateBasis>('start_date');
+  const [dateBasis, setDateBasis] = useState<DateBasis>('end_date');
   const [measure, setMeasure] = useState<Measure>('commission');
   const [stageFilter, setStageFilter] = useState<Set<Stage> | null>(() => new Set(TRACKED_STAGES));
   const [typeFilter, setTypeFilter] = useState<Set<LineType> | null>(null);
@@ -204,7 +203,7 @@ const CommissionDashboard: React.FC = () => {
           dates: {
             booked_at: ev.booked_at,
             paid_date: li.paid_date,
-            end_date: li.depart_date,
+            end_date: li.depart_date ?? ev.depart_date,
             start_date: li.arrival_date,
           },
         });
@@ -396,68 +395,75 @@ const CommissionDashboard: React.FC = () => {
               ))}
             </section>
 
-            {/* Main chart */}
-            <section className="ta-panel min-w-0" aria-labelledby="commission-chart-title">
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 id="commission-chart-title" className="text-lg font-semibold text-gray-900">
+            <section className="ta-panel !p-0" aria-labelledby="commission-chart-title">
+              <header className="ta-card-header flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 sm:px-5">
+                <h2 id="commission-chart-title" className="text-lg font-semibold">
                   {measureLabels[measure]} by {DATE_BASIS_LABEL[dateBasis]} / {grouping === 'month' ? 'Month' : grouping === 'quarter' ? 'Quarter' : 'Year'}
                 </h2>
-                <span className="text-xs text-gray-500">stacked by lifecycle stage</span>
-              </div>
-              <section className="mb-3" aria-label="Commission filters">
-                <CollectionFilterBar filters={stageViews} dividerAfter="Tracked" advancedActive={yearChanged || typeFilter !== null || customSelection}
-                  trailingFilter={compact => (
-                    <CollectionFilter label="Year" options={yearOptions} selected={selectedYears} onChange={changeYears}
-                      selectionSummary={yearSummary} compact={compact} />
-                  )}
-                  advanced={<>
-                    <CollectionFilter label="Deal Stage" options={STAGE_ORDER.map(value => ({ value, label: STAGE_LABEL[value] }))}
-                      selected={stageFilter} onChange={setStageFilter} />
-                    <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS}
-                      selected={typeFilter} onChange={setTypeFilter} />
-                  </>} onClear={clearFilters} />
-              </section>
-              {plottedStages.length === 0 ? (
-                <p className="text-sm text-gray-500 py-12 text-center">No data — try widening filters.</p>
-              ) : (
-                <div className="min-w-0 overflow-hidden">
-                  <ResponsiveContainer width="100%" height={340}>
-                    <BarChart data={chartData} reverseStackOrder={false} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--ta-chart-grid, #f1f5f9)" />
-                      <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                      <YAxis tickFormatter={fmtMoneyK} tick={{ fontSize: 12 }} width={60} />
-                      <Tooltip
-                        itemSorter={item => stageRank(item.dataKey)}
-                        cursor={{ fill: 'var(--ta-chart-grid, #f8fafc)' }}
-                        formatter={(v: any) => fmtMoney0(Number(v))}
-                        contentStyle={{ borderRadius: 8, border: '1px solid var(--ta-chart-grid, #e5e7eb)', backgroundColor: 'var(--ta-chart-surface, white)', fontSize: 12 }}
-                      />
-                      <Legend itemSorter={item => stageRank(item.dataKey)} wrapperStyle={{ fontSize: 12 }} />
-                      {plottedStages.map((s) => (
-                        <Bar key={s} dataKey={s} stackId="a" name={STAGE_LABEL[s]} fill={STAGE_COLOR[s]}
-                          stroke={s === 'paid' || s === 'lost' ? 'var(--ta-chart-stage-outline, transparent)' : undefined} />
-                      ))}
-                    </BarChart>
-                  </ResponsiveContainer>
+                <span className="text-xs text-white/90">stacked by lifecycle stage</span>
+              </header>
+              <div className="min-w-0 py-3">
+                <section className="mx-3 mb-3 sm:mx-4" aria-label="Commission filters">
+                  <CollectionFilterBar filters={stageViews} dividerAfter="Tracked" advancedActive={yearChanged || typeFilter !== null || customSelection}
+                    trailingFilter={compact => (
+                      <CollectionFilter label="Year" options={yearOptions} selected={selectedYears} onChange={changeYears}
+                        selectionSummary={yearSummary} compact={compact} />
+                    )}
+                    advanced={<>
+                      <CollectionFilter label="Deal Stage" options={STAGE_ORDER.map(value => ({ value, label: STAGE_LABEL[value] }))}
+                        selected={stageFilter} onChange={setStageFilter} />
+                      <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS}
+                        selected={typeFilter} onChange={setTypeFilter} />
+                    </>} onClear={clearFilters} />
+                </section>
+                {plottedStages.length === 0 ? (
+                  <p className="text-sm text-gray-500 py-12 text-center">No data — try widening filters.</p>
+                ) : (
+                  <div className="min-w-0 overflow-hidden">
+                    <ResponsiveContainer width="100%" height={340}>
+                      <BarChart data={chartData} reverseStackOrder={false} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--ta-chart-grid, #f1f5f9)" />
+                        <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                        <YAxis tickFormatter={fmtMoneyK} tick={{ fontSize: 12 }} width={60} />
+                        <Tooltip
+                          itemSorter={item => stageRank(item.dataKey)}
+                          cursor={{ fill: 'var(--ta-chart-grid, #f8fafc)' }}
+                          formatter={(v: any) => fmtMoney0(Number(v))}
+                          contentStyle={{ borderRadius: 8, border: '1px solid var(--ta-chart-grid, #e5e7eb)', backgroundColor: 'var(--ta-chart-surface, white)', fontSize: 12 }}
+                        />
+                        <Legend itemSorter={item => stageRank(item.dataKey)} wrapperStyle={{ fontSize: 12 }} />
+                        {plottedStages.map((s) => (
+                          <Bar key={s} dataKey={s} stackId="a" name={STAGE_LABEL[s]} fill={STAGE_COLOR[s]}
+                            stroke={s === 'paid' || s === 'lost' ? 'var(--ta-chart-stage-outline, transparent)' : undefined} />
+                        ))}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+                <div className="px-3 sm:px-4">
+                  <GroupingFooter dateChoices={{
+                    label: 'Group Bookings By',
+                    options: (Object.keys(DATE_BASIS_LABEL) as DateBasis[]).map(value => ({ value, label: DATE_BASIS_LABEL[value] })),
+                    value: dateBasis, onChange: setDateBasis,
+                  }} periodChoices={{
+                    label: 'Period',
+                    options: [{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }],
+                    value: grouping, onChange: setGrouping,
+                  }} measureChoices={{
+                    label: 'Page measure',
+                    options: (Object.keys(measureLabels) as Measure[]).map(value => ({ value, label: measureLabels[value] })),
+                    value: measure, onChange: setMeasure,
+                  }} />
                 </div>
-              )}
-              <GroupingFooter dateChoices={{
-                label: 'Group Bookings By',
-                options: (Object.keys(DATE_BASIS_LABEL) as DateBasis[]).map(value => ({ value, label: DATE_BASIS_LABEL[value] })),
-                value: dateBasis, onChange: setDateBasis,
-              }} periodChoices={{
-                label: 'Period',
-                options: [{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }, { value: 'year', label: 'Year' }],
-                value: grouping, onChange: setGrouping,
-              }} measureChoices={{
-                label: 'Page measure',
-                options: (Object.keys(measureLabels) as Measure[]).map(value => ({ value, label: measureLabels[value] })),
-                value: measure, onChange: setMeasure,
-              }} />
+              </div>
             </section>
 
-            <section aria-label="Commission period breakdown" className="space-y-3">
-              <h2 className="text-lg font-semibold text-gray-900">Period breakdown · {measureLabels[measure]}</h2>
+            <section aria-labelledby="commission-breakdown-title" className="ta-panel ta-flush-table !p-0">
+              <header className="ta-card-header px-4 py-3 sm:px-5">
+                <h2 id="commission-breakdown-title" className="text-lg font-semibold">
+                  Period breakdown · {measureLabels[measure]}
+                </h2>
+              </header>
               <TableFrame label="Commission period breakdown">
                 <table className="ta-table ta-expandable-table" role="table">
                   <thead role="rowgroup"><tr role="row">

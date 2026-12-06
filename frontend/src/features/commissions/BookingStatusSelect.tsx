@@ -19,6 +19,14 @@ const badgeTones: Record<BookingStatus, string> = {
   lost: 'border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200',
 };
 
+export function BookingStatusLabel({ value }: { value: BookingStatus }) {
+  const status = BOOKING_STATUS_OPTIONS.find(option => option.value === value)!;
+  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold ${badgeTones[value]}`}>
+    <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+    {status.label}
+  </span>;
+}
+
 export function BookingStatusSelect({ value, onChange, variant = 'field', align = 'end', disabled = false, trailingAction, previewStatusColors = false }: {
   value: BookingStatus;
   onChange: (value: BookingStatus) => void;

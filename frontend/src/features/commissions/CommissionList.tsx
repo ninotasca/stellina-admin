@@ -1,4 +1,5 @@
 import { BookingLifecycleLabel } from './BookingLifecycleLabel';
+import { BookingStatusLabel } from './BookingStatusSelect';
 import { LineTypeBadge } from './LineTypeBadge';
 import { compareLineTypes, LINE_TYPE_OPTIONS } from './line-types';
 import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_OPTIONS } from './payment-status';
@@ -9,7 +10,7 @@ import { commissionApi } from './api';
 import { CreateBookingAction } from './CreateBookingAction';
 import {
   BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, initialLifecycleSelection,
-  matchesBookingLifecycle,
+  matchesBookingLifecycle, type BookingLifecycleStage,
 } from './booking-lifecycle';
 import { bookingLocation } from './booking-location';
 import { bookingSearchText, matchesBookingLineSearch } from './booking-search';
@@ -134,7 +135,7 @@ const priorityLifecycleStages = [...shortcutLifecycleStages, 'needs_review'] as 
 const shortcutLifecycleOptions = shortcutLifecycleStages.flatMap(stage => lifecycleOptions.filter(option => option.value === stage));
 
 
-type EventSortKey = 'meeting' | 'company' | 'status' | 'location' | 'start' | 'lineCount' | 'total';
+type EventSortKey = 'company' | 'status' | 'location' | 'start' | 'total' | 'lifecycle';
 
 const CommissionList: React.FC = () => {
   const navigate = useNavigate();
@@ -146,6 +147,8 @@ const CommissionList: React.FC = () => {
   // Filters (multi-select). Year is seeded from ?year=YYYY so links from
   // breadcrumbs / dashboards can deep-link into a year-filtered list.
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [searchShortcutStages, setSearchShortcutStages] = useState<ReadonlySet<BookingLifecycleStage> | null>(null);
   const [statusSel, setStatusSel] = useState<Set<BookingStatus> | null>(null);
   const [typeSel, setTypeSel] = useState<Set<LineType> | null>(null);
   const [paymentSel, setPaymentSel] = useState<Set<PaymentStatus> | null>(null);
@@ -213,7 +216,7 @@ const CommissionList: React.FC = () => {
     [lifecycleCandidates, lifecycle]);
   const { filters: lifecycleViews, customSelection } = queueViewFilters({
     label: priorityLabel, defaults: priorityLifecycleStages, shortcuts: shortcutLifecycleOptions,
-    selected: lifecycle, hasResults: stage => availableStages.has(stage), onChange: setLifecycle,
+    selected: lifecycle, hasResults: stage => (searchShortcutStages ?? availableStages).has(stage), onChange: setLifecycle,
   });
 
   const allSelected = allLifecycleStages.every(stage => lifecycle.has(stage));
@@ -246,13 +249,13 @@ const CommissionList: React.FC = () => {
       const totalA = sumCommission(a.lines);
       const totalB = sumCommission(b.lines);
       switch (key) {
-        case 'meeting': cmp = ea.meeting_name.localeCompare(eb.meeting_name); break;
         case 'company': cmp = (ea.client_company_name || '').localeCompare(eb.client_company_name || ''); break;
         case 'status': cmp = (BOOKING_STATUS_RANK[ea.booking_status] || 0) - (BOOKING_STATUS_RANK[eb.booking_status] || 0); break;
         case 'location': cmp = bookingLocation(ea).localeCompare(bookingLocation(eb)); break;
         case 'start': return compareDates(ea.arrival_date, eb.arrival_date, dir);
-        case 'lineCount': cmp = a.lines.length - b.lines.length; break;
         case 'total': cmp = totalA - totalB; break;
+        case 'lifecycle': cmp = lifecycleOptions.findIndex(option => option.value === a.stage) -
+          lifecycleOptions.findIndex(option => option.value === b.stage); break;
       }
       return dir === 'asc' ? cmp : -cmp;
     });
@@ -294,21 +297,31 @@ const CommissionList: React.FC = () => {
     });
   };
 
-  const onEventSort = (key: EventSortKey) => setEventSort((prev) => flipDir(key, prev.key, prev.dir, { total: 'desc', start: 'asc', lineCount: 'desc' }));
+  const onEventSort = (key: EventSortKey) => setEventSort((prev) => flipDir(key, prev.key, prev.dir, { total: 'desc', start: 'asc' }));
 
   return (
-    <div>
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 flex flex-wrap justify-between items-center gap-3">
-        <h1 className="text-2xl font-bold text-gray-900">Bookings</h1>
-        <CreateBookingAction />
-      </div>
+    <div className="max-w-[1400px] mx-auto px-4 py-6 sm:px-6 lg:px-8">
+      <section className="ta-panel ta-flush-table !p-0" aria-labelledby="bookings-title">
+        <header className="ta-card-header flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          <h1 id="bookings-title" className="text-2xl font-bold">Bookings</h1>
+          <CreateBookingAction tone="green" />
+        </header>
 
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
-        <section className="ta-panel space-y-3" aria-label="Booking filters">
-          <label className="ta-field max-w-lg"><span>Search bookings</span><input type="search" className="ta-control"
-            value={search} onChange={event => updateSearch(event.target.value)} placeholder="Meeting, company, hotel or person" /></label>
+        <section className="px-2 py-3 sm:px-4" aria-label="Booking filters" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setSearchShortcutStages(null);
+        }}>
           <CollectionFilterBar filters={bookingViews} dividerAfter={priorityLabel} advancedActive={(customSelection && !allSelected) ||
             yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
+            keepTrailingVisible expandTrailing={searchFocused}
+            trailingFilter={compact => (
+              <input type="search" className={`ta-control w-full ${compact ? '!min-h-9 !py-1' : ''}`}
+                aria-label="Search bookings" value={search} onChange={event => updateSearch(event.target.value)}
+                onFocus={() => {
+                  setSearchFocused(true);
+                  setSearchShortcutStages(availableStages);
+                }} onBlur={() => setSearchFocused(false)}
+                placeholder="Search bookings" />
+            )}
             advanced={<>
               <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
                 onChange={selection => setLifecycle(selection ?? new Set(allLifecycleStages))} />
@@ -339,11 +352,11 @@ const CommissionList: React.FC = () => {
         )}
 
         {!loading && (
-          <div className="flex justify-end">
+          <div className="flex justify-end border-t border-gray-200 px-4 py-3 sm:px-5">
             <DownloadButton onClick={downloadEventsCSV} />
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };
@@ -363,10 +376,10 @@ const DownloadButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
 
 // ---------- Bookings table ----------
 
-const bookingNameClass = 'text-left font-semibold text-brand-700 hover:underline';
+const bookingNameClass = 'text-left text-[15px] font-semibold text-brand-700 hover:underline';
 
 const BookingsTable: React.FC<{
-  sortedEvents: { event: CommissionEventWithLineItems; lines: CommissionLineItem[] }[];
+  sortedEvents: { event: CommissionEventWithLineItems; lines: CommissionLineItem[]; stage: BookingLifecycleStage }[];
   sort: { key: EventSortKey; dir: SortDir };
   onSort: (k: EventSortKey) => void;
   openEvents: Set<string>;
@@ -379,80 +392,64 @@ const BookingsTable: React.FC<{
     return <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-500">No bookings match these filters.</div>;
   }
   const grandTotal = sortedEvents.reduce((sum, { lines }) => sum + sumCommission(lines), 0);
-  const totalLabel = totalsAreFiltered ? 'Filtered Total' : 'Total';
-  const today = new Date(todayStart);
+  const totalLabel = totalsAreFiltered ? 'Filtered Commission' : 'Total Commission';
   return (
     <TableFrame label="Booking results">
         <table className="ta-table ta-expandable-table ta-bookings-table" role="table">
           <colgroup>
-            <col span={2} />
-            <col span={2} className="ta-bookings-fixed-column" />
-            <col span={4} />
+            <col />
+            <col className="ta-bookings-fixed-column" />
+            <col />
+            <col className="ta-bookings-fixed-column" />
+            <col span={3} />
           </colgroup>
           <thead role="rowgroup" className="bg-gray-50">
             <tr role="row">
               <SortHeader columnLabel="Company Name" active={sort.key === 'company'} dir={sort.dir} onClick={() => onSort('company')}>Company Name</SortHeader>
-              <SortHeader active={sort.key === 'meeting'} dir={sort.dir} onClick={() => onSort('meeting')}>Meeting Name</SortHeader>
-              <SortHeader active={sort.key === 'status'} dir={sort.dir} onClick={() => onSort('status')}>Status</SortHeader>
-              <SortHeader active={sort.key === 'start'} dir={sort.dir} onClick={() => onSort('start')}>Start</SortHeader>
+              <SortHeader columnLabel="Status" active={sort.key === 'status'} dir={sort.dir} onClick={() => onSort('status')}>Status</SortHeader>
               <SortHeader columnLabel="Location" active={sort.key === 'location'} dir={sort.dir} onClick={() => onSort('location')}>Location</SortHeader>
-              <SortHeader columnLabel="Lines" active={sort.key === 'lineCount'} dir={sort.dir} onClick={() => onSort('lineCount')}>Lines</SortHeader>
-              <SortHeader columnLabel="Total" right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>
-                <span className="whitespace-nowrap">{totalLabel}</span>
-              </SortHeader>
+              <SortHeader columnLabel="Start Date" active={sort.key === 'start'} dir={sort.dir} onClick={() => onSort('start')}>Start Date</SortHeader>
+              <SortHeader columnLabel="Commission" right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>Commission</SortHeader>
+              <SortHeader columnLabel="Booking Lifecycle" active={sort.key === 'lifecycle'} dir={sort.dir} onClick={() => onSort('lifecycle')}>Booking Lifecycle</SortHeader>
               <th scope="col" role="columnheader" className="ta-row-toggle-cell"><span className="sr-only">Details</span></th>
             </tr>
           </thead>
           <tbody role="rowgroup">
-            {sortedEvents.map(({ event: ev, lines }) => {
+            {sortedEvents.map(({ event: ev, lines, stage }) => {
               const canExpand = lines.length > 1;
               const open = canExpand && openEvents.has(ev.id);
               const toggle = () => onToggleEvent(ev.id);
-              const types = Array.from(new Set(lines.map((l) => l.line_type)));
               const total = sumCommission(lines);
-              const stage = bookingLifecycleStage(ev, today);
               return (
                 <React.Fragment key={ev.id}>
                   <tr role="row" className={canExpand ? 'ta-expandable-row' : undefined}
                     data-expanded={open ? 'true' : undefined}
                     onClick={canExpand ? toggle : undefined}>
-                    <td role="cell" data-label="Company Name" className="px-3 py-2 text-gray-700">
-                      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <BookingLifecycleLabel stage={stage} />
-                        {ev.client_company_name ? (
-                          <Link to={`/commissions/${ev.id}`} className={bookingNameClass} onClick={event => event.stopPropagation()}>
-                            {ev.client_company_name}
-                          </Link>
-                        ) : <span>—</span>}
-                      </span>
-                    </td>
-                    <th scope="row" role="rowheader" data-label="Meeting Name">
-                      <span className="ta-booking-compact-lifecycle"><BookingLifecycleLabel stage={stage} /></span>
+                    <th scope="row" role="rowheader" data-label="Company Name">
+                      {ev.client_company_name ? (
+                        <Link to={`/commissions/${ev.id}`} className={`block ${bookingNameClass}`} onClick={event => event.stopPropagation()}>
+                          {ev.client_company_name}
+                        </Link>
+                      ) : <span className="block text-gray-700">—</span>}
                       <button type="button" onClick={event => { event.stopPropagation(); onNavigateEvent(ev.id); }}
-                        className={bookingNameClass}>
+                        className="mt-0.5 block break-words text-left text-[13px] font-medium leading-[18px] text-gray-500 hover:text-brand-700 hover:underline">
                         {ev.meeting_name}
                       </button>
                     </th>
                     <td role="cell" data-label="Status" className="px-3 py-2">
-                      <span className="inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium text-gray-700">
-                        {ev.booking_status.replace('_', ' ')}
-                      </span>
+                      <BookingStatusLabel value={ev.booking_status} />
                     </td>
-                    <td role="cell" data-label="Start" className="px-3 py-2 text-gray-700">
+                    <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{bookingLocation(ev) || '—'}</td>
+                    <td role="cell" data-label="Start Date" className="px-3 py-2 text-gray-700">
                       <span className="whitespace-nowrap">
                         {ev.arrival_date ? <time dateTime={ev.arrival_date}>{fmtDate(ev.arrival_date)}</time> : '—'}
                       </span>
                     </td>
-                    <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{bookingLocation(ev) || '—'}</td>
-                    <td role="cell" data-label="Lines" className="px-3 py-2">
-                      <div className="flex w-max items-center gap-1.5">
-                        {types.map((t) => (
-                          <LineTypeBadge key={t} type={t} iconOnly />
-                        ))}
-                      </div>
-                    </td>
-                    <td role="cell" data-label="Total" className="px-3 py-2 text-right font-medium tabular-nums">
+                    <td role="cell" data-label="Commission" className="px-3 py-2 text-right font-medium tabular-nums">
                       <span className="whitespace-nowrap">{fmtMoney(total) || '—'}</span>
+                    </td>
+                    <td role="cell" data-label="Booking Lifecycle" className="px-3 py-2">
+                      <BookingLifecycleLabel stage={stage} pill />
                     </td>
                     <td role="cell" className="ta-row-toggle-cell">
                       {canExpand && <RowDisclosureButton label={`lines for ${ev.meeting_name}`} expanded={open} onToggle={toggle} />}
@@ -460,7 +457,7 @@ const BookingsTable: React.FC<{
                   </tr>
                   {open && (
                     <tr role="row" className="ta-booking-detail">
-                      <td role="cell" colSpan={8}>
+                      <td role="cell" colSpan={7}>
                         <div className="overflow-x-auto ps-5 [contain:inline-size] sm:ps-8" role="region"
                           aria-label={`Commission lines for ${ev.meeting_name}`} tabIndex={0}>
                           <table className="ta-expandable-table w-full min-w-[40rem] table-fixed text-left text-xs">
@@ -499,13 +496,13 @@ const BookingsTable: React.FC<{
           </tbody>
           <tfoot role="rowgroup" className="bg-gray-50 border-t-2 border-gray-300">
             <tr role="row">
-              <td role="cell" colSpan={6} className="px-3 py-2 text-right text-xs uppercase tracking-wider font-semibold text-gray-700">
+              <td role="cell" colSpan={4} className="px-3 py-2 text-right text-xs uppercase tracking-wider font-semibold text-gray-700">
                 {totalLabel} ({sortedEvents.length} {sortedEvents.length === 1 ? 'booking' : 'bookings'})
               </td>
-              <td role="cell" data-label="Total" className="px-3 py-2 text-right font-bold tabular-nums text-gray-900">
+              <td role="cell" data-label="Commission" className="px-3 py-2 text-right font-bold tabular-nums text-gray-900">
                 <span className="whitespace-nowrap">{fmtMoney(grandTotal) || '—'}</span>
               </td>
-              <td role="cell" className="ta-row-toggle-cell" />
+              <td role="cell" colSpan={2} />
             </tr>
           </tfoot>
         </table>

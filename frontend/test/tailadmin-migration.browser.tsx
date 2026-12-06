@@ -213,12 +213,6 @@ async function run() {
   click('All', lifecycleFilters)
   check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Pipeline prospect'),
     'All must show bookings from every lifecycle stage')
-  const allLineIcons = [...(findButton('Completed booking')?.closest('tr')?.querySelectorAll('[data-line-type]') ?? [])]
-  check(allLineIcons.map(icon => icon.getAttribute('title')).join(',') === 'Hotel,DMC,Air,Cruise,Other' &&
-    allLineIcons.every((icon, index) => icon.querySelector('svg') && icon.getAttribute('aria-label') === icon.getAttribute('title') &&
-      icon.getBoundingClientRect().top === allLineIcons[0].getBoundingClientRect().top &&
-      (!index || icon.getBoundingClientRect().left >= allLineIcons[index - 1].getBoundingClientRect().right)),
-    'All five line categories should fit in one labeled icon row')
   click('In Pipeline', lifecycleFilters)
   click('In Pipeline', lifecycleFilters)
   check(activeLifecycleView() === 'In Pipeline' && hasBooking('Pipeline prospect') && !hasBooking('Recently ended') &&
@@ -228,13 +222,33 @@ async function run() {
     'Selecting another lifecycle view must replace the previous selection')
   click('Priority Bookings', lifecycleFilters)
   const bookingSearch = document.querySelector<HTMLInputElement>('input[type="search"]')!
+  const bookingsPanel = document.querySelector('section[aria-labelledby="bookings-title"]')!
+  const bookingsTable = bookingsPanel.querySelector('table')!
+  const needsInvoiceShortcut = findButton('Needs Invoice', lifecycleFilters)!
+  check(getComputedStyle(bookingsPanel.querySelector('header')!).backgroundColor === 'rgb(48, 83, 94)' &&
+    bookingsPanel.contains(lifecycleFilters) && bookingsPanel.contains(findButton('Download CSV')!) &&
+    Math.abs(bookingsTable.getBoundingClientRect().width - bookingsPanel.clientWidth) < 2 &&
+    bookingSearch.placeholder === 'Search bookings' && bookingSearch.previousElementSibling?.textContent === '|' &&
+    bookingSearch.getBoundingClientRect().left > needsInvoiceShortcut.getBoundingClientRect().right,
+    'Bookings should frame its full-width table and show compact search after the shortcuts')
   const editBookingSearch = (value: string) => flushSync(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(bookingSearch, value)
     bookingSearch.dispatchEvent(new Event('input', { bubbles: true }))
   })
+  const compactSearchWidth = bookingSearch.parentElement!.getBoundingClientRect().width
+  const visibleViewsBeforeSearch = lifecycleViewLabels()
+  flushSync(() => bookingSearch.focus())
+  await tick()
+  check(bookingSearch.parentElement!.getBoundingClientRect().width === compactSearchWidth * 2,
+    'The inline search control must double in width when focused')
   editBookingSearch('booking')
-  check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Undated booking'),
-    'A new search must start across all bookings, including records outside Priority Bookings')
+  check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Undated booking') &&
+    lifecycleViewLabels() === visibleViewsBeforeSearch && document.activeElement === bookingSearch,
+    'A new search must start across all bookings and keep the visible shortcuts while typing')
+  flushSync(() => bookingSearch.blur())
+  await tick()
+  check(bookingSearch.parentElement!.getBoundingClientRect().width === compactSearchWidth,
+    'The search control must return to compact width after blur')
   click('Priority Bookings', lifecycleFilters)
   check(bookingSearch.value === 'booking' && hasBooking('Undated booking') && !hasBooking('Completed booking'),
     'Priority Bookings must narrow the existing search results')
@@ -286,35 +300,41 @@ async function run() {
   check(activeLifecycleView() === 'All' && hasBooking('Completed booking') && hasBooking('Undated booking'), 'Advanced All should show completed and other non-priority bookings')
   click('Advanced filters')
   check([...document.querySelectorAll('thead th button')].map(cell => cell.textContent).join(',') ===
-    'Company Name,Meeting Name,Status,Start,Location,Lines,Total', 'Bookings columns are out of order')
-  check(document.querySelector('thead th[aria-sort="ascending"]')?.textContent === 'Start', 'Bookings must sort by Start ascending by default')
+    'Company Name,Status,Location,Start Date,Commission,Booking Lifecycle', 'Bookings columns are out of order')
+  check(document.querySelector('thead th[aria-sort="ascending"]')?.textContent === 'Start Date', 'Bookings must sort by Start ascending by default')
   const springRow = findButton('Spring summit')!.closest('tr')!
   const bookingCompanyLink = springRow.querySelector<HTMLAnchorElement>('[data-label="Company Name"] a')
   const bookingMeetingButton = findButton('Spring summit', springRow)!
   check(bookingCompanyLink?.getAttribute('href') === '/commissions/spring' &&
-    (['fontFamily', 'fontSize', 'fontWeight'] as const).every(property =>
-      getComputedStyle(bookingCompanyLink)[property] === getComputedStyle(bookingMeetingButton)[property]),
-    'Company name must link to the same booking and match the meeting name typography')
+    bookingMeetingButton.parentElement === bookingCompanyLink.parentElement &&
+    bookingMeetingButton.getBoundingClientRect().top >= bookingCompanyLink.getBoundingClientRect().bottom &&
+    getComputedStyle(bookingMeetingButton).fontSize === '13px' &&
+    getComputedStyle(bookingCompanyLink).fontSize === '15px' &&
+    getComputedStyle(bookingMeetingButton).color !== getComputedStyle(bookingCompanyLink).color,
+    'The meeting must appear in smaller type below the linked company name')
   check(springRow.querySelector('[data-label="Location"]')?.textContent === 'Commission Line Hotel' &&
     findButton('Fall summit')?.closest('tr')?.querySelector('[data-label="Location"]')?.textContent === 'Austin, TX',
     'Bookings must show the hotel commission line and fall back to the destination when only legacy selections exist')
-  const bookingTotal = springRow.querySelector('[data-label="Total"] span')
-  const grandTotal = document.querySelector('tfoot [data-label="Total"] span')
+  const bookingTotal = springRow.querySelector('[data-label="Commission"] span')
+  const grandTotal = document.querySelector('tfoot [data-label="Commission"] span')
   function checkBookingTotals() {
     check(bookingTotal?.textContent === '$9,877,793' && grandTotal &&
       [bookingTotal, grandTotal].every(amount => getComputedStyle(amount).whiteSpace === 'nowrap'),
       'Large booking totals and the grand total must stay on one line')
   }
   checkBookingTotals()
-  const linesCell = springRow.querySelector('[data-label="Lines"]')
-  check([...linesCell!.querySelectorAll('[data-line-type]')].map(badge => badge.getAttribute('data-line-type')).join() === 'hotel,dmc',
-    'Bookings list badges should put Hotel before DMC even when the response sends DMC first')
   const lifecycleLabel = (name: string) => findButton(name)?.closest('tr')?.querySelector<HTMLElement>(
-    '[data-label="Company Name"] .ta-lifecycle-label')
+    '[data-label="Booking Lifecycle"] .ta-lifecycle-label')
   check(!springRow.querySelector('[data-label="Payment"]') &&
     lifecycleLabel('Upcoming retreat')?.textContent === 'Coming Soon' &&
-    !lifecycleLabel('Pipeline prospect')?.hasAttribute('data-exception'),
-    'Routine booking stages must remain readable in neutral text')
+    lifecycleLabel('Pipeline prospect')?.hasAttribute('data-pill') &&
+    getComputedStyle(lifecycleLabel('Pipeline prospect')!, '::before').content === '""',
+    'Booking Lifecycle should show labeled dots for routine stages as well as exceptions')
+  const statusPill = springRow.querySelector('[data-label="Status"] > span')!
+  const statusDot = statusPill.querySelector('[aria-hidden="true"]')!
+  check(statusPill.textContent === 'Definite' && getComputedStyle(statusPill).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+    getComputedStyle(statusDot).backgroundColor === getComputedStyle(statusPill).color,
+    'Status should use the established colored pill and dark dot')
   const attentionStages = [['Recently ended', 'Needs Invoice'], ['Awaiting invoice payment', 'Awaiting Payment'],
     ['Undated booking', 'Needs Attention']]
   const attentionChips = attentionStages.map(([name, label]) => {
@@ -326,29 +346,21 @@ async function run() {
   check(new Set(attentionColors).size === 3 &&
     new Set(attentionChips.map(chip => getComputedStyle(chip.closest('tr')!).backgroundColor)).size === 1,
     'Exception chips need distinct fills on neutral rows')
-  const hotelBadge = linesCell?.querySelector('[data-line-type="hotel"]')
-  const dmcBadge = linesCell?.querySelector('[data-line-type="dmc"]')
-  check(hotelBadge?.getAttribute('aria-label') === 'Hotel' && hotelBadge.getAttribute('title') === 'Hotel' &&
-    dmcBadge?.getAttribute('aria-label') === 'DMC' && dmcBadge.getAttribute('title') === 'DMC' &&
-    hotelBadge.querySelector('svg') && dmcBadge.querySelector('svg') && !linesCell?.textContent?.trim() &&
-    dmcBadge.getBoundingClientRect().top === hotelBadge.getBoundingClientRect().top &&
-    dmcBadge.getBoundingClientRect().left >= hotelBadge.getBoundingClientRect().right,
-    'Booking line types should be labeled icons side by side')
-  const singleLineCells = ['Status', 'Start'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
+  const singleLineCells = ['Status', 'Start Date'].map(label => springRow.querySelector(`[data-label="${label}"]`)!)
   check(singleLineCells.every(cell => cell.getBoundingClientRect().width === 112 &&
     getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'), 'Booking status and date columns must have fixed widths and stay on one line')
-  const startDates = springRow.querySelectorAll<HTMLTimeElement>('[data-label="Start"] time')
+  const startDates = springRow.querySelectorAll<HTMLTimeElement>('[data-label="Start Date"] time')
   check(startDates.length === 1 && startDates[0].dateTime === `${year}-03-08`, 'The Start column must show only the start date')
-  click('Start')
-  const sortedStartDates = [...document.querySelectorAll<HTMLTimeElement>('tbody [data-label="Start"] time')]
+  click('Start Date')
+  const sortedStartDates = [...document.querySelectorAll<HTMLTimeElement>('tbody [data-label="Start Date"] time')]
     .map(date => date.dateTime)
-  check(document.querySelector('thead th[aria-sort="descending"]')?.textContent === 'Start' &&
+  check(document.querySelector('thead th[aria-sort="descending"]')?.textContent === 'Start Date' &&
     sortedStartDates.length > 1 && sortedStartDates.every((date, index) => index === 0 || sortedStartDates[index - 1] >= date),
     'Start should sort chronologically')
   click('Company Name')
   check(document.querySelector('tbody tr [data-label="Company Name"] a')?.textContent === 'Northstar Labs', 'Company Name did not sort')
   const bookingDisclosure = findButton('Expand lines for Spring summit', springRow)
-  check(bookingDisclosure && bookingDisclosure.closest('td') === springRow.lastElementChild, 'The disclosure must be after Total')
+  check(bookingDisclosure && bookingDisclosure.closest('td') === springRow.lastElementChild, 'The disclosure must be at the end of the row')
   const singleLineRow = findButton('Fall summit')!.closest('tr')!
   flushSync(() => singleLineRow.querySelector<HTMLElement>('[data-label="Company Name"]')!.click())
   check(!singleLineRow.querySelector('[aria-expanded]') && !singleLineRow.nextElementSibling?.matches('.ta-booking-detail'),
@@ -398,21 +410,24 @@ async function run() {
   const reopenedDetails = springRow.nextElementSibling!.querySelector('table')!
   const bookingFrame = springRow.closest<HTMLElement>('.ta-table-frame')!
   bookingFrame.style.maxWidth = '850px'
-  check(visibleResultColumns(springRow) === 'Company Name,Meeting Name,Status,Start,Location,Total',
-    'A narrower results container must drop Lines first, even at a fixed viewport')
+  check(visibleResultColumns(springRow) === 'Company Name,Status,Location,Start Date,Commission,Booking Lifecycle',
+    'All six columns should remain visible in the narrower results container')
   bookingFrame.style.maxWidth = ''
   await fit(320)
   const detailsScroll = reopenedDetails.parentElement!
   check(detailsScroll.scrollWidth > detailsScroll.clientWidth && getComputedStyle(detailsScroll).overflowX === 'auto' &&
     getComputedStyle(reopenedDetails.tHead!).display === 'table-header-group',
     'The narrow booking detail table must scroll within the row and keep its header')
-  check(visibleResultColumns(springRow) === 'Meeting Name,Status,Start' && bookingMeetingButton.checkVisibility() &&
-    springRow.querySelector('[data-label="Meeting Name"] .ta-lifecycle-label')?.checkVisibility() && !grandTotal?.checkVisibility(),
-    'Mobile bookings must keep the meeting action, lifecycle marker, status and start date')
+  check(visibleResultColumns(springRow) === 'Company Name,Status,Start Date,Commission,Booking Lifecycle' && bookingMeetingButton.checkVisibility() &&
+    springRow.querySelector('[data-label="Booking Lifecycle"] .ta-lifecycle-label')?.checkVisibility() && !grandTotal?.checkVisibility(),
+    'Mobile bookings must keep the company and meeting, lifecycle, status, commission and start date')
   check(singleLineCells.every(cell => getComputedStyle(cell.firstElementChild!).whiteSpace === 'nowrap'),
     'Booking status and dates should stay on one line in the mobile layout')
   click('Collapse lines for Spring summit', springRow)
   check(!springRow.nextElementSibling?.matches('.ta-booking-detail'), 'The trailing booking chevron did not collapse the row')
+  check(bookingSearch.checkVisibility() && bookingSearch === document.querySelector('input[type="search"]') &&
+    bookingSearch.getBoundingClientRect().top >= lifecycleFilters.getBoundingClientRect().bottom,
+    'Search should remain available on a second row at narrow widths')
   const narrowViewCount = lifecycleFilters.querySelectorAll('button').length
   check((narrowViewCount === 0 || findButton('All', lifecycleFilters)) && !findButton('Operating', lifecycleFilters) &&
     lifecycleFilters.textContent?.includes('|') === (narrowViewCount > 2),
@@ -441,8 +456,9 @@ async function run() {
   await fit(1440)
   const bookingsCreateLink = document.querySelector('main a[href="/bookings/new"]')
   check(bookingsCreateLink?.textContent?.trim() === 'Create New Booking' &&
+    getComputedStyle(bookingsCreateLink).backgroundColor === 'rgb(4, 120, 87)' &&
     bookingsCreateLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility(),
-    'The Bookings header must link to the new form with a briefcase icon')
+    'The Bookings header must link to the new form with the green action and briefcase icon')
   const bookingsCreateIcon = bookingsCreateLink.querySelector('svg')?.outerHTML
   check(document.querySelectorAll('table').length === 1 && document.querySelectorAll('button').length > 0, 'The Bookings table did not render')
   check([...document.querySelectorAll('button')].filter(button => button.textContent?.trim() === 'Download CSV').length === 1, 'Bookings duplicated the CSV action')
@@ -483,13 +499,13 @@ async function run() {
     })),
   ] }
   commissionApi.listEvents = async () => [springWithThreeLines, { ...data[1], booked_at: `${year}-05-01T09:00:00Z` }, future, {
-    ...future, id: 'distant-future', line_items: [{ ...future.line_items[0], id: 'distant-line', arrival_date: `${year + 4}-02-08` }],
+    ...future, id: 'distant-future', line_items: [{ ...future.line_items[0], id: 'distant-line', arrival_date: `${year + 4}-02-08`, depart_date: `${year + 4}-02-10` }],
   }, {
     ...future, id: 'cancelled-future', booking_status: 'cancelled', line_items: [
-      { ...future.line_items[0], id: 'cancelled-line', arrival_date: `${year + 5}-02-08` },
+      { ...future.line_items[0], id: 'cancelled-line', arrival_date: `${year + 5}-02-08`, depart_date: `${year + 5}-02-10` },
     ],
   }, {
-    ...future, id: 'past', line_items: [{ ...future.line_items[0], id: 'past-line', arrival_date: `${year - 1}-02-08` }],
+    ...future, id: 'past', line_items: [{ ...future.line_items[0], id: 'past-line', arrival_date: `${year - 1}-02-08`, depart_date: `${year - 1}-02-10` }],
   }]
   await render('/commissions', 'Period breakdown')
   commissionApi.listEvents = async () => data
@@ -499,10 +515,23 @@ async function run() {
   const annualSnapshot = () => document.querySelector('[aria-label$=" annual snapshot"]')!
   const snapshotAmounts = (title: string) => [...annualSnapshot().querySelectorAll(`[aria-label="${title}"] dd`)]
     .map(amount => amount.textContent).join(',')
-  check(chartPanel.contains(filterArea) && annualSnapshot().nextElementSibling === chartPanel &&
+  const breakdownPanel = document.querySelector('section[aria-labelledby="commission-breakdown-title"]')!
+  const chartHeader = chartPanel.querySelector('header')!
+  const breakdownHeader = breakdownPanel.querySelector('header')!
+  const breakdownFrame = breakdownHeader.nextElementSibling!
+  const breakdownTable = breakdownFrame.querySelector('table')!
+  const plot = chartPanel.querySelector('.recharts-responsive-container')!
+  check(chartHeader.textContent?.includes('Commission by End Date') && chartPanel.contains(filterArea) &&
+    getComputedStyle(chartHeader).backgroundColor === 'rgb(48, 83, 94)' &&
+    getComputedStyle(breakdownHeader).backgroundColor === 'rgb(48, 83, 94)' &&
+    getComputedStyle(chartPanel).backgroundColor === 'rgb(255, 255, 255)' &&
+    Math.abs(plot.getBoundingClientRect().width - chartPanel.clientWidth) < 2 &&
+    breakdownTable.getBoundingClientRect().top === breakdownHeader.getBoundingClientRect().bottom &&
+    Math.abs(breakdownTable.getBoundingClientRect().width - breakdownPanel.clientWidth) < 2 &&
+    annualSnapshot().nextElementSibling === chartPanel && chartPanel.nextElementSibling === breakdownPanel &&
     [...annualSnapshot().querySelectorAll('h2')].map(heading => heading.textContent).join(',') ===
       `${year},${year + 1},${year + 2}`,
-    'The annual snapshot must come first with the filters inside the chart panel')
+    'The default End Date chart and flush breakdown table should fill their separate teal-titled cards')
   check([...annualSnapshot().querySelectorAll('section')].every(card =>
     getComputedStyle(card).boxShadow.includes('rgb(21, 128, 61)') && getComputedStyle(card).boxShadow.includes('inset')),
     'All three commission snapshot cards should use the green inset edge')
@@ -592,9 +621,9 @@ async function run() {
   check(expander.getAttribute('aria-expanded') === 'true' && periodRow.nextElementSibling?.querySelector('[data-line-type="hotel"]') &&
     getComputedStyle(periodRow).backgroundColor !== collapsedColor, 'Clicking a period amount did not open and highlight the whole row')
   const firstExpandedBooking = () => periodRow.nextElementSibling?.querySelector('[data-label="Booking"] button')?.textContent
-  check(firstExpandedBooking() === 'Spring summit', 'Expanded bookings must sort by Start Date by default')
-  select('Group Bookings By', 'end_date')
-  check(firstExpandedBooking() === 'Fall summit', 'Expanded bookings must re-sort by End Date')
+  check(firstExpandedBooking() === 'Fall summit', 'Expanded bookings must sort by End Date by default')
+  select('Group Bookings By', 'start_date')
+  check(firstExpandedBooking() === 'Spring summit', 'Expanded bookings must re-sort by Start Date')
   select('Group Bookings By', 'booked_at')
   check(firstExpandedBooking() === 'Fall summit', 'Expanded bookings must sort by booking time within the same day')
   select('Group Bookings By', 'start_date')

@@ -120,9 +120,9 @@ function quickFilterLabel(filter: QuickFilter) {
   </>
 }
 
-export function CollectionFilterBar({ filters, advanced, advancedActive, trailingFilter, wrap, dividerAfter, onClear }: {
+export function CollectionFilterBar({ filters, advanced, advancedActive, trailingFilter, expandTrailing, keepTrailingVisible, wrap, dividerAfter, onClear }: {
   filters: readonly QuickFilter[]; advanced?: ReactNode; advancedActive?: boolean; onClear: () => void
-  trailingFilter?: (compact: boolean) => ReactNode; wrap?: boolean; dividerAfter?: string
+  trailingFilter?: (compact: boolean) => ReactNode; expandTrailing?: boolean; keepTrailingVisible?: boolean; wrap?: boolean; dividerAfter?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const measure = useRef<HTMLDivElement>(null)
@@ -132,6 +132,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
   const [visible, setVisible] = useState(filters.length)
   const [trailingVisible, setTrailingVisible] = useState(false)
   const [open, setOpen] = useState(false)
+  const trailingWidthClass = expandTrailing ? 'w-80' : 'w-40'
 
   useEffect(() => {
     const bar = ref.current
@@ -165,7 +166,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
       observer.disconnect()
       window.removeEventListener('resize', fit)
     }
-  }, [advanced, dividerAfter, filters.length, trailingFilter, wrap])
+  }, [advanced, dividerAfter, filters.length, trailingFilter, trailingWidthClass, wrap])
 
   useEffect(() => {
     if (!open) return
@@ -176,6 +177,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
     return () => document.removeEventListener('pointerdown', dismiss)
   }, [open])
 
+  const trailingOnNextRow = Boolean(trailingFilter && keepTrailingVisible && !trailingVisible)
   const more = wrap ? [] : filters.slice(visible)
   const changed = advancedActive || more.some(filter => filter.changed ?? filter.active)
   const chip = (filter: QuickFilter) => <button key={filter.label} type="button" className="ta-chip" aria-pressed={filter.active}
@@ -186,10 +188,10 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
     ? <span key={key} className="inline-flex shrink-0 items-center gap-2"><span aria-hidden="true" className="text-gray-500">|</span>{node}</span>
     : node
 
-  return <div className="ta-filter-bar" data-wrap={wrap || undefined} ref={ref} role="group" aria-label="Quick filters">
+  return <div className={`ta-filter-bar ${trailingOnNextRow ? 'flex-wrap' : ''}`} data-wrap={wrap || undefined} ref={ref} role="group" aria-label="Quick filters">
     <div className="ta-ruler" ref={measure} aria-hidden="true">
       {filters.map((filter, index) => withDivider(index, filter.label, <span key={filter.label} className="ta-chip">{quickFilterLabel(filter)}</span>))}
-      {trailingFilter && <span className="w-40 shrink-0" />}
+      {trailingFilter && <span className={`shrink-0 ${trailingWidthClass}`} />}
     </div>
     <svg data-quick-filter-icon aria-hidden="true" className={`h-6 w-6 shrink-0 text-gray-500 ${wrap ? 'mt-1.5' : ''}`} viewBox="0 0 24 24"
       fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -198,10 +200,12 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
     <div className={`flex min-w-0 gap-2 ${wrap ? 'flex-1 flex-wrap' : 'overflow-clip'}`} role="group" aria-label="Filters in bar">
       {(wrap ? filters : filters.slice(0, visible)).map((filter, index) => withDivider(index, filter.label, chip(filter)))}
     </div>
-    {trailingFilter && trailingVisible && <div className="flex w-40 shrink-0 items-center gap-2">
-      {filters.length > 0 && <span className="text-gray-400" aria-hidden="true">|</span>}{trailingFilter(true)}
-    </div>}
-    {(Boolean(advanced) || more.length > 0 || (trailingFilter && !trailingVisible)) && <div className="ml-auto shrink-0" ref={panel} onKeyDown={event => {
+    {trailingFilter && (trailingVisible || trailingOnNextRow) &&
+      <div className={`flex shrink-0 items-center gap-2 ${trailingOnNextRow ? 'order-last basis-full' : trailingWidthClass}`}>
+        {trailingVisible && filters.length > 0 && <span className="text-gray-400" aria-hidden="true">|</span>}
+        {trailingFilter(trailingVisible)}
+      </div>}
+    {(Boolean(advanced) || more.length > 0 || (trailingFilter && !trailingVisible && !trailingOnNextRow)) && <div className="ml-auto shrink-0" ref={panel} onKeyDown={event => {
       if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); trigger.current?.focus() }
     }}>
       <button ref={trigger} type="button" className="ta-icon-button relative" aria-label="Advanced filters"
@@ -215,7 +219,7 @@ export function CollectionFilterBar({ filters, advanced, advancedActive, trailin
       {changed && <span className="sr-only" id={`${id}-changed`}>Filters changed</span>}
       {open && <div id={id} className="ta-advanced" role="group" aria-label="Advanced filter options">
         {more.length > 0 && <div className="flex flex-wrap gap-2">{more.map(chip)}</div>}
-        {trailingFilter && !trailingVisible && trailingFilter(false)}
+        {trailingFilter && !trailingVisible && !trailingOnNextRow && trailingFilter(false)}
         {advanced}
         <button type="button" className="ta-control justify-self-end" onClick={onClear}>Clear filters</button>
       </div>}
