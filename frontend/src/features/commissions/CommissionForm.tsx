@@ -549,28 +549,32 @@ const CommissionForm: React.FC = () => {
 
   if (!editing) {
     return (
-      <div className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:px-6">
-        <h1 className="text-3xl font-bold">New Booking</h1>
-        <form className={`ta-panel sm:!p-7 ${bookingIntakeFormClass}`} onSubmit={handleSubmit}>
-          <fieldset disabled={saving} className="min-w-0 space-y-6">
-            {nimbleNotice}
-            <BookingIntakeFields contactFields={contactFields} arrivalDate={arrivalDate} departDate={departDate}
-              destinations={destinations} considerations={considerations} peakRooms={peakRooms} totalRoomNights={totalRNs} nameInput={nameInput} nameConflict={nameConflict}
-              setArrivalDate={setArrivalDate} onArrivalBlur={defaultNewBookingEndDate} setDepartDate={value => {
-                defaultedDeparture.current = null;
-                setDepartDate(value);
-              }}
-              setDestinations={setDestinations} toggleConsideration={toggleConsideration}
-              setPeakRooms={setPeakRooms} setTotalRoomNights={setTotalRNs}
-              setMeetingName={(value) => { setCustomMeetingName(true); setMeetingName(value); }} />
+      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6">
+        <section className="ta-panel !p-0" aria-labelledby="new-booking-title">
+          <header className="ta-card-header px-4 py-3 sm:px-5">
+            <h1 id="new-booking-title" className="text-2xl font-bold">New Booking</h1>
+          </header>
+          <form className={`p-4 sm:p-7 ${bookingIntakeFormClass}`} onSubmit={handleSubmit}>
+            <fieldset disabled={saving} className="min-w-0 space-y-6">
+              {nimbleNotice}
+              <BookingIntakeFields contactFields={contactFields} arrivalDate={arrivalDate} departDate={departDate}
+                destinations={destinations} considerations={considerations} peakRooms={peakRooms} totalRoomNights={totalRNs} nameInput={nameInput} nameConflict={nameConflict}
+                setArrivalDate={setArrivalDate} onArrivalBlur={defaultNewBookingEndDate} setDepartDate={value => {
+                  defaultedDeparture.current = null;
+                  setDepartDate(value);
+                }}
+                setDestinations={setDestinations} toggleConsideration={toggleConsideration}
+                setPeakRooms={setPeakRooms} setTotalRoomNights={setTotalRNs}
+                setMeetingName={(value) => { setCustomMeetingName(true); setMeetingName(value); }} />
 
-            {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-            <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-5">
-              <button type="button" onClick={() => navigate('/commissions')} className="ta-control !min-h-11 !text-base">Cancel</button>
-              <CreateBookingAction type="submit" disabled={!canCreate || saving} saving={saving} />
-            </div>
-          </fieldset>
-        </form>
+              {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+              <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-5">
+                <button type="button" onClick={() => navigate('/commissions')} className="ta-control !min-h-11 !text-base">Cancel</button>
+                <CreateBookingAction type="submit" disabled={!canCreate || saving} saving={saving} />
+              </div>
+            </fieldset>
+          </form>
+        </section>
       </div>
     );
   }

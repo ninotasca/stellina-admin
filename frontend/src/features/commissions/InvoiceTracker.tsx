@@ -8,25 +8,34 @@ import { invoiceParty } from './invoice-party';
 import { getApiErrorMessage } from '../../platform/http/index';
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionNote } from './types';
 import { formatWholeDollars } from '../../platform/ui/currency';
-import { CollectionFilter, CollectionFilterBar, compareDates, queueViewFilters, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, compareDates, SortHeader, TableFrame, type SortDirection } from '../../platform/ui/TailAdmin';
+import { QueueSearchFilterBar } from '../../platform/ui/QueueSearchFilterBar';
+import { bookingSearchText, matchesBookingLineSearch } from './booking-search';
 import { parseLocalDate } from '../../platform/ui/date';
 import {
   BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, invoiceLifecycleStage, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
+  type BookingLifecycleStage,
 } from './booking-lifecycle';
 
 const invoiceColumns = [
-  ['party', 'Who owes you'], ['type', 'Invoice type'], ['meeting', 'Meeting'], ['end', 'Meeting end date'],
+  ['party', 'Who owes you'], ['meeting', 'Meeting'], ['status', 'Invoice Status'], ['type', 'Invoice type'], ['end', 'Meeting end date'],
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
-const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
+const invoiceStatusNames: Partial<Record<BookingLifecycleStage, string>> = { completed: 'Paid' };
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label: invoiceStatusNames[key] ?? label }));
+const allLifecycleStages = lifecycleOptions.map(({ value }) => value);
 const defaultLifecycleStages = ['needs_invoice', 'awaiting_payment'] as const;
-const shortcutLifecycleOptions = defaultLifecycleStages.flatMap(stage => lifecycleOptions.filter(option => option.value === stage));
+const shortcutLifecycleOptions = ([...defaultLifecycleStages, 'completed'] as const).map(value => {
+  const { label, color } = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === value)!;
+  return { value, label: value === 'completed' ? 'Paid Invoices' : label, color };
+});
 
 interface InvoiceRow {
   event: CommissionEventWithLineItems;
   line: CommissionLineItem;
   age: number | null;
+  stage: BookingLifecycleStage;
 }
 
 const fmtDate = (value: string | null, fallback = 'Not recorded'): string => {
@@ -52,6 +61,7 @@ const InvoiceTracker: React.FC = () => {
   const [sort, setSort] = useState<{ key: InvoiceSort; dir: SortDirection }>({ key: 'sent', dir: 'asc' });
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
   const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), defaultLifecycleStages));
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -71,11 +81,23 @@ const InvoiceTracker: React.FC = () => {
   const todayStart = new Date().setHours(0, 0, 0, 0);
   const allRows = useMemo<InvoiceRow[]>(() => events.flatMap(event => event.line_items.map(line => ({
     event, line, age: isAwaitingInvoicePayment(line) ? daysSince(line.invoice_sent_date, todayStart) : null,
+    stage: invoiceLifecycleStage(event, line, new Date(todayStart)),
   }))), [events, todayStart]);
+  const query = search.trim().toLowerCase();
+  const candidates = useMemo(() => query ? allRows.filter(({ event, line }) =>
+    matchesBookingLineSearch(query, bookingSearchText(event), line) ||
+    (line.resort_hotel ?? '').toLowerCase().includes(query)) : allRows, [allRows, query]);
+  const availableStages = useMemo(() => {
+    const today = new Date(todayStart);
+    return new Set(shortcutLifecycleOptions.filter(({ value }) => {
+      const selection = new Set([value]);
+      return candidates.some(({ event, line }) => matchesInvoiceLifecycle(event, line, today, selection));
+    }).map(({ value }) => value));
+  }, [candidates, todayStart]);
   const visibleRows = useMemo(() => {
     const today = new Date(todayStart);
-    return allRows.filter(({ event, line }) => matchesInvoiceLifecycle(event, line, today, lifecycle));
-  }, [allRows, lifecycle, todayStart]);
+    return candidates.filter(({ event, line }) => matchesInvoiceLifecycle(event, line, today, lifecycle));
+  }, [candidates, lifecycle, todayStart]);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,46 +141,37 @@ const InvoiceTracker: React.FC = () => {
           case 'meeting': return a.event.meeting_name.localeCompare(b.event.meeting_name) * direction;
           case 'party': return invoiceParty(a.line).name.localeCompare(invoiceParty(b.line).name) * direction;
           case 'type': return a.line.line_type.localeCompare(b.line.line_type) * direction;
+          case 'status': return (lifecycleOptions.findIndex(option => option.value === a.stage) -
+            lifecycleOptions.findIndex(option => option.value === b.stage)) * direction;
         }
       });
   }, [visibleRows, sort]);
 
-  const today = new Date(todayStart);
-  const { filters: lifecycleViews, customSelection } = queueViewFilters({
-    label: 'Priority Invoices', defaults: defaultLifecycleStages, shortcuts: shortcutLifecycleOptions,
-    selected: lifecycle, onChange: setLifecycle, hasResults: stage => {
-      const selection = new Set([stage]);
-      return allRows.some(({ event, line }) => matchesInvoiceLifecycle(event, line, today, selection));
-    },
-  });
   const meetingNotes = (event: CommissionEventWithLineItems) => notesByParent[`event:${event.id}`] ?? event.event_notes;
   const outstanding = allRows.filter(({ line }) => isAwaitingInvoicePayment(line));
   const totalOutstanding = outstanding.reduce((sum, { line }) => sum + Number(line.commission_amount || 0), 0);
   const overdueCount = outstanding.filter(({ age }) => age !== null && age >= 30).length;
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">Invoice Tracker</h1>
-      </div>
-
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Outstanding invoice totals across all bookings">
         <SummaryCard label="Outstanding invoices" value={String(outstanding.length)} />
         <SummaryCard label="Outstanding amount" value={formatWholeDollars(totalOutstanding)} />
         <SummaryCard label="30+ days outstanding" value={String(overdueCount)} />
       </section>
 
-      <section className="ta-panel" aria-label="Invoice filters">
-        <CollectionFilterBar filters={lifecycleViews} dividerAfter="Priority Invoices" advancedActive={customSelection}
-          advanced={<CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
-            onChange={selection => setLifecycle(selection ?? new Set(lifecycleOptions.map(({ value }) => value)))} />}
-          onClear={() => setLifecycle(new Set(defaultLifecycleStages))} />
-      </section>
+      <section className="ta-panel ta-flush-table !p-0" aria-labelledby="invoice-tracker-title">
+        <header className="ta-card-header px-4 py-3 sm:px-5">
+          <h1 id="invoice-tracker-title" className="text-2xl font-bold">Invoice Tracker</h1>
+        </header>
+        <QueueSearchFilterBar filterLabel="Invoice filters" searchLabel="Search invoices" search={search} onSearchChange={setSearch}
+          label="Priority Invoices" defaults={defaultLifecycleStages} shortcuts={shortcutLifecycleOptions}
+          selected={lifecycle} onChange={setLifecycle} available={availableStages} allValues={allLifecycleStages}
+          advanced={<CollectionFilter label="Invoice Status" options={lifecycleOptions} selected={lifecycle}
+            onChange={selection => setLifecycle(selection ?? new Set(allLifecycleStages))} />} />
 
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-      {noteError && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{noteError}</div>}
-
-      <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        {error && <div className="border-y border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+        {noteError && <div className="border-y border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{noteError}</div>}
         {loading ? (
           <p className="px-6 py-12 text-center text-sm text-gray-500">Loading invoice line items…</p>
         ) : rows.length === 0 ? (
@@ -178,37 +191,34 @@ const InvoiceTracker: React.FC = () => {
               <tbody role="rowgroup" className="divide-y divide-gray-100">
                 {rows.map((row) => {
                   const party = invoiceParty(row.line);
+                  const bookingPath = `/commissions/${row.event.id}`;
                   const { age } = row;
                   const noteCount = (notesByParent[row.line.id]?.length ?? 0) + meetingNotes(row.event).length +
                     (row.event.notes?.trim() ? 1 : 0);
                   return (
                     <tr role="row" key={row.line.id} className="hover:bg-gray-50/80">
-                      <td role="cell" data-label="Who owes you" className="px-4 py-3">
-                        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <BookingLifecycleLabel stage={invoiceLifecycleStage(row.event, row.line, today)} />
-                          <span>
-                            <span className="font-semibold text-gray-900">{party.name}</span>
-                            {party.context && (
-                              <> <span className="text-xs text-gray-600">({party.context})</span></>
-                            )}
-                          </span>
-                        </span>
-                      </td>
-                      <td role="cell" data-label="Invoice type" className="px-4 py-3">
-                        <LineTypeBadge type={row.line.line_type} />
-                      </td>
+                      <th scope="row" role="rowheader" data-label="Who owes you">
+                        <Link to={bookingPath} target="_blank" rel="noopener"
+                          aria-label={`${party.name}: open ${row.event.meeting_name} booking in a new tab`}
+                          className="block text-[15px] font-semibold text-brand-700 hover:underline">{party.name}</Link>
+                        {party.context && <span className="block text-[13px] font-medium text-gray-500">{party.context}</span>}
+                      </th>
                       <td role="cell" data-label="Meeting" className="px-4 py-3">
-                        <Link to={`/commissions/${row.event.id}`} target="_blank" rel="noopener"
+                        <Link to={bookingPath} target="_blank" rel="noopener"
                           aria-label={`${row.event.meeting_name} (opens in a new tab)`} className="font-medium text-brand-700 hover:underline">
                           {row.event.meeting_name}
                         </Link>
                       </td>
+                      <td role="cell" data-label="Invoice Status">
+                        <BookingLifecycleLabel stage={row.stage} label={invoiceStatusNames[row.stage]} pill />
+                      </td>
+                      <td role="cell" data-label="Invoice type">
+                        <LineTypeBadge type={row.line.line_type} />
+                      </td>
                       <td role="cell" data-label="Meeting end date" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.depart_date || row.event.depart_date)}</td>
                       <td role="cell" data-label="Date invoiced" className="px-4 py-3 whitespace-nowrap text-gray-700">{fmtDate(row.line.invoice_sent_date, '—')}</td>
                       <td role="cell" data-label="Age" className="px-4 py-3 whitespace-nowrap">
-                        {row.line.payment_status === 'paid' ? (
-                          <span className="inline-flex px-2 py-0.5 text-xs font-semibold text-gray-700">Paid</span>
-                        ) : age == null ? (
+                        {age == null ? (
                           <span className="text-gray-400">—</span>
                         ) : (
                           <span className="inline-flex px-2 py-0.5 text-xs font-semibold text-gray-700">

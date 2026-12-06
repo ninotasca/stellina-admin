@@ -7,14 +7,14 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
-import { CreateBookingAction } from './CreateBookingAction';
 import {
   BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, initialLifecycleSelection,
   matchesBookingLifecycle, type BookingLifecycleStage,
 } from './booking-lifecycle';
 import { bookingLocation } from './booking-location';
 import { bookingSearchText, matchesBookingLineSearch } from './booking-search';
-import { CollectionFilter, CollectionFilterBar, compareDates, queueViewFilters, RowDisclosureButton, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, compareDates, RowDisclosureButton, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
+import { QueueSearchFilterBar } from '../../platform/ui/QueueSearchFilterBar';
 import { downloadCSV, timestampedFilename } from './csv';
 import { formatWholeDollars } from '../../platform/ui/currency';
 import { parseLocalDate } from '../../platform/ui/date';
@@ -147,8 +147,6 @@ const CommissionList: React.FC = () => {
   // Filters (multi-select). Year is seeded from ?year=YYYY so links from
   // breadcrumbs / dashboards can deep-link into a year-filtered list.
   const [search, setSearch] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [searchShortcutStages, setSearchShortcutStages] = useState<ReadonlySet<BookingLifecycleStage> | null>(null);
   const [statusSel, setStatusSel] = useState<Set<BookingStatus> | null>(null);
   const [typeSel, setTypeSel] = useState<Set<LineType> | null>(null);
   const [paymentSel, setPaymentSel] = useState<Set<PaymentStatus> | null>(null);
@@ -214,26 +212,11 @@ const CommissionList: React.FC = () => {
   const availableStages = useMemo(() => new Set(lifecycleCandidates.map(({ stage }) => stage)), [lifecycleCandidates]);
   const visibleEvents = useMemo(() => lifecycleCandidates.filter(({ stage }) => matchesBookingLifecycle(stage, lifecycle)),
     [lifecycleCandidates, lifecycle]);
-  const { filters: lifecycleViews, customSelection } = queueViewFilters({
-    label: priorityLabel, defaults: priorityLifecycleStages, shortcuts: shortcutLifecycleOptions,
-    selected: lifecycle, hasResults: stage => (searchShortcutStages ?? availableStages).has(stage), onChange: setLifecycle,
-  });
-
-  const allSelected = allLifecycleStages.every(stage => lifecycle.has(stage));
-  const bookingViews = [
-    { label: 'All', active: allSelected, onClick: () => setLifecycle(new Set(allLifecycleStages)) },
-    ...lifecycleViews,
-  ];
-
-  const updateSearch = (value: string) => {
-    if (!query && value.trim()) {
-      setLifecycle(new Set(allLifecycleStages));
-      setStatusSel(null);
-      setTypeSel(null);
-      setPaymentSel(null);
-      setYearSel(null);
-    }
-    setSearch(value);
+  const resetAdditionalFilters = () => {
+    setStatusSel(null);
+    setTypeSel(null);
+    setPaymentSel(null);
+    setYearSel(null);
   };
 
   const hasLineScopedFilters = hasLineFilters || Boolean(query);
@@ -302,37 +285,23 @@ const CommissionList: React.FC = () => {
   return (
     <div className="max-w-[1400px] mx-auto px-4 py-6 sm:px-6 lg:px-8">
       <section className="ta-panel ta-flush-table !p-0" aria-labelledby="bookings-title">
-        <header className="ta-card-header flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+        <header className="ta-card-header px-4 py-3 sm:px-5">
           <h1 id="bookings-title" className="text-2xl font-bold">Bookings</h1>
-          <CreateBookingAction tone="green" />
         </header>
 
-        <section className="px-2 py-3 sm:px-4" aria-label="Booking filters" onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setSearchShortcutStages(null);
-        }}>
-          <CollectionFilterBar filters={bookingViews} dividerAfter={priorityLabel} advancedActive={(customSelection && !allSelected) ||
-            yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
-            keepTrailingVisible expandTrailing={searchFocused}
-            trailingFilter={compact => (
-              <input type="search" className={`ta-control w-full ${compact ? '!min-h-9 !py-1' : ''}`}
-                aria-label="Search bookings" value={search} onChange={event => updateSearch(event.target.value)}
-                onFocus={() => {
-                  setSearchFocused(true);
-                  setSearchShortcutStages(availableStages);
-                }} onBlur={() => setSearchFocused(false)}
-                placeholder="Search bookings" />
-            )}
-            advanced={<>
-              <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
-                onChange={selection => setLifecycle(selection ?? new Set(allLifecycleStages))} />
-              <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
-              <CollectionFilter label="Booking Status" options={BOOKING_STATUS_OPTIONS} selected={statusSel} onChange={setStatusSel} />
-              <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
-              <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
-            </>} onClear={() => {
-              setSearch(''); setLifecycle(new Set(priorityLifecycleStages)); setStatusSel(null); setTypeSel(null); setPaymentSel(null); setYearSel(null);
-            }} />
-        </section>
+        <QueueSearchFilterBar filterLabel="Booking filters" searchLabel="Search bookings" search={search} onSearchChange={setSearch}
+          label={priorityLabel} defaults={priorityLifecycleStages} shortcuts={shortcutLifecycleOptions}
+          selected={lifecycle} onChange={setLifecycle} available={availableStages} allValues={allLifecycleStages}
+          advancedActive={yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
+          resetAdditionalFilters={resetAdditionalFilters}
+          advanced={<>
+            <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
+              onChange={selection => setLifecycle(selection ?? new Set(allLifecycleStages))} />
+            <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
+            <CollectionFilter label="Booking Status" options={BOOKING_STATUS_OPTIONS} selected={statusSel} onChange={setStatusSel} />
+            <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
+            <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
+          </>} />
 
         {error && <div className="p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
 
@@ -376,7 +345,7 @@ const DownloadButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
 
 // ---------- Bookings table ----------
 
-const bookingNameClass = 'text-left text-[15px] font-semibold text-brand-700 hover:underline';
+const bookingNameClass = 'text-left text-[17px] font-semibold text-brand-700 hover:underline';
 
 const BookingsTable: React.FC<{
   sortedEvents: { event: CommissionEventWithLineItems; lines: CommissionLineItem[]; stage: BookingLifecycleStage }[];
@@ -432,7 +401,7 @@ const BookingsTable: React.FC<{
                         </Link>
                       ) : <span className="block text-gray-700">—</span>}
                       <button type="button" onClick={event => { event.stopPropagation(); onNavigateEvent(ev.id); }}
-                        className="mt-0.5 block break-words text-left text-[13px] font-medium leading-[18px] text-gray-500 hover:text-brand-700 hover:underline">
+                        className="mt-0.5 block break-words text-left text-xs font-normal text-neutral-500 hover:underline dark:text-neutral-400">
                         {ev.meeting_name}
                       </button>
                     </th>

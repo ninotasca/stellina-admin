@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { getApiErrorMessage } from '../../platform/http'
 import { formatEnteredDollars } from '../../platform/ui/currency'
 import { formatDate } from '../../platform/ui/date'
+import { COMMISSION_ICON_PATH } from '../../platform/ui/icon-paths'
 import CurrencyInput from '../../platform/ui/CurrencyInput'
 import { hasActualCommission } from './commission-amounts'
 import { bookingLifecycleStage, calendarDaysSince, isAwaitingInvoicePayment } from './booking-lifecycle'
@@ -123,42 +124,48 @@ export function BookingContractCard({ event, onSave }: {
     }
   }
 
-  return <section className="ta-panel ta-card-accent space-y-3" data-accent="green" aria-label="Booking summary">
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-      {canEstimate ? <form className="order-2 min-w-0 flex-[1_1_15rem] space-y-2 sm:order-none" onSubmit={submit}>
-        <div className="flex items-end gap-2">
-          <label className="ta-field flex-1">Estimated Commission
-            <span className="relative min-w-0">
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-600">$</span>
-              <CurrencyInput value={draft} disabled={saving} placeholder="Enter amount"
-                className="ta-control w-full !pl-7 !text-xl font-semibold tabular-nums placeholder:text-base placeholder:font-normal placeholder:text-gray-400 dark:placeholder:text-gray-500"
-                onChange={value => { setDraft(value); setMessage(''); setError('') }} />
-            </span>
-          </label>
-          <button type="submit" className="ta-primary shrink-0" disabled={!valid || !changed || saving}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-        <p className="text-xs italic leading-5 text-gray-600">
-          This is a high-level estimate for planning purposes and will be erased after actual commission is entered.
-        </p>
-        {!valid && <p className="text-sm text-red-700 dark:text-red-300">Enter a dollar amount with up to two decimal places.</p>}
-        {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-        {message && <p role="status" className="text-sm text-gray-700">{message}</p>}
-      </form> : <div className="min-w-0">
-        <p className="text-sm font-medium text-gray-600 dark:text-gray-300">
-          {hasActual || estimate === null ? 'Commission' : 'Estimated Commission'}
-        </p>
-        <p className="text-3xl font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] sm:text-4xl">
-          {hasActual ? formatEnteredDollars(actualCents / 100)
-            : estimate !== null ? formatEnteredDollars(Number(estimate)) : '—'}
-        </p>
-      </div>}
-      <span role="group" aria-label="Booking lifecycle" className="ml-auto text-base font-semibold">
-        <BookingLifecycleLabel stage={stage} />
+  return <section className="ta-panel !p-0" aria-label="Booking summary">
+    <header className="ta-card-header flex items-center gap-3 px-4 py-3 sm:px-5" data-accent="green">
+      <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15">
+        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={COMMISSION_ICON_PATH} /></svg>
       </span>
+      <h2 className="text-xl font-semibold leading-tight">{canEstimate || hasActual || estimate === null ? 'Commission' : 'Estimated Commission'}</h2>
+    </header>
+    <div className="space-y-3 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        {canEstimate ? <form className="order-2 min-w-0 flex-[1_1_15rem] space-y-2 sm:order-none" onSubmit={submit}>
+          <div className="flex items-end gap-2">
+            <label className="ta-field flex-1">Estimated Commission
+              <span className="relative min-w-0">
+                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-600">$</span>
+                <CurrencyInput value={draft} disabled={saving} placeholder="Enter amount"
+                  className="ta-control w-full !pl-7 !text-xl font-semibold tabular-nums placeholder:text-base placeholder:font-normal placeholder:text-gray-400 dark:placeholder:text-gray-500"
+                  onChange={value => { setDraft(value); setMessage(''); setError('') }} />
+              </span>
+            </label>
+            <button type="submit" className="ta-primary shrink-0" disabled={!valid || !changed || saving}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+          <p className="text-xs italic leading-5 text-gray-600">
+            This is a high-level estimate for planning purposes and will be erased after actual commission is entered.
+          </p>
+          {!valid && <p className="text-sm text-red-700 dark:text-red-300">Enter a dollar amount with up to two decimal places.</p>}
+          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+          {message && <p role="status" className="text-sm text-gray-700">{message}</p>}
+        </form> : <div className="min-w-0">
+          <p className="text-3xl font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] sm:text-4xl">
+            {hasActual ? formatEnteredDollars(actualCents / 100)
+              : estimate !== null ? formatEnteredDollars(Number(estimate)) : '—'}
+          </p>
+        </div>}
+        <span role="group" aria-label="Booking lifecycle" className="ml-auto text-base font-semibold">
+          <BookingLifecycleLabel stage={stage} />
+        </span>
+      </div>
+      {(stage === 'needs_invoice' || stage === 'awaiting_payment') && <InvoiceFollowUps event={event} today={today} />}
+      <OutstandingPoints event={event} today={today} />
     </div>
-    {(stage === 'needs_invoice' || stage === 'awaiting_payment') && <InvoiceFollowUps event={event} today={today} />}
-    <OutstandingPoints event={event} today={today} />
   </section>
 }

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { NimbleTypeahead, type NimbleSelection, type PickerItem } from '../nimble';
 import { LINE_TYPE_OPTIONS } from './line-types';
+import { PipelineLineIcon } from './PipelineLineIcon';
 import type { ConsiderationType } from './types';
 
 export const bookingIntakeFormClass = "[&_.ta-field]:gap-1.5 [&_.ta-field]:text-base [&_input:not([type=checkbox])]:min-h-11 [&_input:not([type=checkbox])]:text-base";
@@ -146,10 +147,11 @@ export function BookingIntakeFields({
           const count = considerationCounts?.get(value) ?? 0;
           const chip = <button key={value} type="button" aria-pressed={selected}
             aria-label={count > 1 ? `${label}, ${count} planned` : undefined}
-            className={`ta-chip !h-7 justify-center !px-2.5 !text-xs font-semibold uppercase tracking-wide ${selected ? '' : '!bg-gray-100 !text-gray-600 hover:!border-gray-500 dark:!bg-gray-800 dark:!text-gray-400'}`}
+            className={`ta-chip !h-8 justify-center gap-2 !px-2.5 !text-xs font-semibold uppercase tracking-wide ${selected ? '' : '!bg-gray-100 !text-gray-600 hover:!border-gray-500 dark:!bg-gray-800 dark:!text-gray-400'}`}
             onClick={() => toggleConsideration(value)}>
+            <PipelineLineIcon type={value} className="h-5 w-5 shrink-0" />
             {label}
-            {count > 1 && <span className="ml-1.5 min-w-4 rounded-full bg-white/25 px-1 text-center tabular-nums">{count}</span>}
+            {count > 1 && <span className="min-w-4 rounded-full bg-white/25 px-1 text-center tabular-nums">{count}</span>}
           </button>;
           return value === 'other' && onAddMultiple ? (
             <div key={value} className="flex items-center gap-2">

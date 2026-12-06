@@ -44,7 +44,7 @@ const personName = (contact: NimbleContact) => [
 const companyName = (contact: NimbleContact) => field(contact, 'company name', 'name') || 'Unnamed company'
 
 function NimbleContactLink({ id, name, showIcon }: { id: string; name: string; showIcon?: boolean }) {
-  return <a className="font-medium text-brand-700 hover:underline" href={nimbleEntityUrl('contact', id)}
+  return <a className="text-[15px] font-semibold text-brand-700 hover:underline" href={nimbleEntityUrl('contact', id)}
     target="_blank" rel="noreferrer" aria-label={`${name} (opens in Nimble in a new tab)`}>
     {name}{showIcon && <NimbleExternalLinkIcon className="ml-1 inline-block align-[-0.125em]" />}
   </a>
@@ -88,9 +88,11 @@ const amount = (value?: string | null) => value && Number.isFinite(Number(value)
 const dealCommission = (deal: NimbleDeal) => deal.anticipated_commission || deal.amount
 const dealColumns: Column<NimbleDeal>[] = [
   { label: 'Meeting', value: deal => deal.meeting_name || deal.name, render: deal => <>
-    <span className="font-medium text-gray-900">{deal.meeting_name || deal.name}</span>
-    <span className="block text-xs text-gray-600">{[deal.pipeline_name, typeof deal.stage === 'string' ? deal.stage : deal.stage?.name].filter(Boolean).join(' · ')}</span>
+    <span className="text-[15px] font-semibold text-gray-900">{deal.meeting_name || deal.name}</span>
+    <span className="block text-[13px] font-medium text-gray-500">{[deal.pipeline_name, typeof deal.stage === 'string' ? deal.stage : deal.stage?.name].filter(Boolean).join(' · ')}</span>
   </> },
+  { label: 'Status', value: deal => deal.status || '', render: deal => deal.status
+    ? <span className="ta-lifecycle-label ta-crm-status" data-pill>{deal.status}</span> : '—' },
   { label: 'Client', value: deal => deal.name },
   { label: 'Hotel / resort / DMC', value: deal => deal.hotel_resort_dmc || '' },
   { label: 'Destination', value: deal => deal.destination || '' },
@@ -99,8 +101,6 @@ const dealColumns: Column<NimbleDeal>[] = [
   { label: 'Revenue', right: true, value: deal => Number(deal.total_revenue || 0), render: deal => amount(deal.total_revenue) },
   { label: 'Commission %', right: true, value: deal => parseFloat(deal.commission_pct || '0'), render: deal => deal.commission_pct || '—' },
   { label: 'Commission', right: true, value: deal => Number(dealCommission(deal) || 0), render: deal => amount(dealCommission(deal)) },
-  { label: 'Status', value: deal => deal.status || '', render: deal => deal.status
-    ? <span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700">{deal.status}</span> : '—' },
   { label: 'Actions', render: deal => <a className="text-brand-700 hover:underline" href={nimbleEntityUrl('deal', deal.deal_id)}
     target="_blank" rel="noreferrer">Open in Nimble</a> },
 ]
@@ -147,7 +147,7 @@ function Pagination({ meta, page, count, onChange }: {
   const total = meta?.total == null ? null : Number(meta.total)
   const pages = Number(meta?.pages) || (total === null ? 0 : Math.max(1, Math.ceil(total / (Number(meta?.per_page) || perPage))))
   const hasNext = pages > 0 ? page < pages : meta?.has_more ?? count === perPage
-  return <nav aria-label="Nimble results pages" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+  return <nav aria-label="Nimble results pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-4 py-3 text-sm sm:px-5">
     <span role="status">Page {page}{pages > 0 ? ` of ${pages}` : ''}{Number.isFinite(total) ? ` · ${total?.toLocaleString()} results` : ''}</span>
     <div className="flex gap-2">
       <button type="button" className="ta-control" disabled={page === 1} onClick={() => onChange(page - 1)}>Previous</button>
@@ -196,7 +196,7 @@ function ContactResults({ type }: { type: 'person' | 'company' }) {
     render: (contact: NimbleContact) => <button type="button" className="text-brand-700 hover:underline" onClick={() => setSelected(contact)}>Details</button> }]
   function submit(event: FormEvent) { event.preventDefault(); setPage(1); setQuery(search.trim()) }
   return <>
-    <form className="ta-panel flex flex-wrap items-end gap-2" onSubmit={submit}>
+    <form className="flex flex-wrap items-end gap-2 px-2 pb-3 sm:px-4" onSubmit={submit}>
       <label className="ta-field min-w-[min(100%,14rem)] flex-1"><span>Search {label.toLowerCase()}</span>
         <input className="ta-control" type="search" value={search} onChange={event => setSearch(event.target.value)}
           placeholder={type === 'person' ? 'Name, email, or company' : 'Company, website, or industry'} />
@@ -235,14 +235,19 @@ function DealResults() {
 
 export default function NimblePage() {
   const [tab, setTab] = useState<Tab>('person')
-  return <div className="mx-auto max-w-[1400px] space-y-4 px-4 py-6 sm:px-6 lg:px-8">
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold text-gray-900">Nimble CRM</h1>
-      <a href="https://app.nimble.com" target="_blank" rel="noreferrer" className="text-sm font-medium text-brand-700 hover:underline">Open Nimble</a>
-    </header>
-    <div role="group" aria-label="CRM view" className="flex flex-wrap gap-2">
-      {tabs.map(([value, label]) => <button type="button" className="ta-chip" aria-pressed={tab === value} key={value} onClick={() => setTab(value)}>{label}</button>)}
-    </div>
-    {tab === 'deals' ? <DealResults /> : <ContactResults key={tab} type={tab} />}
+  return <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
+    <section className="ta-panel ta-flush-table !p-0" aria-labelledby="nimble-crm-title">
+      <header className="ta-card-header flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+        <h1 id="nimble-crm-title" className="text-2xl font-bold">Nimble CRM</h1>
+        <a href="https://app.nimble.com" target="_blank" rel="noreferrer"
+          className="rounded-md border border-white/50 px-3 py-1.5 text-sm font-semibold text-white hover:bg-white/10">Open Nimble</a>
+      </header>
+      <div className="px-2 py-3 sm:px-4">
+        <div role="group" aria-label="CRM view" className="ta-filter-bar flex-wrap">
+          {tabs.map(([value, label]) => <button type="button" className="ta-chip" aria-pressed={tab === value} key={value} onClick={() => setTab(value)}>{label}</button>)}
+        </div>
+      </div>
+      {tab === 'deals' ? <DealResults /> : <ContactResults key={tab} type={tab} />}
+    </section>
   </div>
 }

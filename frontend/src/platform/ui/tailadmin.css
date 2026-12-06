@@ -98,9 +98,9 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 .ta-shell .ta-card-accent {
   box-shadow: inset 3px 0 var(--ta-card-accent), var(--tw-shadow, 0 0 #0000);
 }
-.ta-card-accent[data-accent=green] { --ta-card-accent: var(--ta-card-green); }
-.ta-card-accent[data-accent=red] { --ta-card-accent: var(--ta-card-red); }
-.ta-card-accent[data-accent=slate] { --ta-card-accent: var(--ta-card-slate); }
+:is(.ta-card-accent, .ta-card-header)[data-accent=green] { --ta-card-accent: var(--ta-card-green); }
+:is(.ta-card-accent, .ta-card-header)[data-accent=red] { --ta-card-accent: var(--ta-card-red); }
+:is(.ta-card-accent, .ta-card-header)[data-accent=slate] { --ta-card-accent: var(--ta-card-slate); }
 .ta-card-accent[data-accent=teal] { --ta-card-accent: var(--ta-action); }
 .ta-home-queue-card { --ta-card-accent: var(--ta-home-frame); }
 @media (hover: hover) {
@@ -114,7 +114,8 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
   border-start-start-radius: inherit;
   border-start-end-radius: inherit;
 }
-.ta-shell .ta-card-header a:focus-visible { outline-color: #fff; }
+.ta-card-header[data-accent] { background-color: var(--ta-card-accent); }
+.ta-shell .ta-card-header :is(a, button):focus-visible { outline-color: #fff; }
 .ta-flush-table > .ta-table-frame {
   border: 0;
   border-radius: 0;
@@ -349,6 +350,7 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 .ta-lifecycle-label[data-exception=needs_invoice] { --ta-exception: var(--ta-needs-invoice); }
 .ta-lifecycle-label[data-exception=awaiting_payment] { --ta-exception: var(--ta-awaiting-payment); }
 .ta-lifecycle-label[data-exception=needs_review] { --ta-exception: var(--ta-needs-review); }
+.ta-crm-status { --ta-exception: var(--ta-context); }
 .ta-lifecycle-label:is([data-exception], [data-pill]) {
   display: inline-flex;
   align-items: center;

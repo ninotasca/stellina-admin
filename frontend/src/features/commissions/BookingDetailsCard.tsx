@@ -43,7 +43,7 @@ export function BookingDetailsCard({ intake, onEdit }: {
   const dates = [formatDate(intake.start, undefined, ''), formatDate(intake.end, undefined, '')].filter(Boolean).join(' – ')
   return <section aria-label="Booking details" data-accent="teal" className="ta-panel ta-card-accent space-y-4">
     <dl className="grid gap-4 text-base leading-6">
-      <IntakeRow icon="company" label="Company"><span className="text-lg font-semibold">{intake.company || '—'}</span></IntakeRow>
+      <IntakeRow icon="company" label="Company"><span className="text-xl font-semibold leading-tight">{intake.company || '—'}</span></IntakeRow>
       <IntakeRow icon="contact" label="Primary Contact">{intake.contact || '—'}</IntakeRow>
       <IntakeRow icon="dates" label="Meeting Dates">
         {dates || '—'}{intake.flexible && <span className="block text-sm font-normal text-gray-600">Flexible dates</span>}

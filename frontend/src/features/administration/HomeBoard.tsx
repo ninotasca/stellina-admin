@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BOOKING_LIFECYCLE_STAGES, CreateBookingAction, outstandingPointsLabel } from '../commissions'
+import { BOOKING_LIFECYCLE_STAGES, outstandingPointsLabel } from '../commissions'
 import { formatDate } from '../../platform/ui/date'
 import { formatWholeDollars } from '../../platform/ui/currency'
 import { homeQueue, homeQueueStage, type HomeItem, type HomePointsBooking, type UpcomingHomeBooking } from './home-work'
@@ -124,7 +124,6 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
       </ul> : <p className="text-sm text-gray-600">{homeQueue.in_pipeline.empty}</p>}
     </QueueSection>
     <div className="grid gap-4" aria-label="Invoice follow-ups" role="group">
-      <CreateBookingAction fullWidth tone="green" />
       {bookingSearch}
       {invoiceQueues.length ? invoiceQueues.map(({ queue, rows }) => {
         const { label } = homeQueueStage(queue)

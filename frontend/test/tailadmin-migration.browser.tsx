@@ -308,8 +308,8 @@ async function run() {
   check(bookingCompanyLink?.getAttribute('href') === '/commissions/spring' &&
     bookingMeetingButton.parentElement === bookingCompanyLink.parentElement &&
     bookingMeetingButton.getBoundingClientRect().top >= bookingCompanyLink.getBoundingClientRect().bottom &&
-    getComputedStyle(bookingMeetingButton).fontSize === '13px' &&
-    getComputedStyle(bookingCompanyLink).fontSize === '15px' &&
+    getComputedStyle(bookingMeetingButton).fontSize === '12px' &&
+    getComputedStyle(bookingCompanyLink).fontSize === '17px' &&
     getComputedStyle(bookingMeetingButton).color !== getComputedStyle(bookingCompanyLink).color,
     'The meeting must appear in smaller type below the linked company name')
   check(springRow.querySelector('[data-label="Location"]')?.textContent === 'Commission Line Hotel' &&
@@ -452,14 +452,18 @@ async function run() {
   await tick()
   check(document.activeElement?.getAttribute('aria-label') === 'Open navigation', 'Drawer did not restore focus')
   check(!document.querySelector('main select'), 'Bookings should have a single view without a view picker')
+  const bookingsCreateLink = document.querySelector('header a[href="/bookings/new"]')
+  check(bookingsCreateLink?.getAttribute('aria-label') === 'Create New Booking' &&
+    bookingsCreateLink.querySelector('svg')?.checkVisibility(), 'Mobile header must keep the booking action available')
   await fit(320)
   await fit(1440)
-  const bookingsCreateLink = document.querySelector('main a[href="/bookings/new"]')
   check(bookingsCreateLink?.textContent?.trim() === 'Create New Booking' &&
     getComputedStyle(bookingsCreateLink).backgroundColor === 'rgb(4, 120, 87)' &&
-    bookingsCreateLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility(),
-    'The Bookings header must link to the new form with the green action and briefcase icon')
-  const bookingsCreateIcon = bookingsCreateLink.querySelector('svg')?.outerHTML
+    bookingsCreateLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
+    bookingsCreateLink.nextElementSibling?.classList.contains('ta-theme-toggle') &&
+    bookingsCreateLink.getBoundingClientRect().height === 40 &&
+    !document.querySelector('main a[href="/bookings/new"]'),
+    'The green booking action must live directly before the theme switch with no duplicate in Bookings')
   check(document.querySelectorAll('table').length === 1 && document.querySelectorAll('button').length > 0, 'The Bookings table did not render')
   check([...document.querySelectorAll('button')].filter(button => button.textContent?.trim() === 'Download CSV').length === 1, 'Bookings duplicated the CSV action')
   check(!findButton('Open navigation')?.checkVisibility(), 'Desktop showed the mobile trigger')
@@ -826,19 +830,19 @@ async function run() {
   }] : []
   await render('/invoices', 'Future meeting with invoice')
   await tick()
-  check(!document.querySelector('main input[type="search"]'), 'Invoice Tracker still has a search field')
   const invoiceTotals = [...document.querySelectorAll('[aria-label="Outstanding invoice totals across all bookings"] > div')]
   check(invoiceTotals.length === 3 && invoiceTotals.every(card =>
     getComputedStyle(card).boxShadow.includes('rgb(164, 89, 80)') && getComputedStyle(card).boxShadow.includes('inset')),
     'Invoice summary cards should use the same red inset edge as Home')
   const invoiceFilters = document.querySelector('[aria-label="Invoice filters"]')!
   const invoiceRows = () => [...document.querySelectorAll('tbody > tr')]
-  check([...invoiceFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'Priority Invoices,Needs Invoice,Awaiting Payment' &&
+  check([...invoiceFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'All,Priority Invoices,Needs Invoice,Awaiting Payment,Paid Invoices' &&
+    findButton('All', invoiceFilters)?.getAttribute('aria-pressed') === 'false' &&
     findButton('Priority Invoices', invoiceFilters)?.getAttribute('aria-pressed') === 'true' &&
     invoiceRows().length === 3 && invoiceRows().some(row => row.querySelector('[data-label="Age"]')?.textContent?.trim() === '5 days'),
     'Invoice Tracker must default to Awaiting Payment and Needs Invoice')
   const invoiceChip = (name: string) => invoiceRows().find(row => row.textContent?.includes(name))
-    ?.querySelector('[data-label="Who owes you"] .ta-lifecycle-label[data-exception]')
+    ?.querySelector('[data-label="Invoice Status"] .ta-lifecycle-label[data-exception]')
   check(invoiceChip('Future meeting with invoice')?.textContent === 'Awaiting Payment' &&
     invoiceChip('Spring summit')?.textContent === 'Needs Invoice',
     'Invoice rows must show their labeled exceptions')
@@ -846,17 +850,19 @@ async function run() {
   click('Awaiting Payment', invoiceFilters)
   check(invoiceRows().length === 1 && invoiceRows()[0].textContent?.includes('Future meeting with invoice'),
     'Awaiting Payment must replace the combined invoice view')
+  click('Paid Invoices', invoiceFilters)
+  check(invoiceRows().length === 1 && invoiceRows()[0].querySelector('[data-label="Invoice Status"]')?.textContent === 'Paid' &&
+    invoiceRows()[0].textContent?.includes('Paid fixture hotel'), 'Paid Invoices must replace the current view with only paid rows')
   click('Priority Invoices', invoiceFilters)
   click('Advanced filters', invoiceFilters)
   const invoiceLifecycle = invoiceFilters.querySelector('details')!
   flushSync(() => invoiceLifecycle.querySelector('summary')!.click())
-  const completedInvoice = [...invoiceLifecycle.querySelectorAll('label')].find(label => label.textContent === 'Completed')
+  const completedInvoice = [...invoiceLifecycle.querySelectorAll('label')].find(label => label.textContent === 'Paid')
   flushSync(() => completedInvoice?.querySelector('input')?.click())
   check(invoiceRows().some(row => row.textContent?.includes('Paid fixture hotel') &&
-    row.querySelector('[data-label="Age"]')?.textContent === 'Paid') &&
-    invoiceRows().find(row => row.textContent?.includes('Paid fixture hotel'))
-      ?.querySelector('.ta-lifecycle-label:not([data-exception])')?.textContent === 'Completed',
-    'Paid invoice lines must show neutral Paid and Completed labels')
+    row.querySelector('[data-label="Age"]')?.textContent === '—' &&
+    row.querySelector('[data-label="Invoice Status"] [data-pill]')?.textContent === 'Paid'),
+    'Paid invoices must show their status in the dedicated column')
   click('Advanced filters', invoiceFilters)
   click('Needs Invoice', invoiceFilters)
   check(invoiceRows().length === 2 && invoiceRows().every(row => row.querySelector('[data-label="Age"]')?.textContent === '—'),
@@ -867,24 +873,28 @@ async function run() {
   commissionApi.listEvents = async () => data
   commissionApi.listLineItemNotes = async () => []
   check([...document.querySelectorAll('thead th')].map(cell => cell.textContent?.trim()).join(',') ===
-    'Who owes you,Invoice type,Meeting,Meeting end date,Date invoiced,Age,Amount,Notes', 'Invoice columns are out of order')
+    'Who owes you,Meeting,Invoice Status,Invoice type,Meeting end date,Date invoiced,Age,Amount,Notes', 'Invoice columns are out of order')
   check(document.querySelector('tbody [data-label="Who owes you"] .font-semibold')?.textContent?.trim() === 'Fixture hotel' &&
     document.querySelector('tbody [data-label="Meeting"]')?.textContent?.trim() === 'Spring summit',
     'The hotel payer and meeting cells must show the primary names')
-  const meetingLink = document.querySelector('tbody [data-label="Meeting"] a[href="/commissions/spring"]')
+  const meetingLink = document.querySelector<HTMLAnchorElement>('tbody [data-label="Meeting"] a[href="/commissions/spring"]')
   check(meetingLink?.getAttribute('target') === '_blank', 'Invoice meeting links must open in a new tab')
+  const payerLink = meetingLink.closest('tr')?.querySelector<HTMLAnchorElement>('[data-label="Who owes you"] a')
+  check(payerLink?.href === meetingLink.href && payerLink?.target === '_blank' &&
+    payerLink?.textContent === 'Fixture hotel', 'The payer name must link to the same booking in a new tab')
   click('Invoice type')
   check(document.querySelector('tbody [data-label="Invoice type"] [data-line-type="dmc"]')?.closest('tr') ===
     document.querySelector('tbody tr'), 'Invoice type must sort the rows by the type shown')
-  const [payerName, payerProperty] = document.querySelector('tbody [data-label="Who owes you"]')!.firstElementChild!.lastElementChild!.children
-  check(payerName?.textContent === 'Fixture DMC' && payerProperty?.textContent === '(Fixture property)' &&
-    Number.parseFloat(getComputedStyle(payerProperty).fontSize) < Number.parseFloat(getComputedStyle(payerName).fontSize),
-    'A distinct property must appear next to its payer in smaller type')
+  const [payerName, payerProperty] = document.querySelector('tbody [data-label="Who owes you"]')!.children
+  check(payerName?.textContent === 'Fixture DMC' && payerProperty?.textContent === 'Fixture property' &&
+    Number.parseFloat(getComputedStyle(payerProperty).fontSize) < Number.parseFloat(getComputedStyle(payerName).fontSize) &&
+    payerProperty.getBoundingClientRect().top >= payerName.getBoundingClientRect().bottom,
+    'A distinct property must appear below its payer in smaller type')
   await fit(320)
   click('Amount')
   check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount', 'Invoice sorting is missing')
-  check(visibleResultColumns(invoiceRows()[0]) === 'Who owes you,Meeting,Amount' && meetingLink?.checkVisibility(),
-    'Mobile invoices must retain the payer, linked meeting and amount')
+  check(visibleResultColumns(invoiceRows()[0]) === 'Who owes you,Meeting,Invoice Status,Amount' && payerLink?.checkVisibility() &&
+    meetingLink.checkVisibility(), 'Mobile invoices must retain both booking links, status and amount')
   await fit(1440)
   check(document.querySelector('th[aria-sort=ascending]')?.textContent?.trim() === 'Amount' &&
     visibleResultColumns(invoiceRows()[0]).includes('Date invoiced'), 'Widening invoices must restore detail and preserve sort')
@@ -903,6 +913,27 @@ async function run() {
     check(!document.querySelector('dialog[open]'), 'The notes dialog did not close')
   }
   await checkNotesDialog('Invoice follow-up')
+  const editTrackerSearch = (field: HTMLInputElement, value: string) => flushSync(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const invoiceSearch = invoiceFilters.querySelector<HTMLInputElement>('input[aria-label="Search invoices"]')!
+  const invoiceSearchWidth = invoiceSearch.parentElement!.getBoundingClientRect().width
+  flushSync(() => invoiceSearch.focus())
+  await tick()
+  check(invoiceSearch.parentElement!.getBoundingClientRect().width === invoiceSearchWidth * 2,
+    'Invoice search must expand on focus like Bookings')
+  editTrackerSearch(invoiceSearch, 'Spring summit')
+  check(findButton('All', invoiceFilters)?.getAttribute('aria-pressed') === 'true' &&
+    invoiceRows().length === 2 && findButton('Awaiting Payment', invoiceFilters)?.checkVisibility(),
+    'Invoice search must include paid matches and keep shortcuts while typing')
+  flushSync(() => invoiceSearch.blur())
+  await tick()
+  click('Paid Invoices', invoiceFilters)
+  check(invoiceRows().length === 1 && invoiceRows()[0].textContent?.includes('Paid fixture hotel') &&
+    invoiceSearch.value === 'Spring summit', 'Changing invoice views must narrow the current search')
+  click('All', invoiceFilters)
+  check(invoiceRows().length === 2 && invoiceSearch.value === 'Spring summit', 'All must keep the invoice search text')
 
   const setText = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
@@ -911,7 +942,6 @@ async function run() {
     flushSync(() => field.blur())
   }
   await render('/points', 'Spring summit')
-  check(!document.querySelector('[aria-label="Points filters"] input[type="search"]'), 'Points still has a search field')
   check(document.querySelector('thead')?.textContent?.includes('Meeting End') &&
     !document.querySelector('thead')?.textContent?.includes('Start Date'), 'Points must show only Meeting End')
   await checkNotesDialog('Double rewards offered')
@@ -972,20 +1002,41 @@ async function run() {
     statusFor('Undated meeting') === 'Pending', 'Unreceived points were not classified by their meeting end date')
   await fit(1440)
   const pointsFilters = document.querySelector('[aria-label="Points filters"]')!
-  check([...pointsFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'Open Points,Outstanding,Pending' &&
+  check([...pointsFilters.querySelectorAll('button.ta-chip')].map(chip => chip.textContent).join(',') === 'All,Open Points,Outstanding,Pending,Completed' &&
+    findButton('All', pointsFilters)?.getAttribute('aria-pressed') === 'false' &&
     findButton('Open Points', pointsFilters)?.getAttribute('aria-pressed') === 'true', 'Open Points must be the default view and lead the shortcuts')
   click('Outstanding', pointsFilters)
   check(statusFor('Spring summit') === 'Outstanding' && !statusFor('Meeting ends today'), 'Outstanding must replace the Open Points selection')
   click('Pending', pointsFilters)
   check(!statusFor('Spring summit') && statusFor('Meeting ends today') === 'Pending', 'Pending must replace the Outstanding selection')
+  click('Completed', pointsFilters)
+  check(!statusFor('Meeting ends today') && statusFor('Fall summit') === 'Received', 'Completed must show only received points')
   click('Open Points', pointsFilters)
+  const pointsSearch = pointsFilters.querySelector<HTMLInputElement>('input[aria-label="Search points"]')!
+  flushSync(() => pointsSearch.focus())
+  editTrackerSearch(pointsSearch, 'summit')
+  check(findButton('All', pointsFilters)?.getAttribute('aria-pressed') === 'true' &&
+    statusFor('Fall summit') === 'Received' && statusFor('Spring summit') === 'Outstanding' &&
+    !statusFor('Meeting ends today') && findButton('Pending', pointsFilters)?.checkVisibility(),
+    'Points search must include received matches and keep shortcuts while typing')
+  flushSync(() => pointsSearch.blur())
+  await tick()
+  click('Completed', pointsFilters)
+  check(pointsSearch.value === 'summit' && !statusFor('Spring summit') && statusFor('Fall summit') === 'Received',
+    'Completed must filter within the points search')
   click('Advanced filters', pointsFilters)
+  click('Clear filters', pointsFilters)
+  check(!pointsSearch.value && findButton('Open Points', pointsFilters)?.getAttribute('aria-pressed') === 'true',
+    'Clear filters must restore Open Points and clear the search')
   const pointsAdvanced = pointsFilters.querySelector('[aria-label="Advanced filter options"]')!
   const pointsStatus = [...pointsAdvanced.querySelectorAll('details')].find(control => control.querySelector('summary span')?.textContent === 'Points Status')!
   flushSync(() => pointsStatus.querySelector('summary')!.click())
   const receivedOption = [...pointsStatus.querySelectorAll('label')].find(label => label.textContent === 'Received')
   flushSync(() => receivedOption?.querySelector('input')?.click())
   check(statusFor('Fall summit') === 'Received', 'Received should take precedence over the end date')
+  const pointPills = [...document.querySelectorAll('[data-label="Status"] [data-pill]')]
+  check(pointPills.length > 0 && new Set(pointPills.map(pill => getComputedStyle(pill, '::before').backgroundColor)).size === 3,
+    'Points statuses must use distinct dot colors')
   const emptyPointNotes = findButton('Undated meeting')?.closest('tr')?.querySelector('[data-label="Notes"]')
   check(emptyPointNotes?.textContent === '—' && !emptyPointNotes.querySelector('button'),
     'Points entries without notes should show a non-interactive dash')
@@ -1166,17 +1217,28 @@ async function run() {
     notesByLine.set(key, [note, ...existing])
     return note
   }
-  await render('/commissions/new', 'New Booking')
+  await render('/commissions/new', 'Create Booking')
   check(document.querySelector('nav a[aria-label="Bookings"][data-current="true"]'), 'The old creation path must redirect to the new Bookings URL')
-  await render('/bookings/new', 'New Booking')
+  await render('/bookings/new', 'Create Booking')
   await fit(320)
   const newBookingForm = document.querySelector('main form')
   check(newBookingForm && !newBookingForm.textContent?.includes('Booking Status'), 'The create form should assume Prospect')
+  const newBookingHeader = newBookingForm.parentElement?.querySelector('.ta-card-header')
+  check(newBookingHeader?.querySelector('h1')?.textContent === 'New Booking',
+    'The new booking form must share its panel with the teal title bar')
+  const bookingHeaderColor = getComputedStyle(newBookingHeader).backgroundColor
   check(findButton('Create Booking', newBookingForm)?.disabled, 'Creating a booking must require a company and name')
   const hotelChoice = findButton('Hotel', newBookingForm)
   const airChoice = findButton('Air', newBookingForm)
   check(hotelChoice?.getAttribute('aria-pressed') === 'true' && getComputedStyle(hotelChoice).backgroundColor !== getComputedStyle(airChoice!).backgroundColor &&
     airChoice?.getAttribute('aria-pressed') === 'false', 'Only Hotel should start selected and colored')
+  const considerationChips = [...hotelChoice!.closest('fieldset')!.querySelectorAll('button[aria-pressed]')]
+  check(considerationChips.length === 5 && considerationChips.every(chip => {
+    const icon = chip.querySelector('svg[aria-hidden="true"]')
+    return icon?.checkVisibility() && icon.getBoundingClientRect().width === 20 && getComputedStyle(chip).columnGap === '8px'
+  }) &&
+    new Set(considerationChips.map(chip => chip.querySelector('path')?.getAttribute('d'))).size === 5,
+    'Each Considering option must use its own line-type icon')
   const formInput = (selector: string) => {
     const input = newBookingForm.querySelector<HTMLInputElement>(selector)
     check(input, `Missing new booking input: ${selector}`)
@@ -1296,7 +1358,7 @@ async function run() {
   click('Booking Notes', liveBookingHeader)
   const pipelineNoteInput = liveEventNotes.querySelector('textarea')
   const mobileNotesBounds = liveEventNotes.closest('aside')?.getBoundingClientRect()
-  check(pipelineNoteInput?.checkVisibility() && mobileNotesBounds?.right === window.innerWidth &&
+  check(pipelineNoteInput?.checkVisibility() && mobileNotesBounds?.right === document.documentElement.clientWidth &&
     mobileNotesBounds.left >= 0, 'Opening Booking Notes should reveal the composer in a mobile-width right panel')
   check(!liveEventNotes.textContent?.includes('No notes yet') && !liveEventNotes.textContent?.includes('Ctrl+Enter'),
     'The Booking Notes composer should omit the empty-state copy and shortcut hint')
@@ -1336,8 +1398,29 @@ async function run() {
   const liveEdit = document.querySelector('dialog[open]')
   const liveMeetingName = liveEdit?.querySelector<HTMLInputElement>('#booking-meeting-name')
   check(liveEdit && liveMeetingName?.value === 'Fixture Company Sales Meeting', 'The live booking card should open the shared editor')
-  setText(liveMeetingName, 'Updated pipeline meeting')
-  click('Save changes', liveEdit)
+  const editHeader = liveEdit.querySelector('.ta-card-header')
+  const editCompany = liveEdit.querySelector<HTMLInputElement>('#booking-company')
+  const editCompanyField = editCompany?.closest('.ta-field')
+  check(document.activeElement === editHeader?.querySelector('h2') && editCompanyField && !editCompanyField.querySelector('.z-30'),
+    'The dialog must open without focusing Company or opening its picker')
+  flushSync(() => editCompany!.focus())
+  check(editCompanyField.querySelector('.z-30')?.checkVisibility(), 'The Company picker should open when the user focuses the field')
+  check(editHeader && getComputedStyle(editHeader).backgroundColor === bookingHeaderColor &&
+    editHeader.getBoundingClientRect().width === liveEdit.clientWidth,
+    'Edit booking details must use the same full-width teal header as New Booking')
+  const cancelEdit = findButton('Cancel', liveEdit)
+  check(cancelEdit && cancelEdit.nextElementSibling === findButton('Save changes', liveEdit) &&
+    !findButton('Close', liveEdit), 'Cancel belongs next to Save changes in the editor footer')
+  setText(liveMeetingName, 'Unsaved draft')
+  click('Cancel', liveEdit)
+  check(!document.querySelector('dialog[open]'), 'Cancel should dismiss the booking editor')
+  click('Edit booking details', liveBookingCard)
+  const reopenedEdit = document.querySelector('dialog[open]')
+  const reopenedMeetingName = reopenedEdit?.querySelector<HTMLInputElement>('#booking-meeting-name')
+  check(reopenedEdit && reopenedMeetingName?.value === 'Fixture Company Sales Meeting',
+    'Reopening after Cancel should load the saved meeting name')
+  setText(reopenedMeetingName, 'Updated pipeline meeting')
+  click('Save changes', reopenedEdit)
   await tick()
   check(document.querySelector('main h1')?.textContent === 'Updated pipeline meeting' &&
     !document.querySelector('dialog[open]') && liveEventNotes.textContent?.includes('Confirm catering by Friday.'),
@@ -2010,16 +2093,30 @@ async function run() {
   newPipelineBooking = summaryBooking
   await render('/commissions/summary-mixed', 'Summary with open invoices')
   const bookingSummary = document.querySelector('[aria-label="Booking summary"]')
+  const summaryHeader = bookingSummary?.querySelector('header')
   const summaryBookingDetails = document.querySelector('[aria-label="Booking details"]')!
-  check(bookingSummary && getComputedStyle(bookingSummary).boxShadow.includes('rgb(21, 128, 61)') &&
-    getComputedStyle(summaryBookingDetails).boxShadow.includes('rgb(48, 83, 94)'), 'Booking details and commission summary should have teal and green edges')
+  const summaryTitle = summaryHeader?.querySelector('h2')
+  const companyName = summaryBookingDetails.querySelector('dl > div:first-child dd > span')
+  check(bookingSummary && summaryHeader?.textContent === 'Commission' &&
+    getComputedStyle(summaryHeader).backgroundColor === 'rgb(21, 128, 61)' &&
+    summaryHeader.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
+    summaryHeader.getBoundingClientRect().width === bookingSummary.clientWidth &&
+    getComputedStyle(summaryBookingDetails).boxShadow.includes('rgb(48, 83, 94)'),
+    'The Commission header should span the card in green and the booking details should keep their teal edge')
+  check(summaryTitle && companyName && [summaryTitle, companyName].every(title => getComputedStyle(title).fontSize === '20px'),
+    'The main company and Commission titles should have the same larger type')
   const vendorCards = [...document.querySelectorAll('[aria-label="Commission lines"] > article')]
   for (const [name, accent] of [
     ['Cedar Hotel', 'rgb(164, 89, 80)'], ['Riviera DMC', 'rgb(164, 89, 80)'],
     ['Park Hotel', 'rgb(164, 89, 80)'], ['Lake Hotel', 'rgb(82, 111, 133)'],
   ]) {
     const card = vendorCards.find(element => element.querySelector('h2')?.textContent === name)
-    check(card && getComputedStyle(card).boxShadow.includes(accent), `${name} should show its follow-up state on the inset edge`)
+    const titleBar = card?.querySelector('header')
+    const title = titleBar?.querySelector('h2')
+    check(card && titleBar && title && getComputedStyle(titleBar).backgroundColor === accent &&
+      getComputedStyle(title).color === 'rgb(255, 255, 255)' && getComputedStyle(title).fontSize === '20px' &&
+      titleBar.getBoundingClientRect().width === card.clientWidth,
+      `${name} should show its follow-up state on a full-width title bar`)
   }
   const [toInvoice, unpaidInvoice] = [...(bookingSummary?.querySelectorAll('[aria-label="Invoice follow-ups"] li') ?? [])]
   const pointAlerts = bookingSummary?.querySelector('[aria-label="Outstanding points"]')?.textContent
@@ -2423,7 +2520,7 @@ async function run() {
       'Both invoice queues must show a right-aligned age field beside the dates')
   }
   check(!document.querySelector('[aria-label="Upcoming meetings"]'), 'Upcoming meetings should not show alongside invoice work')
-  const newBookingLink = document.querySelector('[aria-label="Invoice follow-ups"] > a[href="/bookings/new"]')
+  const newBookingLink = document.querySelector('header a[href="/bookings/new"]')
   const homePoints = document.querySelector('[aria-label="Invoice follow-ups"] [aria-label="Outstanding Points"]')
   const homeHotelPoints = homePoints?.querySelector('a[href="/commissions/home-payment"]')
   check(homePoints?.previousElementSibling?.getAttribute('aria-label') === 'Awaiting Payment' &&
@@ -2431,18 +2528,12 @@ async function run() {
     homePoints.querySelector('header a')?.getAttribute('href') === '/points',
     'Home should show the matching hotel points and booking link directly below Awaiting Payment')
   check(newBookingLink?.textContent?.trim() === 'Create New Booking' &&
-    newBookingLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
-    newBookingLink.parentElement?.firstElementChild === newBookingLink &&
-    newBookingLink.nextElementSibling?.querySelector('[role="combobox"]') &&
-    newBookingLink.nextElementSibling?.nextElementSibling?.getAttribute('aria-label') === 'Needs Invoice' &&
-    newBookingLink.getBoundingClientRect().width === newBookingLink.nextElementSibling.getBoundingClientRect().width,
-    'The Create New Booking link must span the right column above booking search')
-  check(getComputedStyle(newBookingLink).backgroundColor === 'rgb(4, 120, 87)' &&
-    newBookingLink.querySelector('svg')?.outerHTML === bookingsCreateIcon,
-    'Home must use green for Create New Booking and keep the shared icon')
+    newBookingLink.nextElementSibling?.classList.contains('ta-theme-toggle') &&
+    !document.querySelector('main a[href="/bookings/new"]'),
+    'Home should have one Create New Booking action in the global header')
   const homeBookingSearch = document.querySelector<HTMLInputElement>('[aria-label="Invoice follow-ups"] input[role="combobox"]')
-  check(homeBookingSearch && homeBookingSearch.closest('.ta-panel') === newBookingLink.nextElementSibling,
-    'Booking search should follow Create New Booking')
+  check(homeBookingSearch && homeBookingSearch.closest('.ta-panel')?.previousElementSibling === null,
+    'Booking search should be the first card in its Home column')
   const homeSearchLabel = homeBookingSearch.labels?.[0]
   check(homeSearchLabel && getComputedStyle(homeSearchLabel).backgroundColor === 'rgb(48, 46, 50)' &&
     getComputedStyle(homeSearchLabel).color === 'rgb(255, 255, 255)',

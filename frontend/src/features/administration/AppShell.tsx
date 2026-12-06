@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BrandMark } from '../authentication'
-import { NEW_BOOKING_PATH } from '../commissions'
+import { CreateBookingAction, NEW_BOOKING_PATH } from '../commissions'
 import { AccountMenu } from './AccountMenu'
 import { applyTheme, storedDarkTheme } from '../../platform/ui/theme'
-import { INVOICE_ICON_PATH } from '../../platform/ui/icon-paths'
+import { COMMISSION_ICON_PATH, INVOICE_ICON_PATH } from '../../platform/ui/icon-paths'
 
 const icons = {
   home: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
-  commission: 'M12 2v20m5-15c0-4-10-4-10 0s10 3 10 7-10 4-10 0',
+  commission: COMMISSION_ICON_PATH,
   hotel: 'M4 21V4h12v17m0-11h4v11M2 21h20M8 8h1m3 0h1m-5 4h1m3 0h1m-5 4h1m3 0h1',
   lifecycle: 'M8 5h12M8 12h12m-12 7h12M4 5h.01M4 12h.01M4 19h.01',
   invoice: INVOICE_ICON_PATH,
@@ -134,7 +134,7 @@ export default function AppShell() {
       <div className="flex h-full flex-col bg-white px-5">{renderNav(true, true)}</div>
     </dialog>
     <div className={`min-w-0 transition-[margin] ${expanded ? 'xl:ml-[290px]' : 'xl:ml-[90px]'}`}>
-      <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-gray-200 bg-white/95 px-3 backdrop-blur sm:px-6">
+      <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-2 border-b border-gray-200 bg-white/95 px-3 backdrop-blur sm:gap-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <button type="button" ref={mobileTrigger} className="ta-icon-button ta-mobile-trigger" aria-label="Open navigation"
             onClick={event => {
@@ -147,7 +147,8 @@ export default function AppShell() {
             <img src="/brand/stellina-logo-white.png" alt="" />
           </Link>
         </div>
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <CreateBookingAction />
           <button type="button" className="ta-theme-toggle" onClick={() => setDark(value => !value)}
             aria-label={dark ? 'Use light theme' : 'Use dark theme'}><ThemeIcon dark={dark} /></button>
           <AccountMenu />

@@ -1,8 +1,9 @@
 import { getApiErrorMessage } from '../../platform/http/index';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { commissionApi } from './api';
-import { CollectionFilter, CollectionFilterBar, compareDates, queueViewFilters, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
+import { CollectionFilter, compareDates, SortHeader, TableFrame } from '../../platform/ui/TailAdmin';
+import { QueueSearchFilterBar } from '../../platform/ui/QueueSearchFilterBar';
 import { parseLocalDate } from '../../platform/ui/date';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
 import { HOTEL_POINTS_STATUS_LABEL, pointsReceiptStatus } from './hotel-points';
@@ -13,15 +14,17 @@ import type { CommissionPointsRow } from './types';
 type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'status';
 type SortDir = 'asc' | 'desc';
 const statuses = {
-  received: { label: 'Received', priority: 0 },
-  pending: { label: 'Pending', priority: 1 },
-  outstanding: { label: 'Outstanding', priority: 2 },
+  received: { label: 'Received', priority: 0, color: '#417455' },
+  pending: { label: 'Pending', priority: 1, color: '#94712d' },
+  outstanding: { label: 'Outstanding', priority: 2, color: '#a45950' },
 } as const;
 type PointsStatus = keyof typeof statuses;
 const statusOrder: PointsStatus[] = ['received', 'pending', 'outstanding'];
 const defaultStatuses: PointsStatus[] = ['outstanding', 'pending'];
 const statusOptions = statusOrder.map(value => ({ value, ...statuses[value] }));
-const statusShortcuts = defaultStatuses.map(value => ({ value, ...statuses[value] }));
+const statusShortcuts = ([...defaultStatuses, 'received'] as const).map(value => ({
+  value, color: statuses[value].color, label: value === 'received' ? 'Completed' : statuses[value].label,
+}));
 const hotelFlagOptions = POINT_TYPE_OPTIONS.map(value => ({ value, label: value }));
 
 const fmtDate = (v: string | null | undefined): string => {
@@ -42,6 +45,7 @@ const PointsTracker: React.FC = () => {
 
   const [typeFilter, setTypeFilter] = useState<Set<PointTypeOption> | null>(null);
   const [statusFilter, setStatusFilter] = useState(() => new Set(defaultStatuses));
+  const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('end');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
@@ -64,17 +68,16 @@ const PointsTracker: React.FC = () => {
   }, []);
 
   const todayStart = new Date().setHours(0, 0, 0, 0);
+  const query = search.trim().toLowerCase();
   const candidates = useMemo(() => {
     const today = new Date(todayStart);
     return rows.map(row => ({ ...row, status: pointsReceiptStatus(row.received, row.event_depart_date, today) })).filter((r) => {
       const { selection } = pointTypeDraft(r.hotel_flag ?? '');
-      return typeFilter === null || (selection !== '' && typeFilter.has(selection));
+      return (typeFilter === null || (selection !== '' && typeFilter.has(selection))) &&
+        (!query || [r.event_meeting_name, r.hotel_property, r.hotel_flag, r.point_type].filter(Boolean).join(' ').toLowerCase().includes(query));
     });
-  }, [rows, typeFilter, todayStart]);
-  const { filters: statusViews, customSelection } = queueViewFilters({
-    label: 'Open Points', defaults: defaultStatuses, shortcuts: statusShortcuts,
-    selected: statusFilter, hasResults: status => candidates.some(row => row.status === status), onChange: setStatusFilter,
-  });
+  }, [rows, typeFilter, query, todayStart]);
+  const availableStatuses = useMemo(() => new Set(candidates.map(row => row.status)), [candidates]);
 
   const sorted = useMemo(() => {
     const out = candidates.filter(row => statusFilter.has(row.status));
@@ -106,29 +109,27 @@ const PointsTracker: React.FC = () => {
   };
 
   return (
-    <div>
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        <h1 className="text-2xl font-bold text-gray-900">Points Tracker</h1>
-        <p className="text-sm text-gray-500 mt-1">Rewards and loyalty points earned across bookings.</p>
-      </div>
-
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
-        <section className="ta-panel space-y-3" aria-label="Points filters">
-          <CollectionFilterBar filters={statusViews} dividerAfter="Open Points" advancedActive={customSelection || typeFilter !== null}
-            advanced={<>
-              <CollectionFilter label="Points Status" options={statusOptions} selected={statusFilter}
-                onChange={selection => setStatusFilter(selection ?? new Set(statusOrder))} />
-              <CollectionFilter label="Hotel Flag" options={hotelFlagOptions} selected={typeFilter} onChange={setTypeFilter} />
-            </>}
-            onClear={() => { setTypeFilter(null); setStatusFilter(new Set(defaultStatuses)); }} />
-        </section>
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <section className="ta-panel ta-flush-table !p-0" aria-labelledby="points-tracker-title">
+        <header className="ta-card-header px-4 py-3 sm:px-5">
+          <h1 id="points-tracker-title" className="text-2xl font-bold">Points Tracker</h1>
+        </header>
+        <QueueSearchFilterBar filterLabel="Points filters" searchLabel="Search points" search={search} onSearchChange={setSearch}
+          label="Open Points" defaults={defaultStatuses} shortcuts={statusShortcuts}
+          selected={statusFilter} onChange={setStatusFilter} available={availableStatuses} allValues={statusOrder}
+          advancedActive={typeFilter !== null} resetAdditionalFilters={() => setTypeFilter(null)}
+          advanced={<>
+            <CollectionFilter label="Points Status" options={statusOptions} selected={statusFilter}
+              onChange={selection => setStatusFilter(selection ?? new Set(statusOrder))} />
+            <CollectionFilter label="Hotel Flag" options={hotelFlagOptions} selected={typeFilter} onChange={setTypeFilter} />
+          </>} />
 
         {error && <div className="p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
 
         {loading ? (
           <div className="text-center py-12 text-gray-500">Loading…</div>
         ) : sorted.length === 0 ? (
-          <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-500">
+          <div className="p-8 text-center text-gray-500">
             {rows.length === 0
               ? 'No points to track yet.'
               : 'No entries match these filters.'}
@@ -138,34 +139,35 @@ const PointsTracker: React.FC = () => {
               <table className="ta-table ta-points-table" role="table">
                 <thead role="rowgroup" className="bg-gray-50">
                   <tr role="row">
-                    <SortHeader active={sortKey === 'meeting'}  dir={sortDir} onClick={() => onSort('meeting')}>Booking Name</SortHeader>
+                    <SortHeader columnLabel="Booking Name" active={sortKey === 'meeting'} dir={sortDir} onClick={() => onSort('meeting')}>Booking Name</SortHeader>
+                    <SortHeader columnLabel="Status" active={sortKey === 'status'} dir={sortDir} onClick={() => onSort('status')}>Status</SortHeader>
                     <SortHeader columnLabel="Meeting End" active={sortKey === 'end'} dir={sortDir} onClick={() => onSort('end')}>Meeting End</SortHeader>
                     <SortHeader columnLabel="Hotel Flag" active={sortKey === 'type'} dir={sortDir} onClick={() => onSort('type')}>Hotel Flag</SortHeader>
                     <SortHeader columnLabel="Number of Points" right active={sortKey === 'points'} dir={sortDir} onClick={() => onSort('points')}>Number of Points</SortHeader>
-                    <SortHeader active={sortKey === 'status'} dir={sortDir} onClick={() => onSort('status')}>Status</SortHeader>
                     <th scope="col" role="columnheader" data-label="Notes">Notes</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup" className="divide-y divide-gray-200">
                   {sorted.map((r) => (
                     <tr role="row" key={r.id} className="hover:bg-gray-50">
-                      <td role="cell" data-label="Booking Name" className="px-3 py-2">
+                      <th scope="row" role="rowheader" data-label="Booking Name">
                         <button
                           onClick={() => navigate(`/commissions/${r.event_id}`)}
-                          className="text-brand-700 hover:underline font-medium text-left"
+                          className="text-[15px] font-semibold text-brand-700 hover:underline text-left"
                         >
                           {r.event_meeting_name}
                         </button>
-                        {r.hotel_property && <div className="text-xs text-gray-600">{r.hotel_property}</div>}
+                        {r.hotel_property && <div className="text-[13px] font-medium text-gray-500">{r.hotel_property}</div>}
+                      </th>
+                      <td role="cell" data-label="Status" className="px-3 py-2">
+                        <span className="ta-lifecycle-label" data-pill
+                          style={{ '--ta-exception': statuses[r.status].color } as CSSProperties}>
+                          {statuses[r.status].label}
+                        </span>
                       </td>
                       <td role="cell" data-label="Meeting End" className="px-3 py-2 text-gray-700 whitespace-nowrap">{fmtDate(r.event_depart_date)}</td>
                       <td role="cell" data-label="Hotel Flag" className="px-3 py-2 text-gray-700">{r.hotel_flag || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{pointsAmountLabel(r)}</td>
-                      <td role="cell" data-label="Status" className="px-3 py-2">
-                        <span className="inline-flex px-2 py-0.5 text-xs font-semibold text-gray-700">
-                          {statuses[r.status].label}
-                        </span>
-                      </td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
                         {r.hotel_line_item_id ? (
                           <HotelPointsNotesCell row={r} lineId={r.hotel_line_item_id} />
@@ -177,7 +179,7 @@ const PointsTracker: React.FC = () => {
               </table>
           </TableFrame>
         )}
-      </div>
+      </section>
       {selected && (
         <PointNotesDialog key={selected.id} row={selected} onClose={() => setSelected(null)}
           onSaved={notes => {

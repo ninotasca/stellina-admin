@@ -102,12 +102,12 @@ export function queueViewFilters<T extends string>({ label, defaults, shortcuts,
   const views = shortcuts.map(shortcut => 'values' in shortcut ? shortcut : {
     label: shortcut.label, values: [shortcut.value], colors: shortcut.color ? [shortcut.color] : undefined,
   })
-  const filters: QuickFilter[] = defaults.some(hasResults) ? [
-    { label, active: defaultSelected, onClick: () => onChange(new Set(defaults)) },
+  const filters: QuickFilter[] = [
+    ...(defaults.some(hasResults) ? [{ label, active: defaultSelected, onClick: () => onChange(new Set(defaults)) }] : []),
     ...views.filter(({ values }) => values.some(hasResults)).map(({ label: name, values, colors }) => ({
       label: name, colors, active: matches(values), onClick: () => onChange(new Set(values)),
     })),
-  ] : []
+  ]
   return { filters, customSelection: !defaultSelected && !views.some(({ values }) => matches(values)) }
 }
 

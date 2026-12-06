@@ -83,7 +83,7 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
     }
   }
 
-  return <><BookingLabDialog title="Edit booking details" onClose={onClose} busy={saving || confirmingDelete}>
+  return <><BookingLabDialog title="Edit booking details" tealHeader hideClose onClose={onClose} busy={saving || confirmingDelete}>
     <form className={bookingIntakeFormClass} onSubmit={submit}>
       <fieldset disabled={saving} className="min-w-0 space-y-6">
         {contacts.companiesUnavailable && <p role="status" className="text-sm text-gray-600">Nimble companies are unavailable. You can enter the company manually.</p>}
@@ -114,7 +114,10 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
           <button type="button" className="ta-control !border-red-300 !bg-white !text-red-700 hover:!bg-red-50
             dark:!border-red-800 dark:!bg-gray-900 dark:!text-red-300 dark:hover:!bg-red-950"
             onClick={() => { setConfirmation(''); setDeleteError(null); setConfirmingDelete(true) }}>Delete Booking</button>
-          <button type="submit" className="ta-primary" disabled={!canSave || saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" className="ta-control" onClick={onClose}>Cancel</button>
+            <button type="submit" className="ta-primary" disabled={!canSave || saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          </div>
         </div>
       </fieldset>
     </form>
