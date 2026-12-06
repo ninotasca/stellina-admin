@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
-import { BookingQuickSearch, useCommissionEvents } from '../commissions'
+import { BookingQuickSearch, useBookingBusinessDay, useCommissionEvents } from '../commissions'
 import { ViewState } from '../../platform/ui'
 import HomeBoard from './HomeBoard'
 import { homeOutstandingPoints, homeWork, upcomingHomeBookings } from './home-work'
 
 export default function Dashboard() {
   const resource = useCommissionEvents()
-  const today = new Date().setHours(0, 0, 0, 0)
+  const today = useBookingBusinessDay()
   const { items, upcoming, outstandingPoints } = useMemo(() => {
     const events = resource.data ?? []
     const date = new Date(today)

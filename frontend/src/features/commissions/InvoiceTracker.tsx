@@ -1,3 +1,4 @@
+import { useBookingBusinessDay } from './useBookingBusinessDay';
 import { BookingLifecycleLabel } from './BookingLifecycleLabel';
 import { LineTypeBadge } from './LineTypeBadge';
 import { NotesButton, NotesDialog } from './TrackerNotes';
@@ -12,18 +13,15 @@ import { CollectionFilter, compareDates, SortHeader, TableFrame, type SortDirect
 import { QueueSearchFilterBar } from '../../platform/ui/QueueSearchFilterBar';
 import { bookingSearchText, matchesBookingLineSearch } from './booking-search';
 import { parseLocalDate } from '../../platform/ui/date';
-import {
-  BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, invoiceLifecycleStage, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
-  type BookingLifecycleStage,
-} from './booking-lifecycle';
+import { BOOKING_LIFECYCLE_STAGES, calendarDaysSince } from './booking-lifecycle';
+import { assessBooking, INVOICE_STATUS, type InvoiceStatus } from './booking-workflow';
 
 const invoiceColumns = [
   ['party', 'Who owes you'], ['meeting', 'Meeting'], ['status', 'Invoice Status'], ['type', 'Invoice type'], ['end', 'Meeting end date'],
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
-const invoiceStatusNames: Partial<Record<BookingLifecycleStage, string>> = { completed: 'Paid' };
-const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label: invoiceStatusNames[key] ?? label }));
+const lifecycleOptions = Object.entries(INVOICE_STATUS).map(([value, label]) => ({ value: value as InvoiceStatus, label }));
 const allLifecycleStages = lifecycleOptions.map(({ value }) => value);
 const defaultLifecycleStages = ['needs_invoice', 'awaiting_payment'] as const;
 const shortcutLifecycleOptions = ([...defaultLifecycleStages, 'completed'] as const).map(value => {
@@ -35,7 +33,7 @@ interface InvoiceRow {
   event: CommissionEventWithLineItems;
   line: CommissionLineItem;
   age: number | null;
-  stage: BookingLifecycleStage;
+  stage: InvoiceStatus;
 }
 
 const fmtDate = (value: string | null, fallback = 'Not recorded'): string => {
@@ -43,11 +41,6 @@ const fmtDate = (value: string | null, fallback = 'Not recorded'): string => {
   return parseLocalDate(value).toLocaleDateString('en-US', {
     month: 'short', day: 'numeric', year: 'numeric',
   });
-};
-
-const daysSince = (value: string | null, todayStart: number): number | null => {
-  if (!value) return null;
-  return Math.max(0, Math.round((todayStart - parseLocalDate(value).getTime()) / 86400000));
 };
 
 const InvoiceTracker: React.FC = () => {
@@ -60,7 +53,11 @@ const InvoiceTracker: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: InvoiceSort; dir: SortDirection }>({ key: 'sent', dir: 'asc' });
   const [selected, setSelected] = useState<InvoiceRow | null>(null);
-  const [lifecycle, setLifecycle] = useState(() => initialLifecycleSelection(searchParams.get('lifecycle'), defaultLifecycleStages));
+  const [lifecycle, setLifecycle] = useState(() => (() => {
+    const previous = searchParams.get('lifecycle');
+    const status = previous === 'lost' ? 'cancelled' : previous === 'booked' || previous === 'coming_soon' || previous === 'in_pipeline' || previous === 'operating' ? 'not_due' : previous;
+    return new Set<InvoiceStatus>(status && Object.hasOwn(INVOICE_STATUS, status) ? [status as InvoiceStatus] : defaultLifecycleStages);
+  })());
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -78,26 +75,21 @@ const InvoiceTracker: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
-  const todayStart = new Date().setHours(0, 0, 0, 0);
-  const allRows = useMemo<InvoiceRow[]>(() => events.flatMap(event => event.line_items.map(line => ({
-    event, line, age: isAwaitingInvoicePayment(line) ? daysSince(line.invoice_sent_date, todayStart) : null,
-    stage: invoiceLifecycleStage(event, line, new Date(todayStart)),
-  }))), [events, todayStart]);
+  const todayStart = useBookingBusinessDay();
+  const allRows = useMemo<InvoiceRow[]>(() => events.flatMap(event => {
+    const today = new Date(todayStart);
+    const workflow = assessBooking(event, today);
+    return event.line_items.map(line => {
+      const stage = workflow.invoices.get(line.id)!.status;
+      return { event, line, stage, age: stage === 'awaiting_payment' ? calendarDaysSince(line.invoice_sent_date, today) : null };
+    });
+  }), [events, todayStart]);
   const query = search.trim().toLowerCase();
   const candidates = useMemo(() => query ? allRows.filter(({ event, line }) =>
     matchesBookingLineSearch(query, bookingSearchText(event), line) ||
     (line.resort_hotel ?? '').toLowerCase().includes(query)) : allRows, [allRows, query]);
-  const availableStages = useMemo(() => {
-    const today = new Date(todayStart);
-    return new Set(shortcutLifecycleOptions.filter(({ value }) => {
-      const selection = new Set([value]);
-      return candidates.some(({ event, line }) => matchesInvoiceLifecycle(event, line, today, selection));
-    }).map(({ value }) => value));
-  }, [candidates, todayStart]);
-  const visibleRows = useMemo(() => {
-    const today = new Date(todayStart);
-    return candidates.filter(({ event, line }) => matchesInvoiceLifecycle(event, line, today, lifecycle));
-  }, [candidates, lifecycle, todayStart]);
+  const availableStages = useMemo(() => new Set(candidates.map(({ stage }) => stage)), [candidates]);
+  const visibleRows = useMemo(() => candidates.filter(({ stage }) => lifecycle.has(stage)), [candidates, lifecycle]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,7 +140,7 @@ const InvoiceTracker: React.FC = () => {
   }, [visibleRows, sort]);
 
   const meetingNotes = (event: CommissionEventWithLineItems) => notesByParent[`event:${event.id}`] ?? event.event_notes;
-  const outstanding = allRows.filter(({ line }) => isAwaitingInvoicePayment(line));
+  const outstanding = allRows.filter(({ stage }) => stage === 'awaiting_payment');
   const totalOutstanding = outstanding.reduce((sum, { line }) => sum + Number(line.commission_amount || 0), 0);
   const overdueCount = outstanding.filter(({ age }) => age !== null && age >= 30).length;
 
@@ -156,7 +148,7 @@ const InvoiceTracker: React.FC = () => {
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Outstanding invoice totals across all bookings">
         <SummaryCard label="Outstanding invoices" value={String(outstanding.length)} />
-        <SummaryCard label="Outstanding amount" value={formatWholeDollars(totalOutstanding)} />
+        <SummaryCard label="Verified outstanding amount" value={formatWholeDollars(totalOutstanding)} />
         <SummaryCard label="30+ days outstanding" value={String(overdueCount)} />
       </section>
 
@@ -210,7 +202,9 @@ const InvoiceTracker: React.FC = () => {
                         </Link>
                       </td>
                       <td role="cell" data-label="Invoice Status">
-                        <BookingLifecycleLabel stage={row.stage} label={invoiceStatusNames[row.stage]} pill />
+                        {row.stage === 'not_due' || row.stage === 'no_commission' || row.stage === 'cancelled'
+                          ? <span className="text-sm text-gray-600 dark:text-gray-300">{INVOICE_STATUS[row.stage]}</span>
+                          : <BookingLifecycleLabel stage={row.stage} label={INVOICE_STATUS[row.stage]} pill />}
                       </td>
                       <td role="cell" data-label="Invoice type">
                         <LineTypeBadge type={row.line.line_type} />
@@ -226,7 +220,7 @@ const InvoiceTracker: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td role="cell" data-label="Amount" className="px-4 py-3 text-right font-semibold tabular-nums text-gray-900">{formatWholeDollars(Number(row.line.commission_amount || 0))}</td>
+                      <td role="cell" data-label="Amount" className="px-4 py-3 text-right font-semibold tabular-nums text-gray-900">{row.line.commission_amount == null ? 'Amount unknown' : formatWholeDollars(Number(row.line.commission_amount))}</td>
                       <td role="cell" data-label="Notes" className="px-4 py-3">
                         <NotesButton count={noteCount} onOpen={() => setSelected(row)} />
                       </td>
@@ -263,7 +257,7 @@ const NotesOverlay: React.FC<{ row: InvoiceRow; lineNotes: CommissionNote[]; mee
 
   return (
     <NotesDialog label="Line-item and booking notes" title={party.name} onClose={onClose}
-      details={`${row.event.meeting_name} · ${formatWholeDollars(Number(row.line.commission_amount || 0))}`}>
+      details={`${row.event.meeting_name} · ${row.line.commission_amount == null ? 'Amount unknown' : formatWholeDollars(Number(row.line.commission_amount))}`}>
       <div className="space-y-3">
         {row.event.notes?.trim() && <article className="rounded-lg border border-gray-200 bg-gray-50/60 p-4">
           <p className="text-xs font-semibold text-gray-700">Saved booking note</p>

@@ -4,12 +4,10 @@ import { STAR_ICON_PATH } from '../../platform/ui/icon-paths'
 import { BookingEditIcon } from './BookingEditIcon'
 import { VendorNotes } from './VendorNotes'
 import { LineSectionIcon, PipelineLineIcon } from './PipelineLineIcon'
-import { BookingLifecycleLabel } from './BookingLifecycleLabel'
-import { invoiceLifecycleStage } from './booking-lifecycle'
+import { INVOICE_STATUS, type InvoiceStatus } from './booking-workflow'
 import { compareLineTypes } from './line-types'
 import { pointsHotelId } from './hotel-points'
 import { isPipelineLinePlaceholder } from './planned-lines'
-import { PAYMENT_STATUS_LABEL } from './payment-status'
 import type { CommissionEventWithLineItems, CommissionLineItem, CommissionPoints } from './types'
 
 const sectionColumns = 'grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 self-start'
@@ -32,19 +30,16 @@ function VendorReceiptRow({ kind, amount, date }: { kind: 'invoice' | 'points'; 
   </div>
 }
 
-function PipelineLineCard({ line, event, today, bookingPoints, invoicesEligible, onEdit }: {
+function PipelineLineCard({ line, event, invoiceStatus, bookingPoints, onEdit }: {
   line: CommissionLineItem
   event: CommissionEventWithLineItems
-  today: Date
+  invoiceStatus?: InvoiceStatus
   bookingPoints?: CommissionPoints[]
-  invoicesEligible: boolean
   onEdit: (line: CommissionLineItem) => void
 }) {
-  const invoiceStage = invoiceLifecycleStage(event, line, today)
-  const invoiceNeedsFollowUp = invoicesEligible && (invoiceStage === 'needs_invoice' || invoiceStage === 'awaiting_payment')
   const hotel = line.line_type === 'hotel'
-  const paid = line.payment_status === 'paid'
-  const showInvoice = invoicesEligible && !paid && line.payment_status !== 'pending_booking'
+  const paid = invoiceStatus === 'completed'
+  const showInvoice = invoiceStatus === 'on_hold' || invoiceStatus === 'needs_review'
   const title = (hotel ? line.resort_hotel?.trim() || line.company_name.trim() : line.company_name.trim()) || 'Unnamed line'
   const subtitle = hotel ? line.hotel_flag : line.resort_hotel?.trim()
   const hotelPoint = hotel ? event.points?.find(point => pointsHotelId(point) === line.id) : undefined
@@ -82,8 +77,7 @@ function PipelineLineCard({ line, event, today, bookingPoints, invoicesEligible,
         <dl className="flex flex-wrap gap-x-5 gap-y-2">
           <div>
             <dt className="text-xs text-gray-600">Invoice Status</dt>
-            <dd className="mt-1 text-sm font-semibold">{invoiceNeedsFollowUp
-              ? <BookingLifecycleLabel stage={invoiceStage} /> : PAYMENT_STATUS_LABEL[line.payment_status]}</dd>
+            <dd className="mt-1 text-sm font-semibold">{INVOICE_STATUS[invoiceStatus!]}</dd>
           </div>
           {line.payment_status === 'invoiced' && <div>
             <dt className="text-xs text-gray-600">Invoice Sent</dt>
@@ -97,18 +91,17 @@ function PipelineLineCard({ line, event, today, bookingPoints, invoicesEligible,
   </article>
 }
 
-export function PipelineLineCards({ event, bookingPointsByHotel, invoicesEligible, onEdit }: {
+export function PipelineLineCards({ event, bookingPointsByHotel, invoices, onEdit }: {
   event: CommissionEventWithLineItems
   bookingPointsByHotel: ReadonlyMap<string | null, CommissionPoints[]>
-  invoicesEligible: boolean
+  invoices: ReadonlyMap<string, { status: InvoiceStatus }>
   onEdit: (line: CommissionLineItem) => void
 }) {
-  const today = new Date()
   const lines = event.line_items.filter(line => !isPipelineLinePlaceholder(line, event)).sort(compareLineTypes)
   if (!lines.length) return null
 
   return <section aria-label="Commission lines" className="grid gap-3">
-    {lines.map(line => <PipelineLineCard key={line.id} line={line} event={event} today={today}
-      bookingPoints={bookingPointsByHotel.get(line.id)} invoicesEligible={invoicesEligible} onEdit={onEdit} />)}
+    {lines.map(line => <PipelineLineCard key={line.id} line={line} event={event} invoiceStatus={invoices.get(line.id)?.status}
+      bookingPoints={bookingPointsByHotel.get(line.id)} onEdit={onEdit} />)}
   </section>
 }

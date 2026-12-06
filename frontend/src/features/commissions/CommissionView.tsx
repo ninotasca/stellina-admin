@@ -1,3 +1,4 @@
+import { useBookingBusinessDay } from './useBookingBusinessDay';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -20,12 +21,12 @@ import { PipelineBookingEditor } from './PipelineBookingEditor';
 import { countPlannedLines, isPipelineLinePlaceholder } from './planned-lines';
 import { LINE_TYPE_LABEL, LINE_TYPE_ORDER } from './line-types';
 import { PAYMENT_STATUS_OPTIONS } from './payment-status';
-import { bookingLifecycleStage, canInvoiceBooking } from './booking-lifecycle';
+import { assessBooking, ATTENTION_RULES, bookingBusinessDay, MEETING_STATUS } from './booking-workflow';
 import { bookingLocation } from './booking-location';
 import { BookingDetailsCard } from './BookingDetailsCard';
 import { BookingNotesLayout, CardNotesDisclosure } from './CardNotesDisclosure';
 import { BookingStatusSelect } from './BookingStatusSelect';
-import { BookingStatusBanner } from './BookingStatusBanner';
+import { BookingAttentionBanner, BookingStatusBanner } from './BookingStatusBanner';
 import { classifyTransition, StatusInterstitial, type InterstitialVariant } from './StatusInterstitial';
 import { formatDateInputValue } from '../../platform/ui/date';
 import type {
@@ -50,6 +51,7 @@ const CommissionView: React.FC = () => {
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [interstitial, setInterstitial] = useState<InterstitialVariant | null>(null);
+  const businessDay = useBookingBusinessDay();
   const statusRequest = useRef<symbol | null>(null);
 
   useEffect(() => {
@@ -107,9 +109,10 @@ const CommissionView: React.FC = () => {
     }
   }
 
+  const workflow = assessBooking(event, new Date(businessDay));
   const statusPicker = (trailingAction: React.ReactNode) => (
     <BookingStatusSelect value={event.booking_status} onChange={next => void changeBookingStatus(event, next)}
-      variant="badge" disabled={statusSaving} trailingAction={trailingAction} />
+      variant="badge" displayLabel={MEETING_STATUS[workflow.status]} disabled={statusSaving} trailingAction={trailingAction} />
   );
   const statusAlert = statusError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{statusError}</p>;
   const statusAnimation = interstitial && <StatusInterstitial variant={interstitial} onDismiss={() => setInterstitial(null)} />;
@@ -188,18 +191,28 @@ const CommissionView: React.FC = () => {
         } : previous);
       }}
       onSaveInvoiceStatus={async (line, status, date) => {
+        const latest = await commissionApi.getEvent(event.id);
+        const currentLine = latest.line_items.find(item => item.id === line.id);
+        const currentStatus = assessBooking(latest).invoices.get(line.id)?.status;
+        if (!currentLine || currentStatus !== (status === 'paid' ? 'awaiting_payment' : 'needs_invoice')) {
+          setEvent(previous => previous?.id === latest.id ? latest : previous);
+          throw new Error('This vendor changed. Review the latest invoice details before trying again.');
+        }
+        if (status === 'paid' && currentLine.invoice_sent_date && date < currentLine.invoice_sent_date) {
+          throw new Error('Payment must be on or after the currently recorded invoice date.');
+        }
         const updated = await commissionApi.updateLineItem(line.id, {
-          ...lineItemUpdatePayload(line),
-          paid_date: status === 'paid' ? date : line.paid_date,
+          ...lineItemUpdatePayload(currentLine),
+          paid_date: status === 'paid' ? date : currentLine.paid_date,
           payment_status: status,
-          invoice_sent_date: status === 'invoiced' ? date : line.invoice_sent_date,
+          invoice_sent_date: status === 'invoiced' ? date : currentLine.invoice_sent_date,
         });
         setEvent(previous => previous?.id === event.id ? {
           ...previous,
           line_items: previous.line_items.map(item => item.id === updated.id ? updated : item),
         } : previous);
       }}
-      onCloseDetails={() => setEditingIntakeId(null)} onSaveDetails={updated => {
+      onEditDetails={() => setEditingIntakeId(event.id)} onCloseDetails={() => setEditingIntakeId(null)} onSaveDetails={updated => {
         setEvent(previous => previous?.id === updated.id ? { ...previous, ...updated } : previous);
         setEditingIntakeId(null);
       }} onSaved={(line, canEarnPoints, savedPoint) => {
@@ -252,7 +265,7 @@ function lineItemUpdatePayload(line: CommissionLineItem): CommissionLineItemCrea
   };
 }
 
-function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, changeStatusAction, onSaveEstimate, onSaveInvoiceStatus, onSavePointRecord, editingDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
+function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, changeStatusAction, onSaveEstimate, onSaveInvoiceStatus, onSavePointRecord, editingDetails, onEditDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
   event: CommissionEventWithLineItems;
   bookingPointsByHotel: ReadonlyMap<string | null, CommissionPoints[]>;
   heading: React.ReactNode;
@@ -262,6 +275,7 @@ function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, 
   onSaveInvoiceStatus: (line: CommissionLineItem, status: 'invoiced' | 'paid', date: string) => Promise<void>;
   onSavePointRecord: (point: CommissionPoints, values: CommissionPointsUpdate) => Promise<void>;
   editingDetails: boolean;
+  onEditDetails: () => void;
   onCloseDetails: () => void;
   onSaveDetails: (value: CommissionEvent) => void;
   onSaved: (line: CommissionLineItem, canEarnPoints?: boolean, savedPoint?: CommissionPoints) => void;
@@ -276,17 +290,19 @@ function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, 
   const [saving, setSaving] = useState(false);
   const [pointsReceipt, setPointsReceipt] = useState<BookingPointsTarget | null>(null);
   const [message, setMessage] = useState('');
-  const today = new Date();
-  const invoicesEligible = canInvoiceBooking(event, today);
-  const stage = bookingLifecycleStage(event, today);
+  const today = new Date(useBookingBusinessDay());
+  const workflow = assessBooking(event, today);
+  const invoicesEligible = workflow.status === 'ended';
+  const invoiceLines = event.line_items.filter(line => workflow.invoices.get(line.id)?.status === 'needs_invoice');
+  const paymentLines = event.line_items.filter(line => workflow.invoices.get(line.id)?.status === 'awaiting_payment');
   const outstandingPoints = outstandingBookingPoints(event, today);
-  const showInvoiceActions = stage === 'needs_invoice' || stage === 'awaiting_payment';
   const canEstimate = event.booking_status === 'prospect' && !event.line_items.some(hasActualCommission);
   const savedCounts = countPlannedLines(event.line_items
     .filter(line => !isPipelineLinePlaceholder(line, event))
     .map(line => line.line_type));
   const plannedCounts = countPlannedLines(event.considerations);
   const pending = LINE_TYPE_ORDER.flatMap(type => {
+    if (workflow.reasons.includes('A04') && workflow.missingVendors.includes(type)) return [];
     const remaining = (plannedCounts.get(type) ?? 0) - (savedCounts.get(type) ?? 0);
     return Array.from({ length: Math.max(0, remaining) }, (_, index) => ({
       type,
@@ -333,9 +349,23 @@ function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, 
         <BookingPointsCard event={event} bookingPointsByHotel={bookingPointsByHotel} onSave={savePoints} />
       </div>
       <section aria-label="Booking actions" className="grid min-w-0 grid-cols-1 gap-4">
-        <BookingStatusBanner stage={stage} startDate={event.arrival_date} today={today} hasOutstandingPoints={outstandingPoints.length > 0} />
-        {stage === 'needs_invoice' && <BookingInvoiceActions event={event} status="invoiced" onSave={onSaveInvoiceStatus} />}
-        {showInvoiceActions && <BookingInvoiceActions event={event} status="paid" onSave={onSaveInvoiceStatus} />}
+        <BookingStatusBanner status={workflow.status} startDate={event.arrival_date} startsIn={workflow.startsIn}
+          complete={workflow.complete} ready={workflow.reasons.length === 0 && invoiceLines.length === 0 && paymentLines.length === 0} />
+        {workflow.reasons.length > 0 && <BookingAttentionBanner>
+          <ul className="mt-1 list-disc space-y-1 ps-5 text-sm">{workflow.reasons.map(rule => {
+            const vendors = event.line_items.filter(line => workflow.invoices.get(line.id)?.reasons.includes(rule))
+              .map(line => line.resort_hotel || line.company_name).filter(Boolean);
+            return <li key={rule}>{ATTENTION_RULES[rule]} {vendors.length > 0 && <span className="font-medium">{vendors.join(', ')}</span>}
+              {rule === 'A04' && <div className="mt-2 flex flex-wrap gap-2">
+                {[...new Set(workflow.missingVendors)].map(type => <button key={type} type="button"
+                  className="ta-control" onClick={() => openLine(type)}>Add {LINE_TYPE_LABEL[type]}</button>)}
+                <button className="ta-control" type="button" onClick={onEditDetails}>Edit booking plan</button>
+              </div>}
+            </li>;
+          })}</ul>
+        </BookingAttentionBanner>}
+        {invoiceLines.length > 0 && <BookingInvoiceActions lines={invoiceLines} status="invoiced" onSave={onSaveInvoiceStatus} />}
+        {paymentLines.length > 0 && <BookingInvoiceActions lines={paymentLines} status="paid" onSave={onSaveInvoiceStatus} />}
         {canEstimate && event.estimated_commission == null && <BookingCommissionEstimate estimate={null} onSave={onSaveEstimate} />}
         <BookingFollowUps outstanding={outstandingPoints} onReceive={async entry => {
           const points = event.points ?? [];
@@ -356,7 +386,7 @@ function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, 
         </section>}
         {message && <p className="text-sm text-gray-700" role="status">{message}</p>}
         <PipelineLineCards event={event} bookingPointsByHotel={bookingPointsByHotel}
-          invoicesEligible={invoicesEligible && !showInvoiceActions} onEdit={line => openLine(line.line_type, line)} />
+          invoices={workflow.invoices} onEdit={line => openLine(line.line_type, line)} />
       </section>
     </BookingNotesLayout>
     {pointsReceipt && <BookingPointsEditor targets={[pointsReceipt]} receiving onClose={() => setPointsReceipt(null)}
@@ -378,7 +408,10 @@ function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, 
           depart_date: event.depart_date,
           payment_status: 'pending_booking',
         }}
-        invoicesEligible={invoicesEligible}
+        invoicesEligible={invoicesEligible || Boolean(editor.line && (
+          editor.line.invoice_sent_date || editor.line.paid_date || ['invoiced', 'paid', 'on_hold'].includes(editor.line.payment_status)
+        ))}
+        canRecordAdvance={Boolean(editingLine && event.booking_status === 'definite' && !invoicesEligible)}
         eventCompanyName={event.client_company_name}
         initialHotelPoints={initialHotelPoints}
         isNew={!editingLine}
@@ -435,6 +468,7 @@ interface LineItemEditFormProps {
   // client company), since vendor/brand on hotel lines duplicates the event.
   eventCompanyName?: string | null;
   invoicesEligible: boolean;
+  canRecordAdvance: boolean;
   initialHotelPoints?: CommissionPoints;
   onSave: (payload: CommissionLineItemCreate) => Promise<void>;
   onCancel: () => void;
@@ -444,7 +478,7 @@ interface LineItemEditFormProps {
 }
 
 const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
-  initial, isNew, onSavingChange, eventCompanyName, invoicesEligible, initialHotelPoints,
+  initial, isNew, onSavingChange, eventCompanyName, invoicesEligible, canRecordAdvance, initialHotelPoints,
   onSave, onCancel, onDelete,
 }) => {
   const lineType = initial.line_type;
@@ -463,6 +497,8 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
   });
   const [invoiceSent, setInvoiceSent] = useState(initial.invoice_sent_date ?? '');
   const [paymentReceived, setPaymentReceived] = useState(initial.paid_date ?? '');
+  const [recordAdvance, setRecordAdvance] = useState(false);
+  const showInvoiceFields = invoicesEligible || recordAdvance;
   const invoiceSentApplies = paymentStatus === 'invoiced' || paymentStatus === 'paid';
   const [flag, setFlag] = useState(() => pointTypeDraft(initial.hotel_flag ?? initialHotelPoints?.point_type ?? ''));
   const [pointsStatus, setPointsStatus] = useState<HotelPointsStatus>(
@@ -482,9 +518,6 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
 
   function changeInvoiceStatus(status: PaymentStatus) {
     setPaymentStatus(status);
-    const today = formatDateInputValue(new Date());
-    if (status === 'invoiced' || status === 'paid') setInvoiceSent(previous => previous || today);
-    if (status === 'paid') setPaymentReceived(previous => previous || today);
   }
 
   // Auto-recompute commission amount from revenue × pct unless user typed it manually.
@@ -498,6 +531,7 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
     }
   }, [revenue, commissionPct, amountManual]);
 
+  const today = formatDateInputValue(bookingBusinessDay());
   const handleSave = async () => {
     if (saving) return;
     // For hotels: vendor/brand is just the event's client company; the line's
@@ -521,12 +555,18 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
       setErr('Enter a valid commission rate with up to two decimal places.');
       return;
     }
-    if (invoicesEligible && invoiceSentApplies && !invoiceSent) {
+    if (showInvoiceFields && invoiceSentApplies && !invoiceSent) {
       setErr('Enter the Invoice Sent date before saving this status.');
       return;
     }
-    if (invoicesEligible && paymentStatus === 'paid' && !paymentReceived) {
+    if (showInvoiceFields && paymentStatus === 'paid' && !paymentReceived) {
       setErr('Enter the Payment Received Date before saving this status.');
+      return;
+    }
+    const datesChanged = invoiceSent !== (initial.invoice_sent_date ?? '') || paymentReceived !== (initial.paid_date ?? '');
+    if (showInvoiceFields && (datesChanged || paymentStatus !== initial.payment_status) &&
+      ((invoiceSent && invoiceSent > today) || (paymentReceived && (paymentReceived > today || !invoiceSent || paymentReceived < invoiceSent)))) {
+      setErr('Use actual dates. Payment must be on or after the invoice date.');
       return;
     }
     const hotelFlag = pointTypeValue(flag);
@@ -671,7 +711,18 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
         </div>
       </section>
 
-      {invoicesEligible && <section aria-label="Invoices"
+      {canRecordAdvance && !invoicesEligible && <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-0.5" checked={recordAdvance} onChange={change => {
+          setRecordAdvance(change.target.checked);
+          if (!change.target.checked) {
+            setPaymentStatus(initial.payment_status ?? 'pending_booking');
+            setInvoiceSent(initial.invoice_sent_date ?? '');
+            setPaymentReceived(initial.paid_date ?? '');
+          }
+        }} />
+        Record an invoice already sent under agreed advance terms
+      </label>}
+      {showInvoiceFields && <section aria-label="Invoices"
         className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border border-gray-200 bg-white p-3 sm:p-4">
         <LineSectionIcon section="invoices" />
         <div className="grid gap-3 sm:grid-cols-3">
@@ -682,11 +733,11 @@ const LineItemEditForm: React.FC<LineItemEditFormProps> = ({
             </select>
           </label>
           <label className="ta-field">Invoice Sent
-            <input type="date" className="ta-control w-full" value={invoiceSent} disabled={!invoiceSentApplies} required={invoiceSentApplies}
+            <input type="date" className="ta-control w-full" value={invoiceSent} max={today} disabled={!invoiceSentApplies && !invoiceSent && !initial.invoice_sent_date} required={invoiceSentApplies}
               onChange={event => setInvoiceSent(event.target.value)} />
           </label>
           <label className="ta-field">Payment Received Date
-            <input type="date" className="ta-control w-full" value={paymentReceived} disabled={paymentStatus !== 'paid'} required={paymentStatus === 'paid'}
+            <input type="date" className="ta-control w-full" value={paymentReceived} min={invoiceSent || undefined} max={today} disabled={paymentStatus !== 'paid' && !paymentReceived && !initial.paid_date} required={paymentStatus === 'paid'}
               onChange={event => setPaymentReceived(event.target.value)} />
           </label>
         </div>

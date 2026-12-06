@@ -3,13 +3,13 @@ import { getApiErrorMessage } from '../../platform/http'
 import { formatEnteredDollars } from '../../platform/ui/currency'
 import { formatDate, formatDateInputValue } from '../../platform/ui/date'
 import { BookingLabDialog } from './BookingLabDialog'
-import { calendarDaysSince, isAwaitingInvoicePayment } from './booking-lifecycle'
+import { calendarDaysSince } from './booking-lifecycle'
+import { bookingBusinessDay } from './booking-workflow'
 import { invoiceParty } from './invoice-party'
 import { compareLineTypes } from './line-types'
 import { outstandingPointsLabel, type OutstandingPointsEntry } from './hotel-points'
-import { isPipelineLinePlaceholder } from './planned-lines'
 import { INVOICE_ICON_PATH } from '../../platform/ui/icon-paths'
-import type { CommissionEventWithLineItems, CommissionLineItem } from './types'
+import type { CommissionLineItem } from './types'
 
 const invoiceActions = {
   invoiced: { title: 'Needs Invoice', action: 'Mark Invoice Sent', dateLabel: 'Invoice Sent Date', error: 'Could not mark the invoice as sent.' },
@@ -18,8 +18,8 @@ const invoiceActions = {
 
 type InvoiceAction = keyof typeof invoiceActions
 
-export function BookingInvoiceActions({ event, status, onSave }: {
-  event: CommissionEventWithLineItems
+export function BookingInvoiceActions({ lines, status, onSave }: {
+  lines: CommissionLineItem[]
   status: InvoiceAction
   onSave: (line: CommissionLineItem, status: InvoiceAction, date: string) => Promise<void>
 }) {
@@ -30,20 +30,18 @@ export function BookingInvoiceActions({ event, status, onSave }: {
   const [error, setError] = useState<string | null>(null)
   const { title, action, dateLabel, error: saveError } = invoiceActions[status]
   const receivingPayment = status === 'paid'
-  const today = new Date()
-  const lines = event.line_items.filter(receivingPayment ? isAwaitingInvoicePayment : line =>
-    line.payment_status !== 'paid' && line.payment_status !== 'cancelled' &&
-    !isAwaitingInvoicePayment(line) && !isPipelineLinePlaceholder(line, event)).sort(compareLineTypes)
+  const today = bookingBusinessDay()
+  const orderedLines = [...lines].sort(compareLineTypes)
 
   return <>
     {lines.length > 0 && <section aria-label={title} className="ta-panel overflow-hidden !p-0">
-      <header data-accent="red" className="ta-card-header flex items-center gap-3 px-4 py-3 sm:px-5">
+      <header className="ta-card-header !bg-red-700 flex items-center gap-3 px-4 py-3 sm:px-5 dark:!bg-red-800">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor"
           strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={INVOICE_ICON_PATH} /></svg>
         <h2 className="text-xl font-semibold">{title}</h2>
       </header>
       <ul className="divide-y divide-gray-200 dark:divide-gray-700">
-        {lines.map(line => {
+        {orderedLines.map(line => {
           const party = invoiceParty(line)
           const age = receivingPayment ? calendarDaysSince(line.invoice_sent_date, today) : null
           return <li key={line.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-4 sm:px-5">
@@ -61,7 +59,7 @@ export function BookingInvoiceActions({ event, status, onSave }: {
               </p>
             </div>
             <button type="button" className="ta-primary" aria-haspopup="dialog" onClick={() => {
-              setDate(formatDateInputValue(new Date()))
+              setDate(formatDateInputValue(today))
               setError(null)
               setSelected(line)
             }}>{action}</button>
@@ -89,7 +87,7 @@ export function BookingInvoiceActions({ event, status, onSave }: {
         <p className="break-words font-semibold">{invoiceParty(selected).name}</p>
         <label className="block space-y-1 text-sm font-medium">
           <span>{dateLabel}</span>
-          <input type="date" required disabled={saving} value={date} onChange={event => setDate(event.target.value)} className="ta-control w-full" />
+          <input type="date" required max={formatDateInputValue(today)} min={receivingPayment ? selected.invoice_sent_date ?? undefined : undefined} disabled={saving} value={date} onChange={event => setDate(event.target.value)} className="ta-control w-full" />
         </label>
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">

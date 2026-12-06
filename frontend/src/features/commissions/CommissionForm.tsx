@@ -481,9 +481,9 @@ const CommissionForm: React.FC = () => {
           revenue: li.revenue,
           commission_pct: li.commission_pct,
           commission_amount: li.commission_amount ?? computeCommission(li.revenue, li.commission_pct),
-          payment_status: bookingStatus === 'definite' ? li.payment_status : 'upcoming',
-          invoice_sent_date: bookingStatus === 'definite' ? li.invoice_sent_date : null,
-          paid_date: bookingStatus === 'definite' ? li.paid_date : null,
+          payment_status: (li._persisted || bookingStatus === 'definite') ? li.payment_status : 'upcoming',
+          invoice_sent_date: (li._persisted || bookingStatus === 'definite') ? li.invoice_sent_date : null,
+          paid_date: (li._persisted || bookingStatus === 'definite') ? li.paid_date : null,
         };
         return out;
       });
@@ -1219,7 +1219,7 @@ const LineItemCard: React.FC<LineItemCardProps> = ({
           </div>
         </div>
       ) : (
-        <p className="mt-3 text-xs text-gray-400 italic">Payment status applies once booking is Definite.</p>
+        <p className="mt-3 text-xs text-gray-400 italic">Payment status applies once the booking is Confirmed.</p>
       )}
 
       {/* Notes feed */}

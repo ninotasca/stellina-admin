@@ -1,15 +1,16 @@
 import { BookingLifecycleLabel } from './BookingLifecycleLabel';
 import { BookingStatusLabel } from './BookingStatusSelect';
+import { assessBooking, bookingActions, INVOICE_STATUS, MEETING_STATUS, type InvoiceStatus, type MeetingStatus, type WorkAction } from './booking-workflow';
+import { useBookingBusinessDay } from './useBookingBusinessDay';
 import { LineTypeBadge } from './LineTypeBadge';
 import { compareLineTypes, LINE_TYPE_OPTIONS } from './line-types';
-import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_OPTIONS } from './payment-status';
+import { PAYMENT_STATUS_LABEL } from './payment-status';
 import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { commissionApi } from './api';
 import {
-  BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, initialLifecycleSelection,
-  matchesBookingLifecycle, type BookingLifecycleStage,
+  BOOKING_LIFECYCLE_STAGES, initialLifecycleSelection, type BookingLifecycleStage,
 } from './booking-lifecycle';
 import { bookingLocation } from './booking-location';
 import { bookingSearchText, matchesBookingLineSearch } from './booking-search';
@@ -21,19 +22,14 @@ import { parseLocalDate } from '../../platform/ui/date';
 import type {
   CommissionEventWithLineItems,
   CommissionLineItem,
-  BookingStatus,
   PaymentStatus,
   LineType,
 } from './types';
 
-const BOOKING_STATUS_OPTIONS: { value: BookingStatus; label: string }[] = [
-  { value: 'definite', label: 'Definite' },
-  { value: 'tentative', label: 'Tentative' },
-  { value: 'prospect', label: 'Prospect' },
-  { value: 'on_hold', label: 'On Hold' },
-  { value: 'cancelled', label: 'Cancelled' },
-  { value: 'lost', label: 'Lost' },
-];
+const BOOKING_STATUS_OPTIONS = Object.entries(MEETING_STATUS)
+  .map(([value, label]) => ({ value: value as MeetingStatus, label }));
+const INVOICE_STATUS_OPTIONS = Object.entries(INVOICE_STATUS)
+  .map(([value, label]) => ({ value: value as InvoiceStatus, label }));
 
 const fmtMoney = (v: string | number | null | undefined): string => {
   if (v === null || v === undefined || v === '') return '';
@@ -61,11 +57,6 @@ const sumCommission = (lines: CommissionLineItem[]): number =>
 const fmtDate = (v: string | null | undefined) => {
   if (!v) return '';
   return parseLocalDate(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
-};
-
-// Sort priority for booking status (higher = "more active")
-const BOOKING_STATUS_RANK: Record<BookingStatus, number> = {
-  definite: 6, tentative: 5, prospect: 4, on_hold: 3, cancelled: 2, lost: 1,
 };
 
 // Sort priority for payment status (higher = "more progressed")
@@ -110,11 +101,6 @@ function rollupPayment(ev: CommissionEventWithLineItems, lines: CommissionLineIt
   };
 }
 
-function bookingTablePayment(event: CommissionEventWithLineItems, lines: CommissionLineItem[], todayStart: number): PaymentRollup {
-  const hasEnded = event.depart_date && parseLocalDate(event.depart_date).getTime() < todayStart;
-  return rollupPayment(event, hasEnded ? lines : lines.filter(line => line.payment_status !== 'upcoming'));
-}
-
 // ---------- Sort helpers ----------
 
 type SortDir = 'asc' | 'desc';
@@ -127,7 +113,7 @@ function flipDir<T extends string>(key: T, prevKey: T, prevDir: SortDir, default
 
 // ---------- Component ----------
 
-const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label }));
+const lifecycleOptions = BOOKING_LIFECYCLE_STAGES.map(({ key, label }) => ({ value: key, label: key === 'completed' ? 'Complete' : label }));
 const allLifecycleStages = lifecycleOptions.map(({ value }) => value);
 const priorityLabel = 'Priority Bookings';
 const shortcutLifecycleStages = ['in_pipeline', 'awaiting_payment', 'needs_invoice', 'operating'] as const;
@@ -147,9 +133,9 @@ const CommissionList: React.FC = () => {
   // Filters (multi-select). Year is seeded from ?year=YYYY so links from
   // breadcrumbs / dashboards can deep-link into a year-filtered list.
   const [search, setSearch] = useState('');
-  const [statusSel, setStatusSel] = useState<Set<BookingStatus> | null>(null);
+  const [statusSel, setStatusSel] = useState<Set<MeetingStatus> | null>(null);
   const [typeSel, setTypeSel] = useState<Set<LineType> | null>(null);
-  const [paymentSel, setPaymentSel] = useState<Set<PaymentStatus> | null>(null);
+  const [paymentSel, setPaymentSel] = useState<Set<InvoiceStatus> | null>(null);
   const [yearSel, setYearSel] = useState<Set<string> | null>(() => {
     const y = searchParams.get('year');
     return y ? new Set([y]) : null;
@@ -187,7 +173,7 @@ const CommissionList: React.FC = () => {
 
   // ---------- Filtering ----------
 
-  const todayStart = new Date().setHours(0, 0, 0, 0);
+  const todayStart = useBookingBusinessDay();
   const query = search.trim().toLowerCase();
   const hasLineFilters = typeSel !== null || paymentSel !== null || yearSel !== null;
 
@@ -195,22 +181,34 @@ const CommissionList: React.FC = () => {
   const lifecycleCandidates = useMemo(() => {
     const today = new Date(todayStart);
     return events.flatMap(event => {
-      if (statusSel !== null && !statusSel.has(event.booking_status)) return [];
+      const workflow = assessBooking(event, today);
+      if (statusSel !== null && !statusSel.has(workflow.status)) return [];
       const bookingText = query ? bookingSearchText(event) : '';
       const lines = event.line_items.filter(line => {
         if (typeSel !== null && !typeSel.has(line.line_type)) return false;
-        if (paymentSel !== null && !paymentSel.has(line.payment_status)) return false;
+        if (paymentSel !== null && !paymentSel.has(workflow.invoices.get(line.id)!.status)) return false;
         if (yearSel !== null && (!line.arrival_date || !yearSel.has(String(new Date(line.arrival_date).getUTCFullYear())))) return false;
         return !query || matchesBookingLineSearch(query, bookingText, line);
       }).sort(compareLineTypes);
       const matchesBookingWithoutLines = !event.line_items.length && !hasLineFilters &&
         bookingText.includes(query);
-      return lines.length || matchesBookingWithoutLines ? [{ event, lines, stage: bookingLifecycleStage(event, today) }] : [];
+      if (!lines.length && !matchesBookingWithoutLines) return [];
+      const actions = bookingActions(workflow, lines);
+      const stages = new Set<BookingLifecycleStage>(actions);
+      if (workflow.inPipeline) stages.add('in_pipeline');
+      if (workflow.status === 'operating' || workflow.status === 'on_hold') stages.add(workflow.status);
+      if (workflow.status === 'lost' || workflow.status === 'cancelled') stages.add('lost');
+      if (workflow.startsIn !== null) {
+        stages.add('booked');
+        if (workflow.startsIn < 30) stages.add('coming_soon');
+      }
+      if (workflow.status === 'ended') stages.add('completed');
+      return [{ event, lines, status: workflow.status, actions, stages, invoices: workflow.invoices }];
     });
   }, [events, statusSel, typeSel, paymentSel, yearSel, query, todayStart, hasLineFilters]);
 
-  const availableStages = useMemo(() => new Set(lifecycleCandidates.map(({ stage }) => stage)), [lifecycleCandidates]);
-  const visibleEvents = useMemo(() => lifecycleCandidates.filter(({ stage }) => matchesBookingLifecycle(stage, lifecycle)),
+  const availableStages = useMemo(() => new Set(lifecycleCandidates.flatMap(({ stages }) => [...stages])), [lifecycleCandidates]);
+  const visibleEvents = useMemo(() => lifecycleCandidates.filter(({ stages }) => lifecycle.size === allLifecycleStages.length || [...stages].some(stage => lifecycle.has(stage))),
     [lifecycleCandidates, lifecycle]);
   const resetAdditionalFilters = () => {
     setStatusSel(null);
@@ -233,12 +231,12 @@ const CommissionList: React.FC = () => {
       const totalB = sumCommission(b.lines);
       switch (key) {
         case 'company': cmp = (ea.client_company_name || '').localeCompare(eb.client_company_name || ''); break;
-        case 'status': cmp = (BOOKING_STATUS_RANK[ea.booking_status] || 0) - (BOOKING_STATUS_RANK[eb.booking_status] || 0); break;
+        case 'status': cmp = MEETING_STATUS[a.status].localeCompare(MEETING_STATUS[b.status]); break;
         case 'location': cmp = bookingLocation(ea).localeCompare(bookingLocation(eb)); break;
         case 'start': return compareDates(ea.arrival_date, eb.arrival_date, dir);
         case 'total': cmp = totalA - totalB; break;
-        case 'lifecycle': cmp = lifecycleOptions.findIndex(option => option.value === a.stage) -
-          lifecycleOptions.findIndex(option => option.value === b.stage); break;
+        case 'lifecycle': cmp = (a.actions.length ? lifecycleOptions.findIndex(option => option.value === a.actions[0]) : lifecycleOptions.length) -
+          (b.actions.length ? lifecycleOptions.findIndex(option => option.value === b.actions[0]) : lifecycleOptions.length); break;
       }
       return dir === 'asc' ? cmp : -cmp;
     });
@@ -295,12 +293,12 @@ const CommissionList: React.FC = () => {
           advancedActive={yearSel !== null || statusSel !== null || typeSel !== null || paymentSel !== null}
           resetAdditionalFilters={resetAdditionalFilters}
           advanced={<>
-            <CollectionFilter label="Booking Lifecycle" options={lifecycleOptions} selected={lifecycle}
+            <CollectionFilter label="Booking View" options={lifecycleOptions} selected={lifecycle}
               onChange={selection => setLifecycle(selection ?? new Set(allLifecycleStages))} />
             <CollectionFilter label="Arrival Year" options={yearOptions} selected={yearSel} onChange={setYearSel} />
             <CollectionFilter label="Booking Status" options={BOOKING_STATUS_OPTIONS} selected={statusSel} onChange={setStatusSel} />
             <CollectionFilter label="Line Type" options={LINE_TYPE_OPTIONS} selected={typeSel} onChange={setTypeSel} />
-            <CollectionFilter label="Payment Status" options={PAYMENT_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
+            <CollectionFilter label="Invoice Status" options={INVOICE_STATUS_OPTIONS} selected={paymentSel} onChange={setPaymentSel} />
           </>} />
 
         {error && <div className="p-4 bg-red-100 text-red-700 rounded-md">{error}</div>}
@@ -316,7 +314,6 @@ const CommissionList: React.FC = () => {
             onToggleEvent={toggleEvent}
             onNavigateEvent={(id) => navigate(`/commissions/${id}`)}
             totalsAreFiltered={hasLineScopedFilters}
-            todayStart={todayStart}
           />
         )}
 
@@ -348,15 +345,14 @@ const DownloadButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
 const bookingNameClass = 'text-left text-[17px] font-semibold text-brand-700 hover:underline';
 
 const BookingsTable: React.FC<{
-  sortedEvents: { event: CommissionEventWithLineItems; lines: CommissionLineItem[]; stage: BookingLifecycleStage }[];
+  sortedEvents: { event: CommissionEventWithLineItems; lines: CommissionLineItem[]; status: MeetingStatus; actions: WorkAction[]; invoices: ReadonlyMap<string, { status: InvoiceStatus }> }[];
   sort: { key: EventSortKey; dir: SortDir };
   onSort: (k: EventSortKey) => void;
   openEvents: Set<string>;
   onToggleEvent: (id: string) => void;
   onNavigateEvent: (id: string) => void;
   totalsAreFiltered: boolean;
-  todayStart: number;
-}> = ({ sortedEvents, sort, onSort, openEvents, onToggleEvent, onNavigateEvent, totalsAreFiltered, todayStart }) => {
+}> = ({ sortedEvents, sort, onSort, openEvents, onToggleEvent, onNavigateEvent, totalsAreFiltered }) => {
   if (sortedEvents.length === 0) {
     return <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center text-gray-500">No bookings match these filters.</div>;
   }
@@ -379,12 +375,12 @@ const BookingsTable: React.FC<{
               <SortHeader columnLabel="Location" active={sort.key === 'location'} dir={sort.dir} onClick={() => onSort('location')}>Location</SortHeader>
               <SortHeader columnLabel="Start Date" active={sort.key === 'start'} dir={sort.dir} onClick={() => onSort('start')}>Start Date</SortHeader>
               <SortHeader columnLabel="Commission" right active={sort.key === 'total'} dir={sort.dir} onClick={() => onSort('total')}>Commission</SortHeader>
-              <SortHeader columnLabel="Booking Lifecycle" active={sort.key === 'lifecycle'} dir={sort.dir} onClick={() => onSort('lifecycle')}>Booking Lifecycle</SortHeader>
+              <SortHeader columnLabel="Next Action" active={sort.key === 'lifecycle'} dir={sort.dir} onClick={() => onSort('lifecycle')}>Next Action</SortHeader>
               <th scope="col" role="columnheader" className="ta-row-toggle-cell"><span className="sr-only">Details</span></th>
             </tr>
           </thead>
           <tbody role="rowgroup">
-            {sortedEvents.map(({ event: ev, lines, stage }) => {
+            {sortedEvents.map(({ event: ev, lines, status, actions, invoices }) => {
               const canExpand = lines.length > 1;
               const open = canExpand && openEvents.has(ev.id);
               const toggle = () => onToggleEvent(ev.id);
@@ -406,7 +402,7 @@ const BookingsTable: React.FC<{
                       </button>
                     </th>
                     <td role="cell" data-label="Status" className="px-3 py-2">
-                      <BookingStatusLabel value={ev.booking_status} />
+                      <BookingStatusLabel value={ev.booking_status} displayLabel={MEETING_STATUS[status]} />
                     </td>
                     <td role="cell" data-label="Location" className="px-3 py-2 text-gray-700">{bookingLocation(ev) || '—'}</td>
                     <td role="cell" data-label="Start Date" className="px-3 py-2 text-gray-700">
@@ -417,8 +413,11 @@ const BookingsTable: React.FC<{
                     <td role="cell" data-label="Commission" className="px-3 py-2 text-right font-medium tabular-nums">
                       <span className="whitespace-nowrap">{fmtMoney(total) || '—'}</span>
                     </td>
-                    <td role="cell" data-label="Booking Lifecycle" className="px-3 py-2">
-                      <BookingLifecycleLabel stage={stage} pill />
+                    <td role="cell" data-label="Next Action" className="px-3 py-2">
+                      <div className="flex flex-col items-start gap-1">
+                        {actions.map(action => <BookingLifecycleLabel key={action} stage={action} pill />)}
+                        {actions.length === 0 && <span aria-label="No next action">—</span>}
+                      </div>
                     </td>
                     <td role="cell" className="ta-row-toggle-cell">
                       {canExpand && <RowDisclosureButton label={`lines for ${ev.meeting_name}`} expanded={open} onToggle={toggle} />}
@@ -450,7 +449,7 @@ const BookingsTable: React.FC<{
                                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{fmtMoney(line.revenue) || '—'}</td>
                                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{fmtPercent(line.commission_pct) || '—'}</td>
                                   <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{fmtMoney(line.commission_amount) || '—'}</td>
-                                  <td className="px-2 py-2"><PaymentRollupCell rollup={bookingTablePayment(ev, [line], todayStart)} /></td>
+                                  <td className="px-2 py-2">{INVOICE_STATUS[invoices.get(line.id)!.status]}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -476,29 +475,6 @@ const BookingsTable: React.FC<{
           </tfoot>
         </table>
     </TableFrame>
-  );
-};
-
-const PaymentRollupCell: React.FC<{ rollup: PaymentRollup }> = ({ rollup }) => {
-  if (rollup.detail.length === 0) {
-    return <span className="text-gray-300 text-xs">—</span>;
-  }
-  if (rollup.detail.length === 1) {
-    return (
-      <span className="inline-flex whitespace-nowrap px-2 py-0.5 rounded text-xs font-medium text-gray-700">
-        {rollup.primaryLabel}
-      </span>
-    );
-  }
-  return (
-    <div className="flex flex-col items-start gap-1">
-      {rollup.detail.map((d) => (
-        <span key={d.status} className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-medium text-gray-700">
-          <span className="font-semibold">{d.count}</span>
-          <span>{PAYMENT_STATUS_LABEL[d.status]}</span>
-        </span>
-      ))}
-    </div>
   );
 };
 

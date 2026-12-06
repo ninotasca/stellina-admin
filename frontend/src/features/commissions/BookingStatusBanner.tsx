@@ -1,49 +1,57 @@
+import type { ReactNode } from 'react'
 import { formatDate } from '../../platform/ui/date'
-import { calendarDaysSince, type BookingLifecycleStage } from './booking-lifecycle'
-import { STAGE_COLOR } from './status-colors'
+import type { MeetingStatus } from './booking-workflow'
 
-function bannerContent(stage: BookingLifecycleStage, startDate: string | null, today: Date, hasOutstandingPoints: boolean) {
-  if (stage === 'operating') return {
-    text: 'Booking is currently operating', color: '#6d28d9',
-    icon: <>
-      <path d="M10 2.5h4l.5 2.5 1.5.6 2.3-1.4 1.5 1.5-1.4 2.3.6 1.5 2.5.5v4l-2.5.5-.6 1.5 1.4 2.3-1.5 1.5-2.3-1.4-1.5.6-.5 2.5h-4l-.5-2.5-1.5-.6-2.3 1.4-1.5-1.5 1.4-2.3-.6-1.5-2.5-.5v-4l2.5-.5.6-1.5-1.4-2.3 1.5-1.5 2.3 1.4 1.5-.6z" />
-      <circle cx="12" cy="12" r="3" />
-    </>,
-  }
-  if (stage === 'completed' && !hasOutstandingPoints) return {
-    text: 'Booking is complete with all invoices paid', color: '#047857', icon: <path d="m5 12 4 4L19 6" />,
-  }
-  if (stage !== 'coming_soon' && stage !== 'booked') return null
+export function BookingStatusBanner({ status, startDate, startsIn, complete, ready }: {
+  status: MeetingStatus
+  startDate: string | null
+  startsIn: number | null
+  complete: 'paid' | 'no_commission' | null
+  ready: boolean
+}) {
+  const message = complete === 'paid' ? 'Booking is complete with all invoices paid'
+    : complete === 'no_commission' ? 'Booking is complete. No commission expected'
+      : status === 'operating' ? 'Booking is currently operating'
+        : ready && startsIn !== null && startsIn < 30
+          ? `Booking is coming soon, starting in ${startsIn} ${startsIn === 1 ? 'day' : 'days'}`
+          : ready && startsIn !== null ? `Booking is ready, starting on ${formatDate(startDate)}` : null
+  if (!message) return null
 
-  const age = calendarDaysSince(startDate, today)
-  if (age === null) return null
-  const days = -age
-  if (days < 30) return {
-    text: `Booking is coming soon, starting in ${days} ${days === 1 ? 'day' : 'days'}`,
-    color: 'var(--ta-action-gold)',
-    icon: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-  }
-  return {
-    text: `Booking is ready, starting on ${formatDate(startDate)}`, color: STAGE_COLOR.booked, textColor: 'text-emerald-950',
-    icon: <path d="M7 3v4m10-4v4M4 10h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm3 11 2 2 4-4" />,
-  }
+  if (status === 'operating') return <section aria-label={message} style={{ backgroundColor: '#6d28d9' }}
+    className="flex items-center gap-3 rounded-2xl px-4 py-4 text-white shadow-sm sm:gap-4 sm:px-6 sm:py-5">
+    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 sm:h-12 sm:w-12">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[30px] w-[30px] sm:h-10 sm:w-10" fill="none"
+        stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 2.5h4l.5 2.5 1.5.6 2.3-1.4 1.5 1.5-1.4 2.3.6 1.5 2.5.5v4l-2.5.5-.6 1.5 1.4 2.3-1.5 1.5-2.3-1.4-1.5.6-.5 2.5h-4l-.5-2.5-1.5-.6-2.3 1.4-1.5-1.5 1.4-2.3-.6-1.5-2.5-.5v-4l2.5-.5.6-1.5-1.4-2.3 1.5-1.5 2.3 1.4 1.5-.6z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+    </span>
+    <h2 className="text-lg font-semibold leading-tight sm:text-xl">{message}</h2>
+  </section>
+
+  return <BookingBanner title={message} />
 }
 
-export function BookingStatusBanner({ stage, startDate, today, hasOutstandingPoints }: {
-  stage: BookingLifecycleStage
-  startDate: string | null
-  today: Date
-  hasOutstandingPoints: boolean
-}) {
-  const banner = bannerContent(stage, startDate, today, hasOutstandingPoints)
-  if (!banner) return null
+export function BookingAttentionBanner({ children }: { children: ReactNode }) {
+  return <BookingBanner title="Needs Attention" attention>{children}</BookingBanner>
+}
 
-  return <section aria-label={banner.text} style={{ backgroundColor: banner.color }}
-    className={`flex items-center gap-3 rounded-2xl px-4 py-4 shadow-sm sm:gap-4 sm:px-6 sm:py-5 ${banner.textColor ?? 'text-white'}`}>
-    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 sm:h-12 sm:w-12">
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[30px] w-[30px] sm:h-10 sm:w-10" fill="none" stroke="currentColor"
-        strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">{banner.icon}</svg>
-    </span>
-    <h2 className="text-lg font-semibold leading-tight sm:text-xl">{banner.text}</h2>
+function BookingBanner({ title, attention = false, children }: {
+  title: string
+  attention?: boolean
+  children?: ReactNode
+}) {
+  const tone = attention
+    ? 'border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-100'
+    : 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100'
+  return <section aria-label={title} className={`flex items-start gap-3 rounded-xl border border-s-4 px-4 py-3 ${tone}`}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6 shrink-0" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      {attention ? <><circle cx="12" cy="12" r="9" /><path d="M12 8v4m0 4h.01" /></> : <path d="m5 12 4 4L19 6" />}
+    </svg>
+    <div className="min-w-0">
+      <h2 className="font-semibold">{title}</h2>
+      {children}
+    </div>
   </section>
 }

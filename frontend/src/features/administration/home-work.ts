@@ -1,5 +1,5 @@
 import {
-  BOOKING_LIFECYCLE_STAGES, bookingLifecycleStage, bookingLocation, invoiceParty, isAwaitingInvoicePayment, matchesInvoiceLifecycle,
+  BOOKING_LIFECYCLE_STAGES, assessBooking, bookingLocation, invoiceParty,
   outstandingBookingPoints, type CommissionEventWithLineItems, type OutstandingPointsEntry,
 } from '../commissions'
 import { dateOrder } from '../../platform/ui/TailAdmin'
@@ -50,7 +50,6 @@ export function homeOutstandingPoints(events: CommissionEventWithLineItems[], to
   }).sort((a, b) => dateOrder(a.date) - dateOrder(b.date) || a.title.localeCompare(b.title))
 }
 
-const awaitingInvoice = new Set<HomeQueue>(['needs_invoice'])
 const dayMillis = 86_400_000
 const dateKey = (day: Date) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate())
 const ageInDays = (date: string, day: Date) => Math.floor((dateKey(day) - dateOrder(date.slice(0, 10))) / dayMillis)
@@ -59,17 +58,18 @@ export function homeWork(events: CommissionEventWithLineItems[], today: Date): H
   const items: HomeItem[] = []
   for (const event of events) {
     const common = { eventId: event.id, title: event.meeting_name, location: bookingLocation(event) }
-    if (bookingLifecycleStage(event, today) === 'in_pipeline') {
+    const workflow = assessBooking(event, today)
+    if (workflow.inPipeline) {
       items.push({
         ...common, id: event.id, queue: 'in_pipeline', date: event.arrival_date,
         context: event.client_company_name || '', stage: event.booking_status === 'tentative' ? 'Tentative' : 'Prospect',
       })
     }
-    if (event.booking_status !== 'definite') continue
     for (const line of event.line_items) {
       const invoiceDate = line.invoice_sent_date
-      const needsInvoice = matchesInvoiceLifecycle(event, line, today, awaitingInvoice)
-      const awaitingPayment = isAwaitingInvoicePayment(line)
+      const status = workflow.invoices.get(line.id)?.status
+      const needsInvoice = status === 'needs_invoice'
+      const awaitingPayment = status === 'awaiting_payment'
       if (!needsInvoice && !awaitingPayment) continue
       const date = needsInvoice ? event.depart_date : invoiceDate
       items.push({
@@ -86,8 +86,7 @@ export function homeWork(events: CommissionEventWithLineItems[], today: Date): H
 
 export function upcomingHomeBookings(events: CommissionEventWithLineItems[], today: Date): UpcomingHomeBooking[] {
   return events.filter(event => {
-    const stage = bookingLifecycleStage(event, today)
-    return stage === 'booked' || stage === 'coming_soon'
+    return assessBooking(event, today).startsIn !== null
   }).sort((a, b) => dateOrder(a.arrival_date) - dateOrder(b.arrival_date) || a.meeting_name.localeCompare(b.meeting_name))
     .slice(0, 5)
     .map(event => ({
