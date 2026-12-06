@@ -24,7 +24,7 @@ export function CreateBookingAction(props: Props) {
   }
 
   return <Link to={NEW_BOOKING_PATH} aria-label="Create New Booking" title="Create New Booking"
-    className="inline-flex h-10 min-w-10 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-2 text-sm font-semibold whitespace-nowrap text-white hover:bg-emerald-800 min-[440px]:px-3">
+    className="ta-create-action inline-flex h-10 min-w-10 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold whitespace-nowrap min-[440px]:px-3">
     {icon}<span className="hidden min-[440px]:inline">Create New Booking</span>
   </Link>
 }

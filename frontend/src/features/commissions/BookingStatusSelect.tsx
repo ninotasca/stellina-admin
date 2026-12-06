@@ -30,13 +30,14 @@ export function BookingStatusLabel({ value }: { value: BookingStatus }) {
 export function BookingStatusSelect({ value, onChange, variant = 'field', align = 'end', disabled = false, trailingAction, previewStatusColors = false }: {
   value: BookingStatus;
   onChange: (value: BookingStatus) => void;
-  variant?: 'field' | 'badge';
+  variant?: 'field' | 'badge' | 'action';
   align?: 'start' | 'end';
   disabled?: boolean;
   trailingAction?: ReactNode;
   previewStatusColors?: boolean;
 }) {
   const isBadge = variant === 'badge';
+  const isAction = variant === 'action';
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -63,26 +64,28 @@ export function BookingStatusSelect({ value, onChange, variant = 'field', align 
       <button
         type="button"
         ref={triggerRef}
-        aria-label={`Booking Status: ${current.label}`}
+        aria-label={isAction ? undefined : `Booking Status: ${current.label}`}
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        className={isBadge
+        className={isAction
+          ? 'ta-gold-action inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm transition-colors disabled:opacity-60'
+          : isBadge
           ? `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${previewStatusColors ? badgeTones[value] : 'border-gray-300 bg-white text-gray-700'}`
           : 'w-full max-w-xs flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-md bg-white hover:bg-gray-50 text-sm'}
       >
-        <span className="flex items-center gap-2">
+        {isAction ? 'Change Booking Status' : <span className="flex items-center gap-2">
           {previewStatusColors && <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: current.color }} />}
           <span className={isBadge ? 'whitespace-nowrap' : 'font-medium text-gray-900'}>{current.label}</span>
-        </span>
-        <svg aria-hidden="true" className={isBadge ? 'h-3.5 w-3.5' : 'w-4 h-4 text-gray-500'} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        </span>}
+        <svg aria-hidden="true" className={variant === 'field' ? 'w-4 h-4 text-gray-500' : 'h-3.5 w-3.5'} fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
       {trailingAction && <div ref={actionRef}>{trailingAction}</div>}
       {open && (
         <ul className={`absolute top-full z-30 mt-1 overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg ${
-          isBadge ? `${align === 'start' ? 'left-0' : 'right-0'} w-64 max-w-[calc(100vw-3rem)]` : 'w-full max-w-xs'
+          variant === 'field' ? 'w-full max-w-xs' : `${align === 'start' ? 'left-0' : 'right-0'} w-64 max-w-[calc(100vw-3rem)]`
         }`}>
           {BOOKING_STATUS_OPTIONS.map((opt) => (
             <li key={opt.value}>
@@ -91,7 +94,7 @@ export function BookingStatusSelect({ value, onChange, variant = 'field', align 
                 onClick={() => { setOpen(false); triggerRef.current?.focus(); onChange(opt.value); }}
                 className={`w-full flex items-start gap-2 px-3 py-2 text-left hover:bg-gray-50 ${value === opt.value ? 'bg-gray-50' : ''}`}
               >
-                {previewStatusColors && <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ background: opt.color }} />}
+                {(isAction || previewStatusColors) && <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ background: opt.color }} />}
                 <span className="flex-1">
                   <span className="block text-sm font-medium text-gray-900">{opt.label}</span>
                   <span className="block text-[11px] text-gray-500">{opt.description}</span>

@@ -5,8 +5,7 @@ import type { NimbleSelection } from '../nimble'
 import { commissionApi } from './api'
 import { BookingContactFields, BookingIntakeFields, bookingIntakeFormClass } from './BookingIntakeFields'
 import { BookingLabDialog } from './BookingLabDialog'
-import { isPipelineLinePlaceholder } from './PipelineLineCards'
-import { countPlannedLines } from './planned-lines'
+import { countPlannedLines, isPipelineLinePlaceholder } from './planned-lines'
 import type { CommissionEvent, CommissionEventWithLineItems, ConsiderationType } from './types'
 import { useBookingContacts } from './useBookingContacts'
 
@@ -95,7 +94,7 @@ export function PipelineBookingEditor({ event, onClose, onSave }: {
             }}
             onContactChange={setContact} />
         } arrivalDate={arrival} departDate={departure} destinations={destinations} considerations={considerations}
-          peakRooms={peakRooms} totalRoomNights={totalRoomNights} nameInput={name}
+          peakRooms={peakRooms} totalRoomNights={totalRoomNights} nameInput={name} meetingNameFirst
           setArrivalDate={setArrival} setDepartDate={setDeparture} setDestinations={setDestinations}
           considerationCounts={considerationCounts}
           toggleConsideration={type => setPlannedLines(previous =>

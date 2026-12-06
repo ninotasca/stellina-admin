@@ -63,6 +63,7 @@ interface IntakeFieldsProps {
   totalRoomNights: number | null;
   nameInput: string;
   nameConflict?: boolean;
+  meetingNameFirst?: boolean;
   setArrivalDate: (value: string) => void;
   onArrivalBlur?: (value: string) => void;
   setDepartDate: (value: string) => void;
@@ -76,7 +77,7 @@ interface IntakeFieldsProps {
 }
 
 export function BookingIntakeFields({
-  contactFields, arrivalDate, departDate, destinations, considerations, peakRooms, totalRoomNights, nameInput, nameConflict,
+  contactFields, arrivalDate, departDate, destinations, considerations, peakRooms, totalRoomNights, nameInput, nameConflict, meetingNameFirst,
   setArrivalDate, onArrivalBlur, setDepartDate, setDestinations, toggleConsideration, considerationCounts, onAddMultiple,
   setPeakRooms, setTotalRoomNights, setMeetingName,
 }: IntakeFieldsProps) {
@@ -85,7 +86,18 @@ export function BookingIntakeFields({
   const [showAdditionalTypes, setShowAdditionalTypes] = useState(false);
   const destinationRows = destinations.length ? destinations : [''];
   const datesReversed = Boolean(arrivalDate && departDate && departDate < arrivalDate);
+  const meetingNameField = <div className="ta-field">
+    <label htmlFor="booking-meeting-name">Meeting Name *</label>
+    <input id="booking-meeting-name" className="ta-control w-full" required value={nameInput}
+      placeholder="e.g. Northstar Labs 2027" aria-invalid={nameConflict}
+      aria-describedby={nameConflict ? 'booking-name-error' : undefined}
+      onChange={(event) => setMeetingName(event.target.value)} />
+    {nameConflict && <p id="booking-name-error" role="alert" className="text-sm text-red-700 dark:text-red-300">
+      A booking with this meeting name already exists. Enter a different meeting name.
+    </p>}
+  </div>;
   return <>
+    {meetingNameFirst && meetingNameField}
     {contactFields}
 
     <fieldset className="min-w-0">
@@ -190,15 +202,6 @@ export function BookingIntakeFields({
       </div>
     )}
 
-    <div className="ta-field">
-      <label htmlFor="booking-meeting-name">Meeting Name *</label>
-      <input id="booking-meeting-name" className="ta-control w-full" required value={nameInput}
-        placeholder="e.g. Northstar Labs 2027" aria-invalid={nameConflict}
-        aria-describedby={nameConflict ? 'booking-name-error' : undefined}
-        onChange={(event) => setMeetingName(event.target.value)} />
-      {nameConflict && <p id="booking-name-error" role="alert" className="text-sm text-red-700 dark:text-red-300">
-        A booking with this meeting name already exists. Enter a different meeting name.
-      </p>}
-    </div>
+    {!meetingNameFirst && meetingNameField}
   </>;
 }

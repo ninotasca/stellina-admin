@@ -7,15 +7,16 @@ import { HOTEL_POINTS_STATUS_LABEL, pointsHotelId, resolvedHotelPointsStatus } f
 import NoteFeed from './NoteFeed';
 import { BookingLabDialog } from './BookingLabDialog';
 import { hasActualCommission, LINE_FINANCIAL_LABEL } from './commission-amounts';
-import { BookingContractCard } from './BookingContractCard';
-import { PipelineLineCards, isPipelineLinePlaceholder } from './PipelineLineCards';
+import { BookingCommissionEstimate, BookingContractCard } from './BookingContractCard';
+import { BookingFollowUps, BookingInvoiceActions } from './BookingFollowUps';
+import { PipelineLineCards } from './PipelineLineCards';
 import { PipelineLineButton } from './PipelineLineButton';
 import { LineSectionIcon, PipelineLineIcon } from './PipelineLineIcon';
 import { PipelineBookingEditor } from './PipelineBookingEditor';
-import { countPlannedLines } from './planned-lines';
+import { countPlannedLines, isPipelineLinePlaceholder } from './planned-lines';
 import { LINE_TYPE_LABEL, LINE_TYPE_ORDER } from './line-types';
 import { PAYMENT_STATUS_OPTIONS } from './payment-status';
-import { canInvoiceBooking } from './booking-lifecycle';
+import { bookingLifecycleStage, canInvoiceBooking } from './booking-lifecycle';
 import { bookingLocation } from './booking-location';
 import { BookingDetailsCard } from './BookingDetailsCard';
 import { BookingNotesLayout, CardNotesDisclosure } from './CardNotesDisclosure';
@@ -140,6 +141,10 @@ const CommissionView: React.FC = () => {
       <Link className="text-sm font-medium text-brand-700 hover:underline" to="/commissions/list">Bookings</Link>
     </nav>
     <BookingColumns key={event.id} event={event} editingDetails={editingIntakeId === event.id}
+      changeStatusAction={(event.booking_status === 'prospect' || event.booking_status === 'tentative') && (
+        <BookingStatusSelect value={event.booking_status} onChange={next => void changeBookingStatus(event, next)}
+          variant="action" align="start" disabled={statusSaving} />
+      )}
       heading={<>
         <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-gray-200 pb-4 sm:items-center">
           <h1 className="min-w-0 break-words text-3xl font-bold leading-tight sm:text-4xl">{event.meeting_name}</h1>
@@ -162,14 +167,31 @@ const CommissionView: React.FC = () => {
           totalRoomNights: event.total_room_nights,
         }} />
       }
-      financials={
-        <BookingContractCard event={event} onSave={async amount => {
-          const updated = await commissionApi.updateEvent(event.id, { estimated_commission: amount });
-          const saved = updated.estimated_commission ?? null;
-          setEvent(previous => previous?.id === event.id ? { ...previous, estimated_commission: saved } : previous);
-          return saved;
-        }} />
-      }
+      onSaveEstimate={async amount => {
+        const updated = await commissionApi.updateEvent(event.id, { estimated_commission: amount });
+        const saved = updated.estimated_commission ?? null;
+        setEvent(previous => previous?.id === event.id ? { ...previous, estimated_commission: saved } : previous);
+        return saved;
+      }}
+      onSaveInvoiceStatus={async (line, status, date) => {
+        const updated = await commissionApi.updateLineItem(line.id, {
+          line_type: line.line_type,
+          company_name: line.company_name,
+          resort_hotel: line.resort_hotel,
+          arrival_date: line.arrival_date,
+          depart_date: line.depart_date,
+          revenue: line.revenue,
+          commission_pct: line.commission_pct,
+          commission_amount: line.commission_amount,
+          paid_date: status === 'paid' ? date : line.paid_date,
+          payment_status: status,
+          invoice_sent_date: status === 'invoiced' ? date : line.invoice_sent_date,
+        });
+        setEvent(previous => previous?.id === event.id ? {
+          ...previous,
+          line_items: previous.line_items.map(item => item.id === updated.id ? updated : item),
+        } : previous);
+      }}
       onCloseDetails={() => setEditingIntakeId(null)} onSaveDetails={updated => {
         setEvent(previous => previous?.id === updated.id ? { ...previous, ...updated } : previous);
         setEditingIntakeId(null);
@@ -207,11 +229,13 @@ const trimToNullStr = (s: string): string | null => {
   return t === '' ? null : t;
 };
 
-function BookingColumns({ event, heading, bookingDetails, financials, editingDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
+function BookingColumns({ event, heading, bookingDetails, changeStatusAction, onSaveEstimate, onSaveInvoiceStatus, editingDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
   event: CommissionEventWithLineItems;
   heading: React.ReactNode;
   bookingDetails: React.ReactNode;
-  financials: React.ReactNode;
+  changeStatusAction: React.ReactNode;
+  onSaveEstimate: (amount: string | null) => Promise<string | null>;
+  onSaveInvoiceStatus: (line: CommissionLineItem, status: 'invoiced' | 'paid', date: string) => Promise<void>;
   editingDetails: boolean;
   onCloseDetails: () => void;
   onSaveDetails: (value: CommissionEvent) => void;
@@ -227,6 +251,9 @@ function BookingColumns({ event, heading, bookingDetails, financials, editingDet
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const invoicesEligible = canInvoiceBooking(event);
+  const stage = bookingLifecycleStage(event, new Date());
+  const showInvoiceActions = stage === 'needs_invoice' || stage === 'awaiting_payment';
+  const canEstimate = event.booking_status === 'prospect' && !event.line_items.some(hasActualCommission);
   const savedCounts = countPlannedLines(event.line_items
     .filter(line => !isPipelineLinePlaceholder(line, event))
     .map(line => line.line_type));
@@ -248,19 +275,24 @@ function BookingColumns({ event, heading, bookingDetails, financials, editingDet
 
   return <div className="min-w-0">
     <BookingNotesLayout heading={heading}>
-      <div className="grid min-w-0 grid-cols-1 gap-4 md:sticky md:top-24">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
         {bookingDetails}
-        {pending.length > 0 && <section aria-label="Add commission lines" className="grid grid-cols-1 gap-3">
+        <BookingContractCard event={event} onSaveEstimate={canEstimate ? onSaveEstimate : undefined} />
+      </div>
+      <section aria-label="Booking actions" className="grid min-w-0 grid-cols-1 gap-4">
+        {stage === 'needs_invoice' && <BookingInvoiceActions event={event} status="invoiced" onSave={onSaveInvoiceStatus} />}
+        {showInvoiceActions && <BookingInvoiceActions event={event} status="paid" onSave={onSaveInvoiceStatus} />}
+        {canEstimate && event.estimated_commission == null && <BookingCommissionEstimate estimate={null} onSave={onSaveEstimate} />}
+        <BookingFollowUps event={event} />
+        {(changeStatusAction || pending.length > 0) && <section aria-label="Booking and category actions" className="flex flex-wrap gap-2">
+          {changeStatusAction}
           {pending.map(({ type, index, label, accessibleLabel }) => <PipelineLineButton key={`${type}-${index}`}
             type={type} label={label} accessibleLabel={accessibleLabel}
             onClick={() => openLine(type)} />)}
         </section>}
-      </div>
-      <div className="grid min-w-0 grid-cols-1 gap-4">
-        {financials}
         {message && <p className="text-sm text-gray-700" role="status">{message}</p>}
-        <PipelineLineCards event={event} invoicesEligible={invoicesEligible} onEdit={line => openLine(line.line_type, line)} />
-      </div>
+        <PipelineLineCards event={event} invoicesEligible={invoicesEligible && !showInvoiceActions} onEdit={line => openLine(line.line_type, line)} />
+      </section>
     </BookingNotesLayout>
     {editingDetails && <PipelineBookingEditor event={event} onClose={onCloseDetails} onSave={onSaveDetails} />}
     {category && <BookingLabDialog title={`${editingLine ? 'Edit' : 'Add'} ${LINE_TYPE_LABEL[category]}`}

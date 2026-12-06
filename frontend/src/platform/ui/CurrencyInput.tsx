@@ -8,6 +8,7 @@ interface CurrencyInputProps {
   className?: string;
   placeholder?: string;
   disabled?: boolean;
+  autoFocus?: boolean;
 }
 
 const formatCurrency = (raw: string): string => {
@@ -26,7 +27,7 @@ const stripFormatting = (s: string): string => {
 };
 
 const CurrencyInput: React.FC<CurrencyInputProps> = ({
-  value, onChange, className, placeholder, disabled,
+  value, onChange, className, placeholder, disabled, autoFocus,
 }) => {
   const [focused, setFocused] = useState(false);
   const display = focused ? value : formatCurrency(value);
@@ -37,6 +38,7 @@ const CurrencyInput: React.FC<CurrencyInputProps> = ({
       value={display}
       placeholder={placeholder}
       disabled={disabled}
+      autoFocus={autoFocus}
       onChange={(e) => onChange(stripFormatting(e.target.value))}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}

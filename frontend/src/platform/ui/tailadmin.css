@@ -315,6 +315,7 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
   --ta-card-green: #15803d;
   --ta-card-red: #a45950;
   --ta-card-slate: #526f85;
+  --ta-action-gold: #947029;
   --ta-action: #30535e;
   --ta-action-ink: #fff;
   --ta-context: #485d66;
@@ -342,6 +343,9 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 .ta-primary:not(.ta-danger):hover, .ta-action-color:hover {
   background-color: color-mix(in srgb, var(--ta-action, #30535e) 88%, var(--ta-action-ink, #fff));
 }
+.ta-create-action { @apply bg-emerald-700 text-white hover:bg-emerald-800; }
+.ta-gold-action { background-color: var(--ta-action-gold); color: white; }
+.ta-gold-action:hover { background-color: color-mix(in srgb, var(--ta-action-gold) 88%, black); }
 .ta-lifecycle-label {
   color: var(--ta-context, #485d66);
   font-size: 0.75rem;
@@ -389,3 +393,7 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
   color: var(--ta-work-surface);
   background: var(--ta-context);
 }
+.ta-card-header .ta-comment-button { @apply border-white/50 bg-white/15 text-white; }
+.ta-card-header .ta-comment-button[data-empty] { @apply border-transparent bg-transparent text-white/85; }
+.ta-card-header .ta-comment-button:is(:hover, [aria-expanded=true]) { @apply bg-white/20 text-white; }
+.ta-card-header .ta-comment-count { @apply bg-white text-brand-700; }

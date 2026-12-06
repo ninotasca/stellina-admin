@@ -7,7 +7,7 @@ import { homeQueue, homeQueueStage, type HomeItem, type HomePointsBooking, type 
 
 const dateFormat = { month: 'short', day: 'numeric', year: 'numeric' } as const
 const cardClass = 'ta-card-accent ta-home-queue-card block w-full rounded-lg border border-gray-200 bg-white p-3 text-left focus-visible:border-brand-500'
-const queueFrameColors = { in_pipeline: '#947029', needs_invoice: 'var(--ta-card-red)', awaiting_payment: 'var(--ta-card-slate)' } as const
+const queueFrameColors = { in_pipeline: 'var(--ta-action-gold)', needs_invoice: 'var(--ta-card-red)', awaiting_payment: 'var(--ta-card-slate)' } as const
 const upcomingColor = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === 'booked')!.color
 
 function HomeCard({ record, onOpen, children }: {
