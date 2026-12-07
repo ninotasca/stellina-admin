@@ -13,26 +13,32 @@ import { QueueSearchFilterBar } from '../../platform/ui/QueueSearchFilterBar';
 import { bookingSearchText, matchesBookingLineSearch } from './booking-search';
 import { parseLocalDate } from '../../platform/ui/date';
 import { BOOKING_LIFECYCLE_STAGES, calendarDaysSince } from './booking-lifecycle';
-import { assessBooking, INVOICE_STATUS, type InvoiceStatus } from './booking-workflow';
+import { assessBooking, INVOICE_STATUS, isUpcomingInvoice, type InvoiceStatus } from './booking-workflow';
 
 const invoiceColumns = [
   ['party', 'Who owes you'], ['meeting', 'Meeting'], ['status', 'Invoice Status'], ['end', 'Meeting end date'],
   ['sent', 'Date invoiced'], ['age', 'Age'], ['amount', 'Amount'],
 ] as const;
 type InvoiceSort = typeof invoiceColumns[number][0];
+type InvoiceView = InvoiceStatus | 'upcoming';
 const lifecycleOptions = Object.entries(INVOICE_STATUS).map(([value, label]) => ({ value: value as InvoiceStatus, label }));
-const allLifecycleStages = lifecycleOptions.map(({ value }) => value);
+const invoiceViews = [...lifecycleOptions, { value: 'upcoming', label: 'Upcoming Invoices' }] satisfies { value: InvoiceView; label: string }[];
+const allInvoiceViews = invoiceViews.map(({ value }) => value);
 const defaultLifecycleStages = ['needs_invoice', 'awaiting_payment'] as const;
-const shortcutLifecycleOptions = ([...defaultLifecycleStages, 'completed'] as const).map(value => {
-  const { label, color } = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === value)!;
-  return { value, label: value === 'completed' ? 'Paid Invoices' : label, color };
-});
+const shortcutLifecycleOptions = [
+  ...([...defaultLifecycleStages, 'completed'] as const).map(value => {
+    const { label, color } = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === value)!;
+    return { value, label: value === 'completed' ? 'Paid Invoices' : label, color };
+  }),
+  { value: 'upcoming', label: 'Upcoming Invoices' },
+] as const;
 
 interface InvoiceRow {
   event: CommissionEventWithLineItems;
   line: CommissionLineItem;
   age: number | null;
   stage: InvoiceStatus;
+  upcoming: boolean;
 }
 
 const fmtDate = (value: string | null, fallback = 'Not recorded'): string => {
@@ -55,7 +61,8 @@ const InvoiceTracker: React.FC = () => {
   const [lifecycle, setLifecycle] = useState(() => (() => {
     const previous = searchParams.get('lifecycle');
     const status = previous === 'lost' ? 'cancelled' : previous === 'booked' || previous === 'coming_soon' || previous === 'in_pipeline' || previous === 'operating' ? 'not_due' : previous;
-    return new Set<InvoiceStatus>(status && Object.hasOwn(INVOICE_STATUS, status) ? [status as InvoiceStatus] : defaultLifecycleStages);
+    const view = invoiceViews.find(option => option.value === status)?.value;
+    return new Set<InvoiceView>(view ? [view] : defaultLifecycleStages);
   })());
   const [search, setSearch] = useState('');
 
@@ -80,15 +87,21 @@ const InvoiceTracker: React.FC = () => {
     const workflow = assessBooking(event, today);
     return event.line_items.map(line => {
       const stage = workflow.invoices.get(line.id)!.status;
-      return { event, line, stage, age: stage === 'awaiting_payment' ? calendarDaysSince(line.invoice_sent_date, today) : null };
+      return { event, line, stage, upcoming: isUpcomingInvoice(event, line, workflow),
+        age: stage === 'awaiting_payment' ? calendarDaysSince(line.invoice_sent_date, today) : null };
     });
   }), [events, todayStart]);
   const query = search.trim().toLowerCase();
   const candidates = useMemo(() => query ? allRows.filter(({ event, line }) =>
     matchesBookingLineSearch(query, bookingSearchText(event), line) ||
     (line.resort_hotel ?? '').toLowerCase().includes(query)) : allRows, [allRows, query]);
-  const availableStages = useMemo(() => new Set(candidates.map(({ stage }) => stage)), [candidates]);
-  const visibleRows = useMemo(() => candidates.filter(({ stage }) => lifecycle.has(stage)), [candidates, lifecycle]);
+  const availableStages = useMemo(() => {
+    const available = new Set<InvoiceView>(candidates.map(({ stage }) => stage));
+    if (candidates.some(({ upcoming }) => upcoming)) available.add('upcoming');
+    return available;
+  }, [candidates]);
+  const visibleRows = useMemo(() => candidates.filter(({ stage, upcoming }) =>
+    lifecycle.has(stage) || (upcoming && lifecycle.has('upcoming'))), [candidates, lifecycle]);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,9 +169,9 @@ const InvoiceTracker: React.FC = () => {
         </header>
         <QueueSearchFilterBar filterLabel="Invoice filters" searchLabel="Search invoices" search={search} onSearchChange={setSearch}
           label="Priority Invoices" defaults={defaultLifecycleStages} shortcuts={shortcutLifecycleOptions}
-          selected={lifecycle} onChange={setLifecycle} available={availableStages} allValues={allLifecycleStages}
-          advanced={<CollectionFilter label="Invoice Status" options={lifecycleOptions} selected={lifecycle}
-            onChange={selection => setLifecycle(selection ?? new Set(allLifecycleStages))} />} />
+          selected={lifecycle} onChange={setLifecycle} available={availableStages} allValues={allInvoiceViews}
+          advanced={<CollectionFilter label="Invoice Status" options={invoiceViews} selected={lifecycle}
+            onChange={selection => setLifecycle(selection ?? new Set(allInvoiceViews))} />} />
 
         {error && <div className="border-y border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         {noteError && <div className="border-y border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{noteError}</div>}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assessBooking, bookingActions, bookingBusinessDay, MEETING_STATUS } from '../src/features/commissions/booking-workflow.ts'
+import { assessBooking, bookingActions, bookingBusinessDay, isUpcomingInvoice, MEETING_STATUS } from '../src/features/commissions/booking-workflow.ts'
 
 const day = new Date(2026, 11, 6)
 const hotel = { id: 'hotel', line_type: 'hotel', company_name: 'Harbor', resort_hotel: 'Harbor Hotel', commission_amount: '5600', payment_status: 'paid', invoice_sent_date: '2026-12-01', paid_date: '2026-12-04' }
@@ -31,9 +31,37 @@ test('calendar uses Pacific midnight and the meeting end date remains Operating'
   assert.equal(assessBooking({ ...event, depart_date: '2026-12-06' }, day).status, 'operating')
   assert.equal(assessBooking({ ...event, arrival_date: '2026-12-10', depart_date: null }, day).startsIn, null)
 })
+test('completed meetings use meeting dates for invoice readiness even with later legacy vendor dates', () => {
+  const line = { ...hotel, resort_hotel: 'Sheraton San Diego', depart_date: '2026-12-10',
+    payment_status: 'upcoming', invoice_sent_date: null, paid_date: null }
+  const assessment = assessBooking({ ...event, line_items: [line] }, day)
+  assert.deepEqual(assessment.reasons, [])
+  assert.deepEqual(assessment.invoices.get(line.id), { status: 'needs_invoice', reasons: [] })
+  assert.deepEqual(bookingActions(assessment, [line]), ['needs_invoice'])
+})
 test('financial review preserves real records but suppresses unsafe completion', () => {
   const missingDate = assessBooking({ ...event, line_items: [{ ...hotel, paid_date: null }] }, day)
   assert.equal(missingDate.complete, null)
   assert.deepEqual(missingDate.invoices.get('hotel'), { status: 'needs_review', reasons: ['A06'] })
   assert.equal(assessBooking({ ...event, line_items: [{ ...hotel, commission_amount: '0', payment_status: 'upcoming', invoice_sent_date: null, paid_date: null }] }, day).complete, 'no_commission')
+})
+
+test('upcoming invoices include unsent obligations on Definite and Operating bookings', () => {
+  const unpaid = { ...hotel, payment_status: 'upcoming', invoice_sent_date: null, paid_date: null }
+  const future = { ...event, arrival_date: '2026-12-10', depart_date: '2026-12-12' }
+  const isUpcoming = (booking, line = unpaid) => {
+    const record = { ...booking, line_items: [line] }
+    return isUpcomingInvoice(record, line, assessBooking(record, day))
+  }
+
+  assert.equal(isUpcoming(future), true)
+  assert.equal(isUpcoming({ ...event, depart_date: '2026-12-06' }), true)
+  assert.equal(isUpcoming(event), false)
+  assert.equal(isUpcoming({ ...future, booking_status: 'tentative' }), false)
+  assert.equal(isUpcoming({ ...future, depart_date: null }), false)
+  assert.equal(isUpcoming(future, hotel), false)
+  assert.equal(isUpcoming(future, { ...unpaid, invoice_sent_date: '2026-12-05' }), false)
+  assert.equal(isUpcoming(future, { ...unpaid, payment_status: 'on_hold' }), false)
+  assert.equal(isUpcoming(future, { ...unpaid, commission_amount: '0' }), false)
+  assert.equal(isUpcoming(future, { ...unpaid, company_name: 'Hotel', resort_hotel: null, commission_amount: null, revenue: null }), false)
 })

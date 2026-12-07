@@ -12,7 +12,7 @@ import { PublicSiteSelectionForm, SiteSelectionFormBuilder, SiteSelectionList, S
 
 export function ApplicationRoutes() {
   const adminShell = (
-    <ProtectedRoute requireAdmin={true}>
+    <ProtectedRoute requireAdmin={true} renderPending={state => <AppShell pending={state} />}>
       <AppShell />
     </ProtectedRoute>
   );

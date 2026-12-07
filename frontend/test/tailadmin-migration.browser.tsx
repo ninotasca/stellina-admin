@@ -157,7 +157,8 @@ async function run() {
   await fit(1440)
   check(getComputedStyle(document.querySelector('aside')!).display !== 'none', 'Desktop sign-in should show the photograph beside the form')
   await render('/commissions/list', 'Checking your access', 'loading')
-  check(!document.querySelector('.ta-shell'), 'Protected shell must not mount while checking access')
+  check(document.querySelector('.ta-shell main')?.textContent?.includes('Checking your access') &&
+    !document.querySelector('table'), 'Show the session check in the shell and keep protected data gated')
   await render('/commissions/list', 'Access denied', 'authenticated', false)
   await render('/commissions/list', 'Sign in with Google', 'anonymous')
   const dateInDays = (days: number) => new Date(Date.UTC(year, today.getMonth(), today.getDate() + days)).toISOString().slice(0, 10)
@@ -1509,11 +1510,10 @@ async function run() {
   const financialsBounds = financials.getBoundingClientRect()
   const actionsBounds = bookingActions.getBoundingClientRect()
   const addButtonBounds = [...lineActions.querySelectorAll('button[aria-haspopup="dialog"]')].map(button => button.getBoundingClientRect())
-  const prospectStatusAction = findButton('Change Booking Status', lineActions)
-  check(prospectStatusAction && getComputedStyle(prospectStatusAction).backgroundColor === 'rgb(148, 112, 41)' &&
-    prospectStatusAction.getBoundingClientRect().top === addButtonBounds[0]?.top &&
-    prospectStatusAction.getBoundingClientRect().right < addButtonBounds[0].left,
-    'Prospect should offer a gold Change Booking Status button alongside the add actions')
+  const bookingStatusTrigger = (decision: string) => document.querySelector<HTMLButtonElement>(
+    `main header button[aria-label^="Change Booking Status. Saved decision: ${decision}"]`)
+  check(bookingStatusTrigger('Prospect') && !findButton('Change Booking Status', lineActions),
+    'Prospect should offer status changes only in its header')
   const createButtonBounds = document.querySelector('header a[href="/bookings/new"]')!.getBoundingClientRect()
   check(Math.abs(financialsBounds.left - detailsBounds.left) < 1 &&
     Math.abs(financialsBounds.width - detailsBounds.width) < 1 && financialsBounds.top >= detailsBounds.bottom &&
@@ -2034,33 +2034,33 @@ async function run() {
   check(!document.querySelector('main [aria-label="Booking details"]')?.textContent?.includes('Room counts'),
     'Room counts should be hidden when both values are missing')
   await fit(320)
-  const tentativeStatusAction = findButton('Change Booking Status')
-  check(tentativeStatusAction && getComputedStyle(tentativeStatusAction).backgroundColor === 'rgb(148, 112, 41)',
-    'Tentative should offer the same gold Change Booking Status button')
-  click('Change Booking Status')
+  const tentativeStatusAction = bookingStatusTrigger('Tentative')
+  check(tentativeStatusAction && !findButton('Change Booking Status'),
+    'Tentative should offer status changes only in its header')
+  flushSync(() => tentativeStatusAction.click())
   const actionMenuBounds = tentativeStatusAction.parentElement?.querySelector('ul')?.getBoundingClientRect()
   check(actionMenuBounds && actionMenuBounds.left >= 0 && actionMenuBounds.right <= window.innerWidth,
     'The Change Booking Status menu should fit on mobile')
   const statusOptions = [...tentativeStatusAction.parentElement!.querySelectorAll('ul button')]
-  const statusDotColors = statusOptions.map(option => option.querySelector<HTMLElement>('span[aria-hidden="true"]')?.style.backgroundColor)
-  check(statusDotColors.length === 6 && statusDotColors.every(Boolean) && new Set(statusDotColors).size === 6,
-    'Each option in Change Booking Status should have a distinct colored dot')
+  const statusDots = statusOptions.map(option => option.querySelector<HTMLElement>('span[aria-hidden="true"]'))
+  check(statusDots.length === 6 && statusDots.every(dot => dot && getComputedStyle(dot).backgroundColor === getComputedStyle(dot).color),
+    'Each option in Change Booking Status should have a matching status dot')
   const definiteStatus = statusOptions.find(button => button.textContent?.includes('Contracted / booked'))
   check(definiteStatus, 'The Change Booking Status menu should offer Definite')
   flushSync(() => definiteStatus.click())
   await tick()
-  check(newPipelineBooking.booking_status === 'definite' && findButton('Booking Status: Definite') && !findButton('Change Booking Status') &&
+  check(newPipelineBooking.booking_status === 'definite' && bookingStatusTrigger('Definite') && !findButton('Change Booking Status') &&
     document.querySelector('[role="dialog"][aria-label="Definite!"]') && document.querySelector('[aria-label="Booking details"]') &&
     !document.querySelector('main a[href$="/edit"]'),
     'Saving a Definite status should persist the change, keep the new layout, and play the celebration')
   click('Continue →')
-  click('Booking Status: Definite')
+  flushSync(() => bookingStatusTrigger('Definite')!.click())
   const prospectStatus = [...document.querySelectorAll('main button')].find(button =>
     button.textContent?.includes('Early lead, not yet committed'))
   check(prospectStatus, 'The full booking view should also offer status changes')
   flushSync(() => prospectStatus.click())
   await tick()
-  check(findButton('Booking Status: Prospect') && document.querySelector('main [aria-label="Booking details"]'),
+  check(bookingStatusTrigger('Prospect') && document.querySelector('main [aria-label="Booking details"]'),
     'Changing the status back to Prospect should keep the new booking layout')
   for (const [booking_status, label] of [['on_hold', 'On Hold'], ['cancelled', 'Cancelled'], ['lost', 'Lost']] as const) {
     newPipelineBooking = { ...newPipelineBooking, id: `historic-${booking_status}`, booking_status, meeting_name: `Historic ${label}` }

@@ -273,6 +273,49 @@ test('protected 401 emits its credential generation without clearing a newer ses
   assert.equal(globalThis.window.location.href, '/dashboard')
 })
 
+test('a protected read gets one retry with the recovered credential', async () => {
+  authenticate('older-token')
+  let recoveries = 0
+  const recover = event => event.detail.waitForRecovery(Promise.resolve().then(() => {
+    recoveries++
+    authenticate('recovered-token')
+    reply = { status: 200, data: '{"id":"fixture"}' }
+  }))
+  globalThis.window.addEventListener('unoventi:auth-rejected', recover)
+  try {
+    reply = { status: 401, data: '{}' }
+    const response = await stellinaProtectedApiClient.get('/commissions/events/fixture')
+    assert.equal(recoveries, 1)
+    assert.deepEqual(calls.map(call => call.headers.get('Authorization')), ['Bearer older-token', 'Bearer recovered-token'])
+    assert.deepEqual(response.data, { id: 'fixture' })
+    assert.equal(globalThis.window.location.href, '/dashboard')
+    reply = { status: 401, data: '{}' }
+    await assert.rejects(stellinaProtectedApiClient.post('/commissions/events', {}))
+    assert.equal(calls.filter(call => call.method === 'post').length, 1)
+  } finally {
+    globalThis.window.removeEventListener('unoventi:auth-rejected', recover)
+  }
+})
+
+test('a rejected refresh checks the current cookie before giving up', async () => {
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, init })
+    return requests.length === 1
+      ? new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } })
+      : new Response('{"restored":true}', { headers: { 'content-type': 'application/json' } })
+  }
+  try {
+    assert.deepEqual(await authBackend.refresh('csrf'), { restored: true })
+    assert.deepEqual(requests.map(({ url }) => url.split('/').at(-1)), ['refresh', 'restore'])
+    assert.ok(requests.every(({ init }) => init.credentials === 'same-origin'))
+    assert.equal(new Headers(requests[1].init.headers).has('Authorization'), false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('multipart uploads preserve FormData, paths and no retry', async () => {
   reply = { status: 200, data: '{}' }
   const file = new File(['test content'], 'example.txt')

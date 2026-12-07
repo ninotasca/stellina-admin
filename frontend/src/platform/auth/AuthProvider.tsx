@@ -3,7 +3,7 @@ import { createAuthLifecycle, createBrowserAuthChannel } from '@ninotasca/web-pl
 import { authConfig } from './config'
 import { authBackend } from './api'
 import { AuthContext } from './auth-context'
-import { credentialStore } from './runtime'
+import { credentialStore, type AuthenticationRejection } from './runtime'
 import { providerProofAdapter } from './supabase'
 import type { AuthSessionContext, PublicAuthConfig, User } from '../../domain/auth'
 
@@ -12,6 +12,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     backend: authBackend, provider: providerProofAdapter, channel: createBrowserAuthChannel(), credentialStore }))
   const mountGeneration = useRef(0)
   const state = useSyncExternalStore(lifecycle.subscribe, lifecycle.snapshot, lifecycle.snapshot)
+  const recoverSession = useMemo(() => {
+    const pending = new Map<number, Promise<void>>()
+    return (generation: number) => {
+      const existing = pending.get(generation)
+      if (existing) return existing
+      const recovery = lifecycle.handleAuthenticationRejected(generation).finally(() => pending.delete(generation))
+      pending.set(generation, recovery)
+      return recovery
+    }
+  }, [lifecycle])
   useEffect(() => {
     const generation = ++mountGeneration.current
     void lifecycle.start()
@@ -19,16 +29,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { queueMicrotask(() => { if (mountGeneration.current === generation) lifecycle.destroy() }) }
   }, [lifecycle])
   useEffect(() => {
-    const rejected = (event: Event) => { const generation = (event as CustomEvent<{ generation?: unknown }>).detail?.generation; if (typeof generation === 'number') void lifecycle.handleAuthenticationRejected(generation) }
+    const rejected = (event: Event) => {
+      const detail = (event as CustomEvent<AuthenticationRejection>).detail
+      if (!Number.isInteger(detail?.generation)) return
+      const { generation, waitForRecovery } = detail
+      const recovery = recoverSession(generation)
+      waitForRecovery?.(recovery)
+    }
     window.addEventListener('unoventi:auth-rejected', rejected); return () => window.removeEventListener('unoventi:auth-rejected', rejected)
-  }, [lifecycle])
+  }, [recoverSession])
   useEffect(() => {
     if (state.status !== 'authenticated' || !state.context) return
     const credential = credentialStore.snapshot(); if (!credential.expiresAt) return
     const refreshAt = Math.min(credential.expiresAt - 30_000, Date.parse(state.context.session_expires_at), Date.parse(state.context.idle_expires_at))
-    const timer = window.setTimeout(() => void lifecycle.refreshSession(credential.generation), Math.min(2_147_483_647, Math.max(1_000, refreshAt - Date.now())))
+    const timer = window.setTimeout(() => void recoverSession(credential.generation), Math.min(2_147_483_647, Math.max(1_000, refreshAt - Date.now())))
     return () => window.clearTimeout(timer)
-  }, [lifecycle, state.context, state.status])
+  }, [recoverSession, state.context, state.status])
   const context = state.context as AuthSessionContext | null
   const user = useMemo<User | null>(() => context ? { id: context.identity.id, email: context.identity.email, full_name: context.identity.full_name,
     avatar_url: context.identity.avatar_url, is_admin: context.roles.includes('admin'), created_at: context.session_started_at, updated_at: context.session_started_at } : null, [context])

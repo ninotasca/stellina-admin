@@ -22,7 +22,7 @@ import { countPlannedLines, isPipelineLinePlaceholder } from './planned-lines';
 import { LINE_TYPE_LABEL, LINE_TYPE_ORDER } from './line-types';
 import { PAYMENT_STATUS_OPTIONS } from './payment-status';
 import { assessBooking, ATTENTION_RULES, bookingBusinessDay } from './booking-workflow';
-import { bookingLocation } from './booking-location';
+import { bookingDestination } from './booking-location';
 import { BookingDetailsCard } from './BookingDetailsCard';
 import { BookingNotesLayout, CardNotesDisclosure } from './CardNotesDisclosure';
 import { BookingStatusSelect } from './BookingStatusSelect';
@@ -151,10 +151,6 @@ const CommissionView: React.FC = () => {
     </nav>
     <BookingColumns key={event.id} event={event} editingDetails={editingIntakeId === event.id}
       bookingPointsByHotel={bookingPointsByHotel}
-      changeStatusAction={(event.booking_status === 'prospect' || event.booking_status === 'tentative') && (
-        <BookingStatusSelect value={event.booking_status} onChange={next => void changeBookingStatus(event, next)}
-          variant="action" align="start" disabled={statusSaving} />
-      )}
       heading={<>
         <header className="grid grid-cols-1 items-start gap-3 border-b border-gray-200 pb-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <h1 className="min-w-0 break-words text-3xl font-bold leading-tight sm:text-4xl">{event.meeting_name}</h1>
@@ -171,7 +167,7 @@ const CommissionView: React.FC = () => {
           start: event.arrival_date ?? '',
           end: event.depart_date ?? '',
           flexible: event.dates_flexible,
-          destinations: [bookingLocation(event)].filter(Boolean),
+          destinations: [bookingDestination(event)].filter(Boolean),
           considering: event.considerations,
           peakRooms: event.peak_rooms,
           totalRoomNights: event.total_room_nights,
@@ -265,12 +261,11 @@ function lineItemUpdatePayload(line: CommissionLineItem): CommissionLineItemCrea
   };
 }
 
-function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, changeStatusAction, onSaveEstimate, onSaveInvoiceStatus, onSavePointRecord, editingDetails, onEditDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
+function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, onSaveEstimate, onSaveInvoiceStatus, onSavePointRecord, editingDetails, onEditDetails, onCloseDetails, onSaveDetails, onSaved, onDeleted }: {
   event: CommissionEventWithLineItems;
   bookingPointsByHotel: ReadonlyMap<string | null, CommissionPoints[]>;
   heading: React.ReactNode;
   bookingDetails: React.ReactNode;
-  changeStatusAction: React.ReactNode;
   onSaveEstimate: (amount: string | null) => Promise<string | null>;
   onSaveInvoiceStatus: (line: CommissionLineItem, status: 'invoiced' | 'paid', date: string) => Promise<void>;
   onSavePointRecord: (point: CommissionPoints, values: CommissionPointsUpdate) => Promise<void>;
@@ -378,8 +373,7 @@ function BookingColumns({ event, bookingPointsByHotel, heading, bookingDetails, 
             setPointsReceipt({ point });
           }
         }} />
-        {(changeStatusAction || pending.length > 0) && <section aria-label="Booking and category actions" className="flex flex-wrap gap-2">
-          {changeStatusAction}
+        {pending.length > 0 && <section aria-label="Booking and category actions" className="flex flex-wrap gap-2">
           {pending.map(({ type, index, label, accessibleLabel }) => <PipelineLineButton key={`${type}-${index}`}
             type={type} label={label} accessibleLabel={accessibleLabel}
             onClick={() => openLine(type)} />)}

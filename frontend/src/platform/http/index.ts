@@ -1,7 +1,7 @@
 import axios, { AxiosError, type AxiosInstance, type AxiosResponse, type CreateAxiosDefaults } from 'axios';
 import { createPublicHttpClient } from '@ninotasca/web-platform/http';
 import { publicConfig } from '../config/index';
-import { credentialStore } from '../auth/runtime';
+import { credentialStore, type AuthenticationRejection } from '../auth/runtime';
 
 // Browser URLs are always same-origin, including public and shared-auth requests.
 export const STELLINA_API_URL = `${publicConfig.apiBaseUrl}/${publicConfig.manifest.api.productNamespace}`;
@@ -198,13 +198,27 @@ export function createProtectedApiClient(baseURL: typeof STELLINA_API_URL | type
     if (!config.headers.has('X-Correlation-Id')) config.headers.set('X-Correlation-Id', crypto.randomUUID());
     if (token) config.headers.set('Authorization', `Bearer ${token}`);
     return config;
-  });
-  client.interceptors.response.use(response => response, (error) => {
+  }, error => { throw error; }, { synchronous: true });
+  client.interceptors.response.use(response => response, async (error) => {
     if (axios.isAxiosError(error) && error.response?.status === 401 && typeof window !== 'undefined') {
-      const generation = Number((error.config as typeof error.config & { credentialGeneration?: number })?.credentialGeneration);
-      if (Number.isInteger(generation)) window.dispatchEvent(new CustomEvent('unoventi:auth-rejected', { detail: { generation } }));
+      const config = error.config as (typeof error.config & { credentialGeneration?: number; authRetried?: boolean });
+      const generation = config?.credentialGeneration;
+      if (config && typeof generation === 'number' && !config.authRetried && !config.signal?.aborted) {
+        let recovery: Promise<void> | undefined;
+        window.dispatchEvent(new CustomEvent<AuthenticationRejection>('unoventi:auth-rejected', {
+          detail: { generation, waitForRecovery: request => { recovery = request; } },
+        }));
+        if ((config.method === 'get' || config.method === 'head') && recovery) {
+          await recovery;
+          const credential = credentialStore.snapshot();
+          if (!config.signal?.aborted && credential.accessToken && credential.generation !== generation) {
+            config.authRetried = true;
+            return client.request(config);
+          }
+        }
+      }
     }
-    return Promise.reject(error);
+    throw error;
   });
   return client;
 }

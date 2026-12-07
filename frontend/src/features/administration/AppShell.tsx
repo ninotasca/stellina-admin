@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { BrandMark } from '../authentication'
 import { CreateBookingAction, NEW_BOOKING_PATH } from '../commissions'
@@ -55,7 +55,7 @@ const experimental = [
   ['/experimental/commission-grouping', 'Commission Grouping Lab'],
 ] as const
 
-export default function AppShell() {
+export default function AppShell({ pending }: { pending?: ReactNode }) {
   const { pathname } = useLocation()
   const [dark, setDark] = useState(storedDarkTheme)
   const [collapsed, setCollapsed] = useState(true)
@@ -154,7 +154,7 @@ export default function AppShell() {
           <AccountMenu />
         </div>
       </header>
-      <main id="main-content" tabIndex={-1} className="ta-main min-w-0"><Outlet /></main>
+      <main id="main-content" tabIndex={-1} className="ta-main min-w-0">{pending ?? <Outlet />}</main>
     </div>
   </div>
 }

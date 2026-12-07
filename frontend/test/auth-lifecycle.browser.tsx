@@ -23,9 +23,10 @@ function session(label = 'core-token') {
 }
 function fixture() {
   const f = { policy: policy as unknown, restoreResult: session(), exchangeResult: session('exchanged-token'), refreshResult: session('refreshed-token'), restoreError: null as unknown, refreshError: null as unknown,
+    restoreGate: null as Promise<void> | null, refreshGate: null as Promise<void> | null,
     restoreCount: 0, exchangeCount: 0, refreshCount: 0, logoutCount: 0, providerCallback: null as null | ((event: string, session: unknown) => void), logs: [] as unknown[],
-    async fetchPolicy() { return f.policy }, async restore() { f.restoreCount++; if (f.restoreError) throw f.restoreError; return f.restoreResult },
-    async exchange() { f.exchangeCount++; return f.exchangeResult }, async refreshSession() { f.refreshCount++; if (f.refreshError) throw f.refreshError; return f.refreshResult },
+    async fetchPolicy() { return f.policy }, async restore() { f.restoreCount++; await f.restoreGate; if (f.restoreError) throw f.restoreError; return f.restoreResult },
+    async exchange() { f.exchangeCount++; return f.exchangeResult }, async refreshSession() { f.refreshCount++; await f.refreshGate; if (f.refreshError) throw f.refreshError; return f.refreshResult },
     async logout() { f.logoutCount++ }, async magicLogin() { return { access_token: 'magic' } } }
   return f
 }
@@ -37,7 +38,10 @@ async function mount(f: ReturnType<typeof fixture>) {
   function Probe() {
     const value = useAuth(), nav = useNavigate()
     useLayoutEffect(() => { auth = value; navigate = nav }, [nav, value])
-    return <Routes><Route path="/login" element={<div id="login">Login</div>} /><Route path="*" element={<ProtectedRoute requireAdmin><div id="protected">Protected</div></ProtectedRoute>} /></Routes>
+    return <Routes><Route path="/login" element={<div id="login">Login</div>} /><Route path="*" element={
+      <ProtectedRoute requireAdmin renderPending={state => <main id="shell-pending">{state}</main>}>
+        <div id="protected">Protected</div>
+      </ProtectedRoute>} /></Routes>
   }
   flushSync(() => root.render(<StrictMode>{createElement(MemoryRouter, { initialEntries: ['/dashboard'] }, <AuthProvider><Probe /></AuthProvider>)}</StrictMode>))
   await settle()
@@ -50,7 +54,42 @@ async function run() {
   check(primaryFixture.restoreCount === 1 && primary.auth.status === 'authenticated', 'new tab did not restore exactly once')
   for (let i = 0; i < 12; i++) { primary.go(`/route-${i}`); await settle() }
   check(primaryFixture.restoreCount === 1, 'route changes repeated restore')
+  let finishRefresh!: () => void
+  primaryFixture.refreshGate = new Promise(resolve => { finishRefresh = resolve })
+  const refreshGeneration = credentialSnapshot().generation
+  const requests: Promise<void>[] = []
+  for (let i = 0; i < 2; i++) {
+    window.dispatchEvent(new CustomEvent('unoventi:auth-rejected', {
+      detail: { generation: refreshGeneration, waitForRecovery: (request: Promise<void>) => requests.push(request) },
+    }))
+  }
+  primary.go('/commissions/fixture')
+  await settle()
+  check(primaryFixture.refreshCount === 1 && requests.length === 2 && requests[0] === requests[1],
+    'concurrent rejected reads must share one cookie refresh')
+  check(document.getElementById('protected') && !document.getElementById('login'),
+    'background refresh must leave the protected route visible')
+  finishRefresh()
+  await Promise.all(requests)
+  await settle()
+  check(primary.auth.status === 'authenticated' && document.getElementById('protected'), 'cookie recovery left the booking route')
   primary.close()
+
+  clearCredential()
+  const loadingFixture = fixture()
+  let finishRestore!: () => void
+  loadingFixture.restoreGate = new Promise(resolve => { finishRestore = resolve })
+  const loading = await mount(loadingFixture)
+  loading.go('/commissions/fixture')
+  await settle()
+  check(document.getElementById('shell-pending')?.textContent?.includes('Checking your access') &&
+    !document.getElementById('login') && !document.getElementById('protected'),
+    'slow cookie restore must show inline progress and keep protected content gated')
+  finishRestore()
+  await settle()
+  check(loading.auth.status === 'authenticated' && document.getElementById('protected') &&
+    !document.getElementById('login'), 'valid cookie must open the booking without showing sign-in')
+  loading.close()
 
   clearCredential(); const callbackFixture = fixture(); callbackFixture.restoreError = failure(401, 'no cookie')
   const callback = await mount(callbackFixture)
@@ -68,8 +107,9 @@ async function run() {
 
   clearCredential(); const forbiddenFixture = fixture(); const forbidden = await mount(forbiddenFixture)
   forbiddenFixture.refreshError = failure(403, 'forbidden')
+  forbiddenFixture.restoreError = failure(403, 'forbidden')
   window.dispatchEvent(new CustomEvent('unoventi:auth-rejected', { detail: { generation: credentialSnapshot().generation } })); await settle()
-  check(forbidden.auth.status === 'forbidden' && credentialSnapshot().accessToken !== null, '403 destroyed or hid forbidden session')
+  check(forbidden.auth.status === 'forbidden' && credentialSnapshot().accessToken === null, 'A forbidden restore must clear the in-memory token')
   forbidden.close()
 
   clearCredential(); const generationFixture = fixture(); const generation = await mount(generationFixture)

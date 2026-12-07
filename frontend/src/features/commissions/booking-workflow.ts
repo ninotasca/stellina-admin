@@ -29,7 +29,6 @@ export const ATTENTION_RULES = {
   A10: 'Review the scheduled dates for this held booking.',
   A11: 'Review the remaining financial activity on this cancelled or lost booking.',
   A12: 'Verify the advance against the agreed deal terms before following up.',
-  A13: 'Verify the vendor dates against the meeting dates.',
   A16: 'Verify the financial activity recorded against zero commission.',
 } as const
 export type AttentionRule = keyof typeof ATTENTION_RULES
@@ -116,8 +115,6 @@ export function assessBooking(event: CommissionEventWithLineItems, today = booki
       (sent !== null && sent < 0) || (paid !== null && (paid < 0 || sent === null || paid > sent))) lineReasons.push('A08')
     if (pipeline && hasFacts) lineReasons.push('A12')
     if (!cancelled && hasVendor && (duplicates.get(financialKey(line)) ?? 0) > 1) lineReasons.push('A09')
-    const vendorEnd = calendarDaysSince(line.depart_date, today)
-    if (!cancelled && hasVendor && status === 'ended' && vendorEnd !== null && vendorEnd <= 0 && !hasFacts) lineReasons.push('A13')
     if (!cancelled && hasVendor && status === 'ended' && (amount === null || !Number.isFinite(amount) || amount < 0) &&
       !lineReasons.includes('A05')) lineReasons.push('A05')
 
@@ -144,6 +141,11 @@ export function assessBooking(event: CommissionEventWithLineItems, today = booki
     inPipeline: pipeline && !invalid && (start === null || start < 0),
     reasons: allReasons, meetingReasons: reasons, missingVendors, invoices, complete: settled ? hasPayments ? 'paid' : 'no_commission' : null,
   }
+}
+
+export function isUpcomingInvoice(event: CommissionEventWithLineItems, line: CommissionLineItem, assessment: BookingResult) {
+  return (assessment.startsIn !== null || assessment.status === 'operating') &&
+    assessment.invoices.get(line.id)?.status === 'not_due' && namedVendor(event, line)
 }
 
 export function bookingActions(assessment: BookingResult, lines: readonly CommissionLineItem[]): WorkAction[] {

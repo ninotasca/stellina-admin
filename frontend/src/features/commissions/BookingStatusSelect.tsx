@@ -50,7 +50,7 @@ export function BookingStatusLabel({ value, displayLabel, meetingStatus }: {
 export function BookingStatusSelect({ value, onChange, variant = 'field', align = 'end', disabled = false, trailingAction, previewStatusColors = false, meetingStatus }: {
   value: BookingStatus;
   onChange: (value: BookingStatus) => void;
-  variant?: 'field' | 'badge' | 'action';
+  variant?: 'field' | 'badge';
   align?: 'start' | 'end';
   disabled?: boolean;
   trailingAction?: ReactNode;
@@ -58,7 +58,6 @@ export function BookingStatusSelect({ value, onChange, variant = 'field', align 
   meetingStatus?: MeetingStatus;
 }) {
   const isBadge = variant === 'badge';
-  const isAction = variant === 'action';
   const isMeetingBadge = isBadge && meetingStatus !== undefined;
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -88,23 +87,21 @@ export function BookingStatusSelect({ value, onChange, variant = 'field', align 
       <button
         type="button"
         ref={triggerRef}
-        aria-label={isAction ? undefined : `Change Booking Status. Saved decision: ${current.label}${hasDerivedStatus ? `. Meeting status: ${displayLabel}` : ''}`}
+        aria-label={`Change Booking Status. Saved decision: ${current.label}${hasDerivedStatus ? `. Meeting status: ${displayLabel}` : ''}`}
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        className={isAction
-          ? 'ta-gold-action inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold shadow-sm transition-colors disabled:opacity-60'
-          : isMeetingBadge
+        className={isMeetingBadge
           ? `inline-flex min-h-12 items-center gap-2 rounded-full border px-4 py-2 text-lg font-bold shadow-sm hover:brightness-95 dark:hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 dark:focus-visible:outline-white disabled:opacity-60 sm:px-5 ${meetingBadgeTone(meetingStatus)}`
           : isBadge
           ? `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${previewStatusColors ? badgeTones[value] : 'border-gray-300 bg-white text-gray-700'}`
           : 'w-full max-w-xs flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-md bg-white hover:bg-gray-50 text-sm'}
       >
-        {isAction ? 'Change Booking Status' : <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2">
           {isMeetingBadge && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-current" />}
           {!isMeetingBadge && previewStatusColors && <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: current.color }} />}
           <span className={isBadge ? 'whitespace-nowrap' : 'font-medium text-gray-900'}>{displayLabel}</span>
-        </span>}
+        </span>
         <svg aria-hidden="true" className={variant === 'field' ? 'size-4 text-gray-500' : isMeetingBadge ? 'size-5' : 'size-3.5'} fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
@@ -125,7 +122,7 @@ export function BookingStatusSelect({ value, onChange, variant = 'field', align 
                 onClick={() => { setOpen(false); triggerRef.current?.focus(); onChange(opt.value); }}
                 className={`w-full flex items-start gap-2 px-3 py-2 text-left hover:bg-gray-50 ${value === opt.value ? 'bg-gray-50' : ''}`}
               >
-                {isMeetingBadge || isAction
+                {isMeetingBadge
                   ? <span aria-hidden="true" className={`mt-1.5 size-2.5 shrink-0 rounded-full bg-current ${meetingBadgeTones[opt.value].ink}`} />
                   : previewStatusColors && <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ background: opt.color }} />}
                 <span className="flex-1">
