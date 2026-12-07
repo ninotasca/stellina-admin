@@ -10,7 +10,8 @@ const dateFormat = { month: 'short', day: 'numeric', year: 'numeric' } as const
 const cardClass = 'ta-card-accent ta-home-queue-card block w-full rounded-lg border border-gray-200 bg-white p-3 text-left focus-visible:border-brand-500'
 const queueFrameColors = { in_pipeline: 'var(--ta-action-gold)', needs_invoice: 'var(--ta-needs-invoice)', awaiting_payment: 'var(--ta-awaiting-payment)' } as const
 const upcomingColor = BOOKING_LIFECYCLE_STAGES.find(stage => stage.key === 'booked')!.color
-const workQueueIcons = { needs_invoice: WARNING_ICON_PATH, awaiting_payment: HOURGLASS_ICON_PATH, outstanding: HOURGLASS_ICON_PATH } as const
+const workQueueIcons = { needs_invoice: WARNING_ICON_PATH, awaiting_payment: HOURGLASS_ICON_PATH,
+  outstanding: HOURGLASS_ICON_PATH, needs_review: WARNING_ICON_PATH } as const
 
 function HomeCard({ record, onOpen, children }: {
   record: { eventId?: string }; onOpen?: () => void; children: ReactNode
@@ -119,8 +120,8 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
   inspect?: (item: HomeItem) => void; bookingSearch?: ReactNode
 }) {
   const pipeline = items.filter(item => item.queue === 'in_pipeline')
-  const attention = ['needs_invoice', 'awaiting_payment'] as const
-  const invoiceQueues = attention.map(queue => ({ queue, rows: items.filter(item => item.queue === queue) }))
+  const needsAttention = items.filter(item => item.queue === 'needs_review')
+  const invoiceQueues = (['needs_invoice', 'awaiting_payment'] as const).map(queue => ({ queue, rows: items.filter(item => item.queue === queue) }))
     .filter(({ rows }) => rows.length > 0)
 
   return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -153,6 +154,15 @@ export default function HomeBoard({ items, upcoming, outstandingPoints = [], ins
           <OutstandingPointsCard booking={booking} />
         </li>)}</ul>
       </QueueSection>}
+      <QueueSection title={homeQueueStage('needs_review').label} color="var(--ta-needs-review)" workQueue="needs_review"
+        href={homeQueue.needs_review.href} linkLabel="See all Bookings">
+        {needsAttention.length ? <ul className="space-y-2">{needsAttention.map(item => <li key={item.id}>
+          <HomeCard record={item} onOpen={() => inspect?.(item)}>
+            <BookingCardDetails item={item} />
+            {item.attentionReasons?.map(reason => <span key={reason} className="mt-1 block text-xs text-gray-700">{reason}</span>)}
+          </HomeCard>
+        </li>)}</ul> : <p className="text-sm text-gray-600">{homeQueue.needs_review.empty}</p>}
+      </QueueSection>
     </div>
   </div>
 }

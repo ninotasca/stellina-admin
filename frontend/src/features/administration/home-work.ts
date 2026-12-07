@@ -1,16 +1,17 @@
 import {
-  BOOKING_LIFECYCLE_STAGES, assessBooking, bookingLocation, invoiceParty,
+  ATTENTION_RULES, BOOKING_LIFECYCLE_STAGES, assessBooking, bookingLocation, invoiceParty,
   outstandingBookingPoints, type CommissionEventWithLineItems, type OutstandingPointsEntry,
 } from '../commissions'
 import { dateOrder } from '../../platform/ui/TailAdmin'
 
-export type HomeQueue = 'needs_invoice' | 'awaiting_payment' | 'in_pipeline'
 export const HOME_QUEUES = ['needs_invoice', 'awaiting_payment', 'in_pipeline'] as const
+export type HomeQueue = typeof HOME_QUEUES[number] | 'needs_review'
 
 export const homeQueue = {
   needs_invoice: { action: 'Review invoice', empty: 'No invoices to send.', href: '/invoices?lifecycle=needs_invoice' },
   awaiting_payment: { action: 'Review payment', empty: 'No payments to follow up.', href: '/invoices?lifecycle=awaiting_payment' },
   in_pipeline: { action: 'Open booking', empty: 'No future pipeline bookings.', href: '/commissions/list?lifecycle=in_pipeline' },
+  needs_review: { action: 'Review booking', empty: 'No bookings need attention.', href: '/commissions/list?lifecycle=needs_review' },
 }
 
 export function homeQueueStage(queue: HomeQueue) {
@@ -31,6 +32,7 @@ export type HomeItem = {
   client?: string
   meetingEndDate?: string | null
   invoiceDate?: string | null
+  attentionReasons?: string[]
 }
 
 export type UpcomingHomeBooking = Pick<HomeItem, 'title' | 'context' | 'location' | 'date'> & { eventId: string }
@@ -59,6 +61,10 @@ export function homeWork(events: CommissionEventWithLineItems[], today: Date): H
   for (const event of events) {
     const common = { eventId: event.id, title: event.meeting_name, location: bookingLocation(event) }
     const workflow = assessBooking(event, today)
+    if (workflow.reasons.length) {
+      items.push({ ...common, id: `needs_review:${event.id}`, queue: 'needs_review', date: event.arrival_date,
+        context: event.client_company_name || '', attentionReasons: workflow.reasons.map(rule => ATTENTION_RULES[rule]) })
+    }
     if (workflow.inPipeline) {
       items.push({
         ...common, id: event.id, queue: 'in_pipeline', date: event.arrival_date,

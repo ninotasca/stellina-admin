@@ -22,5 +22,5 @@ export { default as PipelineBookingDesignLab } from './PipelineBookingDesignLab'
 export { BookingQuickSearch } from './BookingQuickSearch'
 export { BookingLifecycleLabel } from './BookingLifecycleLabel'
 
-export { assessBooking } from './booking-workflow'
+export { assessBooking, ATTENTION_RULES } from './booking-workflow'
 export { useBookingBusinessDay } from './useBookingBusinessDay'
