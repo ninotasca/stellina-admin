@@ -48,6 +48,7 @@ const experimental = [
   ['/site-selection', 'Site Selection'],
   ['/experimental/booking-designs', 'Booking Design Lab'],
   ['/experimental/commission-grouping', 'Commission Grouping Lab'],
+  ['/experimental/sandbox', 'Sandbox'],
 ] as const
 
 export default function AppShell() {
