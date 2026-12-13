@@ -485,9 +485,9 @@ async function run() {
   await fit(1440)
   check(bookingsCreateLink.innerText.trim() === 'Create New Booking' &&
     getComputedStyle(bookingsCreateLink).backgroundColor === 'rgb(4, 120, 87)' &&
-    bookingsCreateLink.querySelector('span[aria-hidden="true"] svg')?.checkVisibility() &&
+    bookingsCreateLink.querySelector('svg[aria-hidden="true"] path[d="M12 5v14M5 12h14"]')?.checkVisibility() &&
     bookingsCreateLink.nextElementSibling?.classList.contains('ta-theme-toggle') &&
-    bookingsCreateLink.getBoundingClientRect().height === 40 &&
+    bookingsCreateLink.getBoundingClientRect().height === 44 &&
     !document.querySelector('main a[href="/bookings/new"]'),
     'The green booking action must live directly before the theme switch with no duplicate in Bookings')
   check(document.querySelectorAll('table').length === 1 && document.querySelectorAll('button').length > 0, 'The Bookings table did not render')
@@ -1533,10 +1533,10 @@ async function run() {
     Math.abs(financialsBounds.width - detailsBounds.width) < 1 && financialsBounds.top >= detailsBounds.bottom &&
     actionsBounds.left > detailsBounds.right && Math.abs(actionsBounds.top - detailsBounds.top) < 2,
     'Commission belongs below Booking Details and actions belong on the right')
-  check(addButtonBounds.length === 2 && addButtonBounds.every(bounds => bounds.height === createButtonBounds.height &&
+  check(addButtonBounds.length === 2 && addButtonBounds.every(bounds => bounds.height === 40 &&
     Math.abs(bounds.width - createButtonBounds.width) < 32 && bounds.left >= actionsBounds.left && bounds.right <= actionsBounds.right) &&
     addButtonBounds[0].top === addButtonBounds[1].top && addButtonBounds[0].right < addButtonBounds[1].left,
-    'Add buttons should match the compact Create New Booking action and fit side by side')
+    'Add buttons should retain their 40px height, compact width and side-by-side layout')
   await fit(Number(bookingViewport))
   for (const [type, label] of [['hotel', 'Hotel'], ['air', 'Air']] as const) {
     const lineBadge = document.querySelector(`[aria-label="Booking details"] [data-line-type="${type}"]`)

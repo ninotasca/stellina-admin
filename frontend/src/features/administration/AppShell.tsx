@@ -134,8 +134,8 @@ export default function AppShell({ pending }: { pending?: ReactNode }) {
       <div className="flex h-full flex-col bg-white px-5">{renderNav(true, true)}</div>
     </dialog>
     <div className={`min-w-0 transition-[margin] ${expanded ? 'xl:ml-[290px]' : 'xl:ml-[90px]'}`}>
-      <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-2 border-b border-gray-200 bg-white/95 px-3 backdrop-blur sm:gap-3 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-2 border-b border-gray-200 bg-white/95 px-3 backdrop-blur max-[374px]:gap-0 max-[374px]:px-0.5 sm:gap-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3 max-[374px]:gap-0">
           <button type="button" ref={mobileTrigger} className="ta-icon-button ta-mobile-trigger" aria-label="Open navigation"
             onClick={event => {
               event.currentTarget.focus()
@@ -143,11 +143,11 @@ export default function AppShell({ pending }: { pending?: ReactNode }) {
             }}><Icon name="menu" /></button>
           <button type="button" className="ta-icon-button ta-desktop-trigger" aria-label={collapsed ? 'Pin expanded navigation' : 'Collapse navigation'}
             aria-pressed={!collapsed} onClick={() => { setCollapsed(value => !value); setHovered(false) }}><Icon name="menu" /></button>
-          <Link to="/dashboard" className="ta-wordmark" aria-label="Stellina Connections home">
+          <Link to="/dashboard" className="ta-wordmark shrink-0" aria-label="Stellina Connections home">
             <img src="/brand/stellina-logo-white.png" alt="" />
           </Link>
         </div>
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-2 max-[374px]:gap-0 sm:gap-3">
           <CreateBookingAction />
           <button type="button" className="ta-theme-toggle" onClick={() => setDark(value => !value)}
             aria-label={dark ? 'Use light theme' : 'Use dark theme'}><ThemeIcon dark={dark} /></button>

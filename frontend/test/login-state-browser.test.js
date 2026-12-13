@@ -56,6 +56,9 @@ test('TailAdmin routes preserve desktop and mobile booking and CRM workflows', {
 test('Stellina color standards preview supports every concept in both themes', { timeout: 90000 }, () =>
   renderBrowser('test/color-standards-lab.browser.tsx', 'PASS: eleven color standards, both themes, four screens, responsive contrast and preview actions', true))
 
+test('shared header booking action preserves responsive labels, focus and navigation', { timeout: 90000 }, () =>
+  renderBrowser('test/create-booking-action.browser.tsx', 'PASS: booking labels, height, themes, layout, focus, routes and navigation', true))
+
 test('IAM-IDN-003: Google sign-in clears a prior local provider session before OAuth', async () => {
   const source = await import('node:fs/promises').then(({ readFile }) => readFile(join(frontend, 'src/features/authentication/Login.tsx'), 'utf8'))
   const clearIndex = source.indexOf("signOut({ scope: 'local' })")
