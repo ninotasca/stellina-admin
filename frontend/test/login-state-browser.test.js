@@ -26,14 +26,14 @@ async function renderBrowser(entry, expected, responsive = false) {
   const directory = await mkdtemp(join(tmpdir(), 'stellina-login-state-'))
   try {
     const page = join(directory, 'index.html')
-    const document = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="root"></div><pre id="result">pending</pre><script>${bundle.code.replaceAll('</script', '<\\/script')}</script></body></html>`
+    const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="root"></div><pre id="result">pending</pre><script>${bundle.code.replaceAll('</script', '<\\/script')}</script></body></html>`
     const frameDocument = document.replace('<body><div id="root"></div><pre id="result">pending</pre>', `<body><div id="root"></div><pre id="result">pending</pre><script>
       const result = window.document.getElementById('result');
       new MutationObserver(() => parent.postMessage(result.textContent, '*')).observe(result, {childList: true});
       window.addEventListener('error', event => { result.textContent = 'FAIL: ' + event.message });
       window.addEventListener('unhandledrejection', event => { result.textContent = 'FAIL: ' + event.reason });
     </script>`)
-    const frameHost = `<!doctype html><pre id="result">pending</pre><iframe title="Responsive browser fixture" width="1440" height="850" style="border:0"></iframe><script>
+    const frameHost = `<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><iframe title="Responsive browser fixture" width="1440" height="850" style="border:0"></iframe><script>
       const frame = window.document.querySelector('iframe');
       window.addEventListener('message', event => {
         if (event.source === frame.contentWindow) window.document.getElementById('result').textContent = event.data;
