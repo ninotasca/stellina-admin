@@ -1009,8 +1009,9 @@ async function run() {
     findButton('Undetermined hotel')?.closest('tr')?.querySelector('[data-label="Number of Points"]')?.textContent === 'To be determined' &&
     !findButton('Unavailable hotel'),
     'The tracker should use the hotel flag and points status and omit hotels with no points available')
-  check(negotiatingHotel?.textContent?.includes('Save points to add comments.') &&
-    !negotiatingHotel.querySelector('[aria-haspopup="dialog"]'), 'Unsaved points must never open a booking or hotel thread')
+  const negotiatingComments = findButton('Points comments for Negotiating property', negotiatingHotel)
+  check(negotiatingComments?.getAttribute('aria-haspopup') === 'dialog' && !negotiatingComments.querySelector('.ta-comment-count'),
+    'Unknown points must show the regular comments button without a zero badge')
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
   const statusFor = (booking: string) => [...document.querySelectorAll('tbody tr')]
     .find(row => findButton(booking, row))?.querySelector('[data-label="Status"] [data-pill]')?.textContent
@@ -1618,7 +1619,7 @@ async function run() {
   const pointsEdit = findButton('Edit booking points', pointsSummary)
   check(pointsTotal?.textContent === '12,000' && commissionTotal &&
     getComputedStyle(pointsTotal).fontSize === getComputedStyle(commissionTotal).fontSize &&
-    pointsEdit?.parentElement?.tagName === 'HEADER' && pointsEdit.querySelector('svg'),
+    pointsEdit?.closest('header') === pointsSummary.querySelector('header') && pointsEdit.querySelector('svg'),
     'The Points total and the pencil Edit button should match the Commission card hierarchy')
   check(pointsHotelHeading?.textContent === 'Fixture Hotel' && commissionHotelHeading &&
     getComputedStyle(pointsHotelHeading).fontSize === getComputedStyle(commissionHotelHeading).fontSize,
@@ -1802,8 +1803,11 @@ async function run() {
   check(primaryHotelPoints.querySelector('[aria-label="Available points"]')?.textContent?.includes('12,000') &&
     secondHotelPoints.querySelector('[aria-label="Available points"]')?.textContent?.includes('StatusIn negotiations'),
     'Each hotel should display its own points status and amount')
-  check(!findButton('Points notes for Renamed Hotel', hotelCards[0]) &&
-    pointsSummary.querySelector('[aria-label^="Points comments for"]'), 'Points should have their own record comment control')
+  const pointsComments = pointsSummary.querySelector('header .ta-comment-button')
+  check(!findButton('Points notes for Renamed Hotel', hotelCards[0]) && pointsComments &&
+    pointsComments.previousElementSibling === findButton('Edit booking points', pointsSummary) &&
+    pointsComments.getBoundingClientRect().width === hotelNotesButton.getBoundingClientRect().width,
+    'The Points header should use the category comment button immediately after Edit')
   await fit(1440)
   hotelNotesButton.scrollIntoView({ block: 'center' })
   await tick()

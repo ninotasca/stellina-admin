@@ -126,8 +126,12 @@ export const commissionApi = {
     const res = await apiClient.get('/commissions/points', { params: testBookingParams() });
     return res.data;
   },
-  listEventPoints: async (eventId: string): Promise<CommissionPoints[]> => {
-    const res = await apiClient.get(`/commissions/events/${eventId}/points`);
+  listEventPoints: async (eventId: string, signal?: AbortSignal): Promise<CommissionPoints[]> => {
+    const res = await apiClient.get(`/commissions/events/${eventId}/points`, { signal });
+    return res.data;
+  },
+  ensureHotelPoints: async (eventId: string, lineId: string, signal?: AbortSignal): Promise<CommissionPoints> => {
+    const res = await apiClient.post(`/commissions/events/${eventId}/hotel-lines/${lineId}/points`, null, { signal });
     return res.data;
   },
   addPoint: async (eventId: string, payload: CommissionPointsCreate): Promise<CommissionPoints> => {

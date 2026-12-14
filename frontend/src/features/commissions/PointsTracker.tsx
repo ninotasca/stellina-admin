@@ -172,7 +172,13 @@ const PointsTracker: React.FC = () => {
                       <td role="cell" data-label="Hotel Flag" className="px-3 py-2 text-gray-700">{r.hotel_flag || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{pointsAmountLabel(r)}</td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
-                        <PointsRecordComments onCommentsChanged={commentCounts.refetch} savedCount={r.point_record_id ? commentCounts.data?.[r.point_record_id] : undefined} pointId={r.point_record_id} title={r.hotel_property || r.event_meeting_name} details={r.event_meeting_name} />
+                        <PointsRecordComments savedCount={r.point_record_id ? commentCounts.data?.[r.point_record_id] : undefined}
+                          pointId={r.point_record_id} title={r.hotel_property || r.event_meeting_name} details={r.event_meeting_name}
+                          hotel={r.hotel_line_item_id ? { eventId: r.event_id, lineId: r.hotel_line_item_id } : undefined}
+                          onCommentsChanged={pointId => {
+                            if (!r.point_record_id) setRows(previous => previous.map(row => row.id === r.id ? { ...row, point_record_id: pointId } : row))
+                            commentCounts.refetch()
+                          }} />
                       </td>
                     </tr>
                   ))}

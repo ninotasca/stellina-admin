@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
-import { CommentIcon } from './CommentIcon'
+import { CardCommentButton } from './CommentIcon'
 
 interface CardNotes {
   label: string
@@ -52,17 +52,12 @@ export function CardNotesDisclosure({ notes, children }: {
     trigger.current?.focus({ preventScroll: true })
   }
 
-  const button = <button type="button"
-    ref={trigger}
-    className="ta-comment-button relative inline-grid h-12 w-12 shrink-0 place-items-center rounded-lg border"
-    data-empty={hasNotes ? undefined : true}
+  const button = <CardCommentButton ref={trigger} count={notes.count}
     aria-label={hasNotes ? `${notes.label} (${notes.count})` : notes.label}
     title={notes.label} aria-expanded={open} aria-controls={notesId} onClick={() => {
       if (open) close()
       else setActiveThread?.(notesId)
-    }}>
-    <CommentIcon count={notes.count} />
-  </button>
+    }} />
   const panel = <section className="ta-card-notes" id={notesId} aria-labelledby={titleId} hidden={!open}
     onKeyDown={event => {
       if (event.key === 'Escape' && !event.defaultPrevented) {

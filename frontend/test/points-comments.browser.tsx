@@ -25,7 +25,9 @@ const rows = [point, second, { ...point, id: 'point-c', event_id: 'booking-c' }]
   event_meeting_name: p.event_id, hotel_property: 'Same hotel', hotel_flag: 'Marriott', hotel_points_status: 'contracted_known',
   event_arrival_date: '2000-01-01', event_depart_date: '2000-01-02',
 })) as CommissionPointsRow[]
-rows.push({ ...rows[0], id: 'hotel:unsaved', point_record_id: null, event_meeting_name: 'Unsaved booking' })
+const unknownPoint = { ...point, id: 'point-unknown', event_id: 'booking-unknown', hotel_line_item_id: 'hotel-unknown', points: null }
+rows.push({ ...rows[0], ...unknownPoint, id: 'hotel:unsaved', point_record_id: null, hotel_property: 'Unknown amount hotel',
+  event_meeting_name: 'Unknown amount booking', hotel_points_status: 'undetermined' })
 const threads = new Map<string, PointsComment[]>([['point-a', [{ id: 'history-a', point_record_id: 'point-a', body: '<script>plain text</script>',
   author_id: null, author_name: 'Fixture', created_at: point.created_at }]]])
 const reads: string[] = [], submissions: string[] = []
@@ -33,7 +35,17 @@ const facts = JSON.stringify(event)
 let loseResponse = true
 let pageReads = false
 let rejectBonusRead = true
+let ensuredUnknownPoint = false
 commissionApi.listAllPoints = async () => rows
+commissionApi.listEventPoints = async id => {
+  check(id === unknownPoint.event_id, 'Unsaved thread must look only at its own booking')
+  return ensuredUnknownPoint ? [unknownPoint] : []
+}
+commissionApi.ensureHotelPoints = async (eventId, lineId) => {
+  check(eventId === unknownPoint.event_id && lineId === unknownPoint.hotel_line_item_id, 'First comment must resolve its own hotel line')
+  ensuredUnknownPoint = true
+  return unknownPoint
+}
 commissionApi.pointsCommentCounts = async ids => Object.fromEntries(ids.map(id => [id, threads.get(id)?.length ?? 0]))
 commissionApi.listPointsComments = async (id, _signal, before) => {
   reads.push(id)
@@ -65,20 +77,31 @@ function render(tracker = false) {
 }
 function button(label: string) { return document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) }
 function click(element: HTMLButtonElement | null | undefined) { check(element, 'Missing comment control'); flushSync(() => element.click()) }
+function selectRecord(id: string) {
+  const selector = document.querySelector<HTMLSelectElement>('dialog select')
+  check(selector, 'Multiple points records need a selector')
+  flushSync(() => {
+    selector.value = id
+    selector.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
 async function run() {
   render()
-  await until(() => button('Points comments for Same hotel (1)'))
-  const emptyTrigger = button('Points comments for Bonus points (0)')
-  check(emptyTrigger?.querySelector('svg') && !emptyTrigger.querySelector('.ta-comment-count'), 'Empty record needs a bubble without a badge')
-  emptyTrigger.focus()
-  click(emptyTrigger)
+  await until(() => button('Points comments (1)'))
+  const headerTrigger = button('Points comments (1)')
+  check(headerTrigger?.previousElementSibling === button('Edit booking points') && headerTrigger?.closest('header') &&
+    headerTrigger.classList.contains('h-12') && headerTrigger.classList.contains('w-12'), 'Points header needs the category comment button immediately after Edit')
+  check(document.querySelectorAll('[aria-label="Points summary"] .ta-comment-button').length === 1, 'Only one comment bubble belongs in the Points card')
+  headerTrigger.focus()
+  click(headerTrigger)
+  selectRecord('point-b')
   await until(() => document.querySelector('dialog [role="alert"]'))
   check(!document.querySelector('dialog textarea'), 'Read failure must not look like an empty thread')
   click([...document.querySelectorAll<HTMLButtonElement>('dialog button')].find(b => b.textContent === 'Try again'))
   await until(() => document.querySelector('dialog textarea'))
   click(button('Close notes'))
-  check(document.activeElement === emptyTrigger, 'Closing the drawer must restore focus to the bubble')
-  const savedTrigger = button('Points comments for Same hotel (1)')
+  check(document.activeElement === headerTrigger, 'Closing the drawer must restore focus to the bubble')
+  const savedTrigger = button('Points comments (1)')
   check(savedTrigger?.querySelector('.ta-comment-count')?.textContent === '1', 'Saved thread needs its saved count')
   check(!document.querySelector('[aria-label="Points summary"]')?.textContent?.includes('plain text'), 'Comment bodies must stay in the drawer')
   click(savedTrigger)
@@ -103,7 +126,7 @@ async function run() {
   // The composer survives replacement of its page resource, including the
   // intervening loading state. Neither navigation nor reads may save a draft.
   pageReads = true
-  click(button('Points comments for Same hotel (2)'))
+  click(button('Points comments (2)'))
   await until(() => document.querySelector('dialog textarea'))
   const pagingDraft = 'Unsent while reading earlier comments'
   const composer = document.querySelector('dialog textarea')!
@@ -122,8 +145,22 @@ async function run() {
   pageReads = false
   render(true)
   await until(() => button('Points comments for Same hotel (2)'))
-  check(document.querySelector('tbody')?.textContent?.includes('Save points to add comments.'), 'Unsaved rows need a save-first hint')
-  check(reads.every(id => ['point-a', 'point-b', 'point-c'].includes(id)), 'No booking, hotel or unsaved fallback request is allowed')
+  const unknownTrigger = button('Points comments for Unknown amount hotel')
+  check(unknownTrigger?.querySelector('svg') && !unknownTrigger.querySelector('.ta-comment-count'), 'Unknown points must show the usual empty bubble')
+  click(unknownTrigger)
+  await until(() => document.querySelector('dialog textarea'))
+  check(!ensuredUnknownPoint, 'Opening a thread must not create a points record')
+  const unknownComposer = document.querySelector('dialog textarea')!
+  flushSync(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(unknownComposer, 'Confirm points later')
+    unknownComposer.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  click([...document.querySelectorAll<HTMLButtonElement>('dialog button')].find(b => b.textContent === 'Add note'))
+  await until(() => document.querySelector('dialog article')?.textContent?.includes('Confirm points later'))
+  check(ensuredUnknownPoint && unknownPoint.points === null && threads.get(unknownPoint.id)?.length === 1, 'Unknown points must support a comment without entering an amount')
+  click(button('Close notes'))
+  await until(() => button('Points comments for Unknown amount hotel (1)'))
+  check(reads.every(id => ['point-a', 'point-b', 'point-c', unknownPoint.id].includes(id)), 'Comments must read only canonical points threads')
   check(button('Points comments for Same hotel (0)'), 'Other saved records must keep independent counts')
   click(button('Points comments for Same hotel (2)'))
   await until(() => document.querySelector('dialog')?.textContent?.includes('Second line'))
@@ -154,8 +191,8 @@ async function run() {
   await until(() => button('Points comments for Same hotel (3)'))
   check(reads.length === threadReads, 'Restoring a filtered row must retain authoritative counts without opening its thread')
   render()
-  await until(() => button('Points comments for Same hotel (3)'))
-  click(button('Points comments for Same hotel (3)'))
+  await until(() => button('Points comments (3)'))
+  click(button('Points comments (3)'))
   await until(() => document.querySelector('dialog textarea'))
   const departingComposer = document.querySelector('dialog textarea')!
   flushSync(() => {
@@ -182,7 +219,7 @@ async function run() {
     check(submissions.length === submittedBeforeSwitch && !document.querySelector('dialog'), 'Actor change must cancel the previous composer submission')
     auth.isAuthenticated = false
     render()
-    check(!button('Points comments for Same hotel (3)'), 'Unknown admission must hide comment actions')
+    check(!button('Points comments (3)'), 'Unknown admission must hide comment actions')
   } finally { release(); crypto.subtle.digest = digest }
   document.getElementById('result')!.textContent = 'PASS: canonical records; isolation; saved counts; multiline; safe text; retry; unsaved rows; reload; business facts'
 }
