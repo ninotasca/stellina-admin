@@ -5,5 +5,8 @@
       "repository": "unoventi-api",
       "path": "tests/contracts/private-response-cache-v1.json"
     }
+  },
+  "environment_repositories": {
+    "UNOVENTI_API_REPOSITORY": "unoventi-api"
   }
 }
