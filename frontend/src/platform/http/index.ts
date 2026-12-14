@@ -59,6 +59,36 @@ function attachmentFailure(detail: unknown): AttachmentFailure | null {
   return { code, message: candidate.message, correlation_id: candidate.correlation_id };
 }
 
+const INVOICE_MESSAGES: Record<string, string> = {
+  'invoice_sent_date:required': 'Enter the actual Invoice Sent date.',
+  'invoice_sent_date:not_applicable': 'Clear the invoice sent date or choose a status that reflects a sent invoice.',
+  'paid_date:required': 'Enter the actual Payment Received Date.',
+  'paid_date:not_applicable': 'Clear the payment date or change the status back to Paid.',
+  'invoice_sent_date:future': 'Use an actual date, not a future date.',
+  'paid_date:future': 'Use an actual date, not a future date.',
+  'paid_date:ordering': 'Payment must be on or after the invoice date.',
+};
+export type InvoiceFieldErrors = { invoice?: string; payment?: string };
+function invoiceFailure(detail: unknown): { message: string; fields: InvoiceFieldErrors } | null {
+  if (!detail || typeof detail !== 'object') return null;
+  const body = detail as { code?: unknown; field_errors?: unknown };
+  if (body.code === 'invoice_correction_conflict') return {
+    message: 'This vendor changed. Reopen the category and review its dates before saving.', fields: {},
+  };
+  if (body.code !== 'invoice_correction_invalid' || !Array.isArray(body.field_errors)) return null;
+  const fields: InvoiceFieldErrors = {};
+  for (const item of body.field_errors.slice(0, 2)) {
+    if (!item || typeof item !== 'object') continue;
+    const { field, code } = item;
+    const message = INVOICE_MESSAGES[`${field}:${code}`];
+    if (message && (field === 'invoice_sent_date' || field === 'paid_date')) fields[field === 'paid_date' ? 'payment' : 'invoice'] = message;
+  }
+  return Object.keys(fields).length ? { message: Object.values(fields).join(' '), fields } : null;
+}
+export function getInvoiceFieldErrors(error: unknown): InvoiceFieldErrors {
+  return axios.isAxiosError(error) ? (error as AxiosError & { invoiceFieldErrors?: InvoiceFieldErrors }).invoiceFieldErrors || {} : {};
+}
+
 function validId(value: unknown): string | null {
   return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value) ? value : null;
 }
@@ -87,6 +117,7 @@ export function normalizeApiError(error: unknown): never {
   const response = error.response;
   const body = jsonBody(response?.data);
   const attachment = attachmentFailure(body?.detail);
+  const invoice = invoiceFailure(body?.detail);
   const requestId = validId(response?.headers['x-correlation-id']) || validId(response?.headers[REQUEST_ID_HEADER])
     || validId(attachment?.correlation_id) || validId(body?.correlation_id) || validId(body?.request_id);
   const status = response?.status;
@@ -95,6 +126,8 @@ export function normalizeApiError(error: unknown): never {
   if (response) {
     if (error.code === 'ERR_BAD_RESPONSE' && status && status < 400) {
       detail = 'Stellina received an unreadable response from the data service.';
+    } else if (invoice && (status === 422 || status === 409)) {
+      detail = invoice.message;
     } else if (attachment && [502, 503, 504].includes(status || 0)) {
       detail = attachment.message;
     } else if (status === 504) {
@@ -131,7 +164,7 @@ export function normalizeApiError(error: unknown): never {
   Object.assign(error, {
     requestId, correlationId: requestId, status: status ?? 0,
     errorClass: attachment ? 'AttachmentSaveFailure' : status === 401 ? 'AuthenticationRequired' : status === 403 ? 'AuthorizationDenied' : status && status >= 500 ? 'ServiceUnavailable' : response ? 'RequestRejected' : 'UpstreamConnectionError',
-    attachmentErrorCode: attachment?.code, validationErrors: validation,
+    attachmentErrorCode: attachment?.code, validationErrors: validation, invoiceFieldErrors: invoice?.fields,
   });
   throw error;
 }

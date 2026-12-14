@@ -75,7 +75,10 @@ export interface CommissionLineItem {
   updated_at: string;
 }
 
+export type InvoiceFacts = Pick<CommissionLineItem, 'payment_status' | 'invoice_sent_date' | 'paid_date'>;
+
 export interface CommissionLineItemCreate {
+  expected_invoice?: InvoiceFacts;
   line_type: LineType;
   company_name: string;
   resort_hotel?: string | null;
