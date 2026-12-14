@@ -3,7 +3,8 @@
 This is the frontend repository for Stellina Admin. Do not add backend source,
 database migrations, or server credentials here.
 
-The canonical backend is `/Users/ninotasca/dev/unoventi/unoventi-api`:
+The canonical backend is the shared `unoventi-api` repository. Resolve it from
+the current workspace or the Harness repository map:
 
 - Stellina business routes: `app/modules/stellina`
 - Shared platform routes: `app/modules/core`
