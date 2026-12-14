@@ -222,3 +222,5 @@ export interface ProjectionSummary {
   buckets: ProjectionBucket[];
   grand_total: ProjectionBucket;
 }
+
+export type { PointsComment, PointsCommentPage } from './points-comments.generated';

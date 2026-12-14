@@ -2,8 +2,11 @@ import { getApiErrorMessage } from '../../platform/http/index';
 import React, { useState } from 'react';
 import type { CommissionNote } from './types';
 
+type FeedNote = Pick<CommissionNote, 'id' | 'body' | 'created_at'> &
+  Partial<Pick<CommissionNote, 'author_id' | 'author_name'>>;
+
 interface Props {
-  notes: CommissionNote[];
+  notes: FeedNote[];
   onAdd: (body: string) => Promise<void>;
   onEdit?: (noteId: string, body: string) => Promise<void>;
   onDelete?: (noteId: string) => Promise<void>;
@@ -15,6 +18,10 @@ interface Props {
   emptyHint?: string;
   compact?: boolean;
   composerAtEnd?: boolean;
+  preserveWhitespace?: boolean;
+  maxLength?: number;
+  draftValue?: string;
+  onDraftChange?: (value: string) => void;
 }
 
 const fmtTs = (iso: string): string => {
@@ -30,19 +37,21 @@ const fmtTs = (iso: string): string => {
   });
 };
 
-const initialOf = (note: CommissionNote): string => {
+const initialOf = (note: FeedNote): string => {
   const src = note.author_name || 'You';
   return src.charAt(0).toUpperCase();
 };
 
 const NoteFeed: React.FC<Props> = ({
-  notes, onAdd, onEdit, onDelete, enabled, disabledHint, placeholder, emptyHint, compact, composerAtEnd = false,
+  notes, onAdd, onEdit, onDelete, enabled, disabledHint, placeholder, emptyHint, compact, composerAtEnd = false, preserveWhitespace = false, maxLength, draftValue, onDraftChange,
 }) => {
   const showFeed = notes.length > 0 || !compact;
   const displayedNotes = composerAtEnd
     ? [...notes].sort((first, second) => Date.parse(first.created_at) - Date.parse(second.created_at))
     : notes;
-  const [draft, setDraft] = useState('');
+  const [localDraft, setLocalDraft] = useState('');
+  const draft = draftValue ?? localDraft;
+  const setDraft = onDraftChange ?? setLocalDraft;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -55,7 +64,7 @@ const NoteFeed: React.FC<Props> = ({
     setSubmitting(true);
     setError(null);
     try {
-      await onAdd(draft.trim());
+      await onAdd(preserveWhitespace ? draft : draft.trim());
       setDraft('');
     } catch (err: any) {
       setError(getApiErrorMessage(err, 'Failed to add note'));
@@ -68,7 +77,7 @@ const NoteFeed: React.FC<Props> = ({
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submit(); }
   };
 
-  const startEdit = (n: CommissionNote) => {
+  const startEdit = (n: FeedNote) => {
     setEditingId(n.id);
     setEditingBody(n.body);
     setError(null);
@@ -79,7 +88,7 @@ const NoteFeed: React.FC<Props> = ({
     setEditingBody('');
   };
 
-  const commitEdit = async (note: CommissionNote) => {
+  const commitEdit = async (note: FeedNote) => {
     if (!onEdit || !editingBody.trim() || editingBusy) return;
     if (editingBody.trim() === note.body) { cancelEdit(); return; }
     setEditingBusy(true);
@@ -94,12 +103,12 @@ const NoteFeed: React.FC<Props> = ({
     }
   };
 
-  const onEditKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, note: CommissionNote) => {
+  const onEditKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, note: FeedNote) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); commitEdit(note); }
     else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
   };
 
-  const handleDelete = async (note: CommissionNote) => {
+  const handleDelete = async (note: FeedNote) => {
     if (!onDelete) return;
     if (!window.confirm('Delete this note? This cannot be undone.')) return;
     try { await onDelete(note.id); }
@@ -118,6 +127,7 @@ const NoteFeed: React.FC<Props> = ({
         disabled={!enabled || submitting}
         placeholder={enabled ? (placeholder || 'Add a note…') : (disabledHint || 'Disabled')}
         rows={2}
+        maxLength={maxLength}
         className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm resize-y disabled:bg-gray-50 disabled:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-400"
       />
       <div className={compact ? 'mt-1 flex justify-end' : 'mt-2 flex items-center justify-between'}>
@@ -131,7 +141,7 @@ const NoteFeed: React.FC<Props> = ({
           {submitting ? 'Adding…' : 'Add note'}
         </button>
       </div>
-      {error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-1.5 text-xs text-red-600">{error}</p>}
     </div>
   );
 
