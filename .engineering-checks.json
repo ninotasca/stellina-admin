@@ -1,0 +1,9 @@
+{
+  "schema_version": "1",
+  "environment_files": {
+    "UNOVENTI_PRIVATE_RESPONSE_CACHE_CONTRACT": {
+      "repository": "unoventi-api",
+      "path": "tests/contracts/private-response-cache-v1.json"
+    }
+  }
+}
