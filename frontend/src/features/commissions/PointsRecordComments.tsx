@@ -19,9 +19,9 @@ export function PointsRecordComments(props: Props) {
 function SavedPointsComments({ pointId, title, details, savedCount: count, onCommentsChanged }: Props & { pointId: string }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const label = count == null ? `Points comments for ${title}` : `Points comments for ${title} (${count})`
   return <>
-    {count == null ? <button type="button" className="text-sm text-brand-700 underline" onClick={() => setOpen(true)}>View points comments</button>
-      : <NotesButton count={count} label={`Points comments for ${title} (${count})`} onOpen={() => setOpen(true)} showEmpty />}
+    <NotesButton count={count ?? 0} label={label} onOpen={() => setOpen(true)} showEmpty />
     {open && <NotesDialog label="Points comments" title={title} details={details} busy={busy} onClose={() => setOpen(false)}>
       <PointsThread pointId={pointId} onCommentsChanged={onCommentsChanged} onBusy={setBusy} />
     </NotesDialog>}

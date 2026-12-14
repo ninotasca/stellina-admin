@@ -32,11 +32,16 @@ const reads: string[] = [], submissions: string[] = []
 const facts = JSON.stringify(event)
 let loseResponse = true
 let pageReads = false
+let rejectBonusRead = true
 commissionApi.listAllPoints = async () => rows
 commissionApi.pointsCommentCounts = async ids => Object.fromEntries(ids.map(id => [id, threads.get(id)?.length ?? 0]))
 commissionApi.listPointsComments = async (id, _signal, before) => {
   reads.push(id)
   await tick()
+  if (id === 'point-b' && rejectBonusRead) {
+    rejectBonusRead = false
+    throw new Error('Fixture read failed')
+  }
   if (pageReads && id === 'point-a') return { comments: [...(threads.get(id) ?? [])], count: threads.get(id)?.length ?? 0, next_cursor: before ? null : 'history-a' }
   return { comments: [...(threads.get(id) ?? [])], count: threads.get(id)?.length ?? 0, next_cursor: null }
 }
@@ -63,8 +68,20 @@ function click(element: HTMLButtonElement | null | undefined) { check(element, '
 async function run() {
   render()
   await until(() => button('Points comments for Same hotel (1)'))
-  check(button('Points comments for Bonus points (0)'), 'Separate points record must have zero comments')
-  click(button('Points comments for Same hotel (1)'))
+  const emptyTrigger = button('Points comments for Bonus points (0)')
+  check(emptyTrigger?.querySelector('svg') && !emptyTrigger.querySelector('.ta-comment-count'), 'Empty record needs a bubble without a badge')
+  emptyTrigger.focus()
+  click(emptyTrigger)
+  await until(() => document.querySelector('dialog [role="alert"]'))
+  check(!document.querySelector('dialog textarea'), 'Read failure must not look like an empty thread')
+  click([...document.querySelectorAll<HTMLButtonElement>('dialog button')].find(b => b.textContent === 'Try again'))
+  await until(() => document.querySelector('dialog textarea'))
+  click(button('Close notes'))
+  check(document.activeElement === emptyTrigger, 'Closing the drawer must restore focus to the bubble')
+  const savedTrigger = button('Points comments for Same hotel (1)')
+  check(savedTrigger?.querySelector('.ta-comment-count')?.textContent === '1', 'Saved thread needs its saved count')
+  check(!document.querySelector('[aria-label="Points summary"]')?.textContent?.includes('plain text'), 'Comment bodies must stay in the drawer')
+  click(savedTrigger)
   await until(() => document.querySelector('dialog textarea'))
   const dialog = document.querySelector('dialog')!
   check(dialog.textContent?.includes('<script>plain text</script>') && !dialog.querySelector('script'), 'Comment must render as text')
