@@ -7,8 +7,8 @@ import { QueueSearchFilterBar } from '../../platform/ui/QueueSearchFilterBar';
 import { parseLocalDate } from '../../platform/ui/date';
 import { POINT_TYPE_OPTIONS, pointTypeDraft, pointTypeValue, type PointTypeOption } from './point-types';
 import { HOTEL_POINTS_STATUS_LABEL, pointsReceiptStatus } from './hotel-points';
-import { CommentThread, useCommentThread } from './CommentThread';
-import { NotesButton, NotesDialog } from './TrackerNotes';
+import { usePointsCommentCounts } from './points-comment-counts';
+import { PointsRecordComments } from './PointsRecordComments';
 import type { CommissionPointsRow } from './types';
 
 type SortKey = 'meeting' | 'end' | 'type' | 'points' | 'status';
@@ -65,6 +65,8 @@ const PointsTracker: React.FC = () => {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  const commentCounts = usePointsCommentCounts(rows.flatMap(row => row.point_record_id ? [row.point_record_id] : []));
 
   const todayStart = new Date().setHours(0, 0, 0, 0);
   const query = search.trim().toLowerCase();
@@ -170,7 +172,7 @@ const PointsTracker: React.FC = () => {
                       <td role="cell" data-label="Hotel Flag" className="px-3 py-2 text-gray-700">{r.hotel_flag || <em className="text-gray-400">—</em>}</td>
                       <td role="cell" data-label="Number of Points" className="px-3 py-2 text-right tabular-nums">{pointsAmountLabel(r)}</td>
                       <td role="cell" data-label="Notes" className="px-3 py-2 text-gray-700">
-                        <PointsComments row={r} />
+                        <PointsRecordComments onCommentsChanged={commentCounts.refetch} savedCount={r.point_record_id ? commentCounts.data?.[r.point_record_id] : undefined} pointId={r.point_record_id} title={r.hotel_property || r.event_meeting_name} details={r.event_meeting_name} />
                       </td>
                     </tr>
                   ))}
@@ -182,23 +184,5 @@ const PointsTracker: React.FC = () => {
     </div>
   );
 };
-
-function PointsComments({ row }: { row: CommissionPointsRow }) {
-  const lineId = row.hotel_line_item_id;
-  const parent = lineId ? 'line_item' : 'event';
-  const id = lineId ?? row.event_id;
-  const notes = useCommentThread(parent, id);
-  const [open, setOpen] = useState(false);
-  const count = notes.data?.length ?? 0;
-  const title = row.hotel_property || row.event_meeting_name;
-  const label = lineId ? 'Line-item comments' : 'Booking comments';
-  return <>
-    <NotesButton count={count} label={count ? `Notes for ${title} (${count})` : `Notes for ${title}`}
-      onOpen={() => setOpen(true)} showEmpty />
-    {open && <NotesDialog label={label} title={title} details={lineId ? row.event_meeting_name : undefined} onClose={() => setOpen(false)}>
-      <CommentThread parent={parent} id={id} notes={notes} />
-    </NotesDialog>}
-  </>;
-}
 
 export default PointsTracker;

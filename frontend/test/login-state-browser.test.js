@@ -47,6 +47,9 @@ async function renderBrowser(entry, expected, responsive = false) {
   } finally { await rm(directory, { recursive: true, force: true }) }
 }
 
+test('points comments share canonical records across booking and tracker', { timeout: 90000 }, () =>
+  renderBrowser('test/points-comments.browser.tsx', 'PASS: canonical records; isolation; saved counts; multiline; safe text; retry; unsaved rows; reload; business facts'))
+
 test('Stellina login exposes unavailable semantics and retry in a real browser', { timeout: 90000 }, () =>
   renderBrowser('test/login-state.browser.tsx', 'PASS: unavailable announcement; controls hidden; retry'))
 

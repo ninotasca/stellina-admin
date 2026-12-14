@@ -37,7 +37,7 @@ const SAFE_FIELDS = new Set([
 ]);
 
 type SafeValidation = { loc: (string | number)[]; type: string; msg: string };
-type ErrorBody = { detail?: unknown; request_id?: unknown; correlation_id?: unknown };
+type ErrorBody = { detail?: unknown; request_id?: unknown; correlation_id?: unknown; code?: unknown; field_errors?: unknown };
 type AttachmentFailure = {
   code: 'attachment_save_unavailable' | 'attachment_save_ambiguous' | 'attachment_save_timeout';
   message: string;
@@ -57,6 +57,34 @@ function attachmentFailure(detail: unknown): AttachmentFailure | null {
   const code = candidate.code as AttachmentFailure['code'];
   if (candidate.message !== ATTACHMENT_FAILURE_MESSAGES[code]) return null;
   return { code, message: candidate.message, correlation_id: candidate.correlation_id };
+}
+
+// Points-comment errors retain their machine contract after transport sanitization.
+// Values come from this allowlist, never from a provider message or submitted text.
+const POINTS_COMMENT_FAILURES: Record<number, [string, string]> = {
+  400: ['invalid_request', 'The request could not be read.'],
+  401: ['authentication_required', 'Please sign in again.'],
+  403: ['access_denied', 'You do not have permission to perform this action.'],
+  404: ['record_not_found', 'Points record not found.'],
+  409: ['conflict', 'The request conflicts with the current state.'],
+  422: ['validation_failed', 'Please check your entries and try again.'],
+  429: ['rate_limited', 'Too many requests. Please try again later.'],
+  500: ['internal_error', 'The comment request could not be completed.'],
+  502: ['dependency_failed', 'The comment service received an invalid dependency response.'],
+  503: ['dependency_unavailable', 'The comment service is unavailable. Please try again later.'],
+  504: ['dependency_timeout', 'The comment service took too long to respond.'],
+};
+const POINTS_COMMENT_FIELDS = new Set(['request', 'body', 'submission_id', 'point_record_ids', 'point_id', 'limit', 'before', 'query', 'path']);
+
+function pointsCommentFailure(body: ErrorBody | null, status: number | undefined, reference: string | null) {
+  const known = status ? POINTS_COMMENT_FAILURES[status] : undefined;
+  if (!known || body?.code !== `points_comments.${known[0]}` || !reference) return null;
+  const fields = status === 422 && Array.isArray(body.field_errors) ? body.field_errors.slice(0, 10).map(item => {
+    const parts = typeof item?.field === 'string' ? item.field.split('.') : [];
+    const field = parts.length > 0 && parts.length <= 4 && parts.every((part: string) => POINTS_COMMENT_FIELDS.has(part)) ? parts.join('.') : 'request';
+    return { field, code: 'invalid_value', message: 'Provide a valid value.' };
+  }) : [];
+  return { code: `points_comments.${known[0]}`, detail: known[1], correlation_id: reference, field_errors: fields };
 }
 
 function validId(value: unknown): string | null {
@@ -90,10 +118,13 @@ export function normalizeApiError(error: unknown): never {
   const requestId = validId(response?.headers['x-correlation-id']) || validId(response?.headers[REQUEST_ID_HEADER])
     || validId(attachment?.correlation_id) || validId(body?.correlation_id) || validId(body?.request_id);
   const status = response?.status;
+  const pointsFailure = pointsCommentFailure(body, status, requestId);
   let detail = 'Stellina could not reach the data service. Please try again.';
   const validation = status === 422 ? validationDetails(body?.detail) : [];
   if (response) {
-    if (error.code === 'ERR_BAD_RESPONSE' && status && status < 400) {
+    if (pointsFailure) {
+      detail = pointsFailure.detail;
+    } else if (error.code === 'ERR_BAD_RESPONSE' && status && status < 400) {
       detail = 'Stellina received an unreadable response from the data service.';
     } else if (attachment && [502, 503, 504].includes(status || 0)) {
       detail = attachment.message;
@@ -127,11 +158,11 @@ export function normalizeApiError(error: unknown): never {
   error.message = message;
   // Existing screens consume response.data.detail; keep it a safe renderable string.
   // Keep Axios identity, status, headers, config and the no-response network distinction.
-  if (response) response.data = { detail: message, ...(requestId ? { request_id: requestId } : {}), ...(validation.length ? { validation_errors: validation } : {}) };
+  if (response) response.data = pointsFailure ?? { detail: message, ...(requestId ? { request_id: requestId } : {}), ...(validation.length ? { validation_errors: validation } : {}) };
   Object.assign(error, {
     requestId, correlationId: requestId, status: status ?? 0,
     errorClass: attachment ? 'AttachmentSaveFailure' : status === 401 ? 'AuthenticationRequired' : status === 403 ? 'AuthorizationDenied' : status && status >= 500 ? 'ServiceUnavailable' : response ? 'RequestRejected' : 'UpstreamConnectionError',
-    attachmentErrorCode: attachment?.code, validationErrors: validation,
+    attachmentErrorCode: attachment?.code, errorCode: pointsFailure?.code, validationErrors: pointsFailure?.field_errors ?? validation,
   });
   throw error;
 }

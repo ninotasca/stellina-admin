@@ -4,6 +4,8 @@ import { STAR_ICON_PATH } from '../../platform/ui/icon-paths'
 import { BookingBreakdownFields } from './BookingBreakdownFields'
 import { BookingEditIcon } from './BookingEditIcon'
 import { BookingPointsEditor, type BookingPointsValues } from './BookingPointsEditor'
+import { usePointsCommentCounts } from './points-comment-counts'
+import { PointsRecordComments } from './PointsRecordComments'
 import { PipelineLineIcon } from './PipelineLineIcon'
 import { HOTEL_POINTS_STATUS_LABEL, pointsHotelId, resolvedHotelPointsStatus, type BookingPointsTarget } from './hotel-points'
 import { invoiceParty } from './invoice-party'
@@ -27,12 +29,13 @@ function PointsBreakdown({ status, flag, point, label }: {
   ]} />
 }
 
-function BookingPointsRows({ points }: { points: CommissionPoints[] }) {
+function BookingPointsRows({ points, counts, onCommentsChanged }: { points: CommissionPoints[]; counts?: Record<string, number> | null; onCommentsChanged: () => void }) {
   return <section aria-label="Booking points" className="space-y-1 text-sm">
     <h3 className="text-sm font-semibold">Booking Points</h3>
     <ul className="divide-y divide-gray-200">
       {points.map(point => <li key={point.id} className="py-2">
         <PointsBreakdown status={resolvedHotelPointsStatus(null, point)} flag={pointTypeValue(pointTypeDraft(point.point_type))} point={point} />
+        <PointsRecordComments onCommentsChanged={onCommentsChanged} pointId={point.id} savedCount={counts?.[point.id]} title={point.point_type || 'Booking points'} />
       </li>)}
     </ul>
   </section>
@@ -48,6 +51,7 @@ export function BookingPointsCard({ event, bookingPointsByHotel, onSave }: {
   const hotels = lines.filter(line => line.line_type === 'hotel')
   const eligibleHotels = hotels.filter(line => line.hotel_points_status !== 'unavailable' && line.payment_status !== 'cancelled')
   const points = event.points ?? []
+  const commentCounts = usePointsCommentCounts(points.map(point => point.id))
   const unassigned = bookingPointsByHotel.get(null)
   const hotelRows = eligibleHotels.flatMap(line => {
     const point = points.find(record => pointsHotelId(record) === line.id)
@@ -93,11 +97,14 @@ export function BookingPointsCard({ event, bookingPointsByHotel, onSave }: {
               <PipelineLineIcon type="hotel" className="mt-0.5 h-4 w-4 shrink-0 text-gray-600" />
               <span className="min-w-0 break-words">{name}</span>
             </h3>
-            {hasHotelPoints && <PointsBreakdown label="Available points" status={status} flag={flag} point={point} />}
-            {booking.length > 0 && <BookingPointsRows points={booking} />}
+            {hasHotelPoints && <>
+              <PointsBreakdown label="Available points" status={status} flag={flag} point={point} />
+              <PointsRecordComments onCommentsChanged={commentCounts.refetch} pointId={point?.id} savedCount={point ? commentCounts.data?.[point.id] : undefined} title={name} details={event.meeting_name} />
+            </>}
+            {booking.length > 0 && <BookingPointsRows points={booking} counts={commentCounts.data} onCommentsChanged={commentCounts.refetch} />}
           </article>
         })}
-        {unassigned && <div className="py-3"><BookingPointsRows points={unassigned} /></div>}
+        {unassigned && <div className="py-3"><BookingPointsRows points={unassigned} counts={commentCounts.data} onCommentsChanged={commentCounts.refetch} /></div>}
       </section>
     </div>
     {editing && <BookingPointsEditor targets={targets} onSave={onSave} onClose={() => setEditing(false)} />}

@@ -1,3 +1,4 @@
+import { createPointsCommentsApi } from './points-comments.generated';
 import { stellinaProtectedApiClient } from '../../platform/http/index';
 import type {
   CommissionEvent,
@@ -7,6 +8,8 @@ import type {
   CommissionLineItem,
   CommissionLineItemCreate,
   CommissionNote,
+  PointsComment,
+  PointsCommentPage,
   CommissionPoints,
   CommissionPointsCreate,
   CommissionPointsRow,
@@ -24,6 +27,7 @@ const INCLUDE_TEST_BOOKINGS = publicConfig.switches.includeTestBookings;
 const testBookingParams = () => (INCLUDE_TEST_BOOKINGS ? { include_test_bookings: true } : undefined);
 
 const apiClient = stellinaProtectedApiClient;
+const pointsCommentsApi = createPointsCommentsApi(apiClient);
 
 export interface ProjectionParams {
   grouping?: 'quarter' | 'month' | 'year';
@@ -99,6 +103,15 @@ export const commissionApi = {
   addLineItemNote: async (lineItemId: string, body: string): Promise<CommissionNote> => {
     const res = await apiClient.post(`/commissions/line-items/${lineItemId}/notes`, { body });
     return res.data;
+  },
+  pointsCommentCounts: async (pointIds: string[], signal?: AbortSignal): Promise<Record<string, number>> => {
+    return pointsCommentsApi.pointsCommentCounts({ payload: { point_record_ids: pointIds } }, signal);
+  },
+  listPointsComments: async (pointId: string, signal?: AbortSignal, before?: string): Promise<PointsCommentPage> => {
+    return pointsCommentsApi.listPointsComments({ point_id: pointId, before }, signal);
+  },
+  addPointsComment: async (pointId: string, body: string, submissionId: string, signal?: AbortSignal): Promise<PointsComment> => {
+    return pointsCommentsApi.addPointsComment({ point_id: pointId, payload: { body, submission_id: submissionId } }, signal);
   },
   updateNote: async (noteId: string, body: string): Promise<CommissionNote> => {
     const res = await apiClient.put(`/commissions/notes/${noteId}`, { body });

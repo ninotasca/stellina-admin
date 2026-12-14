@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { ApplicationRoutes } from '../src/app/routes'
 import { AuthContext, type AuthContextValue } from '../src/platform/auth/auth-context'
 import { commissionApi } from '../src/features/commissions/api'
-import type { CommissionEventWithLineItems, CommissionNote, CommissionPointsRow, HotelConsidered } from '../src/features/commissions/types'
+import type { CommissionEventWithLineItems, CommissionNote, CommissionPointsRow, PointsComment, HotelConsidered } from '../src/features/commissions/types'
 import { nimbleApi } from '../src/features/nimble/api'
 import { rfpApi } from '../src/features/rfp/api'
 import { siteSelectionApi } from '../src/features/site-selection/api'
@@ -57,7 +57,7 @@ commissionApi.projections = async ({ grouping = 'quarter', statuses = [] } = {})
 })
 const todayDate = [year, String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-')
 const trackedPoints = data.map((row, index) => ({
-  id: row.id, event_id: row.id, event_meeting_name: row.meeting_name, received: index === 1,
+  id: row.points[0].id, point_record_id: row.points[0].id, event_id: row.id, event_meeting_name: row.meeting_name, received: index === 1,
   received_date: index === 1 ? '2026-01-15' : null,
   event_arrival_date: row.arrival_date, event_depart_date: '2000-01-01', point_type: index === 0 ? 'Marriot Bonvoy' : 'Hotel loyalty',
   notes: '', points: 900,
@@ -79,6 +79,14 @@ commissionApi.listAllPoints = async () => [...trackedPoints, {
   ...trackedPoints[0], id: 'hotel:unavailable', point_record_id: null, event_meeting_name: 'Unavailable hotel',
   event_depart_date: todayDate, hotel_flag: 'Hilton', hotel_points_status: 'unavailable', points: null, notes: '',
 }]
+const pointsThreads = new Map<string, PointsComment[]>()
+commissionApi.pointsCommentCounts = async ids => Object.fromEntries(ids.map(id => [id, pointsThreads.get(id)?.length ?? 0]))
+commissionApi.listPointsComments = async id => ({ comments: [...(pointsThreads.get(id) ?? [])], count: pointsThreads.get(id)?.length ?? 0, next_cursor: null })
+commissionApi.addPointsComment = async (id, body) => {
+  const note = { id: crypto.randomUUID(), point_record_id: id, body, author_id: null, author_name: 'Fixture Admin', created_at: today.toISOString() }
+  pointsThreads.set(id, [...(pointsThreads.get(id) ?? []), note])
+  return note
+}
 const requests: string[] = []
 nimbleApi.listContacts = async ({ record_type, page, q }) => {
   requests.push(`${record_type}:${page}:${q ?? ''}`)
@@ -96,7 +104,7 @@ nimbleApi.listDeals = async ({ page } = {}) => ({
 
 let signOuts = 0
 const policy = { enabled: true, providers: ['google'] }
-const user = { full_name: 'Fixture Admin', email: 'test@example.invalid', is_admin: true }
+const user = { id: 'fixture-operator', full_name: 'Fixture Admin', email: 'test@example.invalid', is_admin: true }
 export function Harness({ path, initial = 'authenticated', admin = true }: { path: string; initial?: string; admin?: boolean }) {
   const [status, setStatus] = useState(initial)
   const value = {
@@ -973,31 +981,26 @@ async function run() {
   }
   const listEventNotesBeforePoints = commissionApi.listEventNotes
   const addEventNoteBeforePoints = commissionApi.addEventNote
-  const trackerBookingThread: CommissionNote[] = [{
-    id: 'migrated-booking-points-note', parent_type: 'event', parent_id: 'spring', body: 'Double rewards offered',
+  pointsThreads.set('spring-points', [{
+    id: 'migrated-booking-points-note', point_record_id: 'spring-points', body: 'Double rewards offered',
     author_id: null, author_name: null, created_at: today.toISOString(),
-  }]
-  commissionApi.listEventNotes = async id => id === 'spring' ? [...trackerBookingThread] : []
-  commissionApi.addEventNote = async (id, body) => {
-    check(id === 'spring', 'An unlinked points row must write comments to the booking')
-    const note = { ...trackerBookingThread[0], id: 'tracker-booking-comment', body }
-    trackerBookingThread.push(note)
-    return note
-  }
+  }])
+  commissionApi.listEventNotes = async () => { throw new Error('Points must not read booking notes') }
   await render('/points', 'Spring summit')
   check(document.querySelector('thead')?.textContent?.includes('Meeting End') &&
     !document.querySelector('thead')?.textContent?.includes('Start Date'), 'Points must show only Meeting End')
   await tick()
-  click('Notes for Spring summit (1)')
+  click('Points comments for Spring summit (1)')
+  await tick()
   const bookingComments = document.querySelector('dialog[open]')
   const trackedNoteInput = bookingComments?.querySelector('textarea')
   check(bookingComments?.textContent?.includes('Double rewards offered') && trackedNoteInput,
-    'The tracker should show migrated comments in the booking thread')
+    'The tracker should read the canonical points record thread')
   setText(trackedNoteInput, 'Updated from Points Tracker')
   click('Add note', bookingComments)
   await tick()
-  check(trackerBookingThread.length === 2 && bookingComments.textContent?.includes('Updated from Points Tracker'),
-    'Adding a tracker comment should update the booking thread')
+  check(pointsThreads.get('spring-points')?.length === 2 && bookingComments.textContent?.includes('Updated from Points Tracker'),
+    'Adding a tracker comment should update the points thread')
   click('Close notes', bookingComments)
   check(document.querySelector('tbody [data-label="Hotel Flag"]')?.textContent === 'Marriott', 'The tracker did not normalize Marriot Bonvoy')
   const negotiatingHotel = findButton('Negotiating hotel')?.closest('tr')
@@ -1006,36 +1009,8 @@ async function run() {
     findButton('Undetermined hotel')?.closest('tr')?.querySelector('[data-label="Number of Points"]')?.textContent === 'To be determined' &&
     !findButton('Unavailable hotel'),
     'The tracker should use the hotel flag and points status and omit hotels with no points available')
-  const priorListLineNotes = commissionApi.listLineItemNotes
-  const priorAddLineNote = commissionApi.addLineItemNote
-  let trackerComment: CommissionNote = {
-    id: 'existing-tracker-note', parent_type: 'line_item', parent_id: 'negotiating-line', body: 'Existing hotel points comment',
-    author_id: null, author_name: 'Fixture Admin', created_at: today.toISOString(),
-  }
-  commissionApi.listLineItemNotes = async line => line === 'negotiating-line' ? [trackerComment] : []
-  commissionApi.addLineItemNote = async (line, body) => {
-    check(line === 'negotiating-line', 'The tracker must write to the hotel thread')
-    trackerComment = { id: 'tracker-hotel-note', parent_type: 'line_item', parent_id: line, body,
-      author_id: null, author_name: 'Fixture Admin', created_at: today.toISOString() }
-    return trackerComment
-  }
-  await render('/points?test=hotel-comments', 'Negotiating hotel')
-  await tick()
-  const countedNotes = findButton('Notes for Negotiating property (1)')
-  check(countedNotes?.querySelector('svg') && countedNotes.textContent === '1',
-    'The Points Tracker should use the comment bubble and badge for real hotel comments')
-  click('Notes for Negotiating property (1)')
-  await tick()
-  const trackerComments = document.querySelector('dialog[open]')
-  const trackerComposer = trackerComments?.querySelector('textarea')
-  check(trackerComments && trackerComposer, 'A hotel should support points comments before there is an award amount')
-  setText(trackerComposer, 'Confirm the hotel offer.')
-  click('Add note', trackerComments)
-  await tick()
-  check(trackerComments.textContent?.includes('Confirm the hotel offer.'), 'The tracker should reload the saved hotel comment')
-  click('Close notes', trackerComments)
-  commissionApi.listLineItemNotes = priorListLineNotes
-  commissionApi.addLineItemNote = priorAddLineNote
+  check(negotiatingHotel?.textContent?.includes('Save points to add comments.') &&
+    !negotiatingHotel.querySelector('[aria-haspopup="dialog"]'), 'Unsaved points must never open a booking or hotel thread')
   check(!document.querySelector('tbody')?.textContent?.includes('Fall summit'), 'Points showed received rows by default')
   const statusFor = (booking: string) => [...document.querySelectorAll('tbody tr')]
     .find(row => findButton(booking, row))?.querySelector('[data-label="Status"] [data-pill]')?.textContent
@@ -1828,7 +1803,7 @@ async function run() {
     secondHotelPoints.querySelector('[aria-label="Available points"]')?.textContent?.includes('StatusIn negotiations'),
     'Each hotel should display its own points status and amount')
   check(!findButton('Points notes for Renamed Hotel', hotelCards[0]) &&
-    !pointsSummary.querySelector('[aria-label^="Notes for"]'), 'A hotel should have just one comment control')
+    pointsSummary.querySelector('[aria-label^="Points comments for"]'), 'Points should have their own record comment control')
   await fit(1440)
   hotelNotesButton.scrollIntoView({ block: 'center' })
   await tick()
