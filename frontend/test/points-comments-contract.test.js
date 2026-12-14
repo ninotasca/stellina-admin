@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createPointsCommentsApi } from '../src/features/commissions/points-comments.generated.ts'
 import { commissionApi } from '../src/features/commissions/api.ts'
 import { stellinaProtectedApiClient } from '../src/platform/http/index.ts'
 import { generate } from '../scripts/generate-points-comments.mjs'
 
-const source = readFileSync(new URL('../../../unoventi-api/docs/contracts/stellina-points-comments.v1.json', import.meta.url), 'utf8')
+const api = process.env.UNOVENTI_API_REPOSITORY ?? process.env.UNOVENTI_API_ROOT
+  ?? fileURLToPath(new URL('../../../unoventi-api/', import.meta.url))
+const source = readFileSync(resolve(api, 'docs/contracts/stellina-points-comments.v1.json'), 'utf8')
 const schema = JSON.parse(source)
 const generated = readFileSync(new URL('../src/features/commissions/points-comments.generated.ts', import.meta.url), 'utf8')
 test('points-comment client exactly tracks the canonical versioned API contract', () => {
