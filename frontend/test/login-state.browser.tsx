@@ -1,5 +1,6 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import { MemoryRouter } from 'react-router-dom'
 import Login from '../src/features/authentication/Login'
 import { AuthContext, type AuthContextValue } from '../src/platform/auth/auth-context'
@@ -15,8 +16,9 @@ const value: AuthContextValue = {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
 async function run() {
-  createRoot(document.getElementById('root')!).render(<MemoryRouter><AuthContext.Provider value={value}><Login /></AuthContext.Provider></MemoryRouter>)
-  await tick(); await tick()
+  const root = createRoot(document.getElementById('root')!)
+  // Chrome's virtual timers may advance before a concurrent React root commits.
+  flushSync(() => root.render(<MemoryRouter><AuthContext.Provider value={value}><Login /></AuthContext.Provider></MemoryRouter>))
   const alert = document.querySelector('[role="alert"]')
   const button = [...document.querySelectorAll('button')].find(node => node.textContent?.includes('Try again'))
   if (!alert?.textContent?.includes('Authentication is unavailable') || !alert.textContent.includes('Account service unavailable.')) throw new Error('Unavailable state was not announced')
