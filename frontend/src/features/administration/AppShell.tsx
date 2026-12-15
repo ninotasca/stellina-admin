@@ -53,6 +53,7 @@ const experimental = [
   ['/experimental/booking-designs', 'Booking Design Lab'],
   ['/experimental/pipeline-booking-designs', 'Pipeline Booking Design Lab'],
   ['/experimental/commission-grouping', 'Commission Grouping Lab'],
+  ['/experimental/sandbox', 'Sandbox'],
 ] as const
 
 export default function AppShell({ pending }: { pending?: ReactNode }) {
