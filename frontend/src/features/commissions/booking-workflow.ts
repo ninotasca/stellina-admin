@@ -1,6 +1,6 @@
 import { calendarDaysSince } from './booking-lifecycle'
 import { countPlannedLines } from './planned-lines'
-import type { CommissionEventWithLineItems, CommissionLineItem, LineType } from './types'
+import type { CommissionEventWithLineItems, CommissionLineItem, LineType, PaymentStatus } from './types'
 
 export const MEETING_STATUS = {
   prospect: 'Prospect', tentative: 'Tentative', definite: 'Definite', operating: 'Operating',
@@ -155,4 +155,26 @@ export function bookingActions(assessment: BookingResult, lines: readonly Commis
   if (states.includes('needs_invoice')) actions.push('needs_invoice')
   if (states.includes('awaiting_payment')) actions.push('awaiting_payment')
   return actions
+}
+
+// Correction-only checks: callers activate these after a status/date edit so
+// unrelated edits can preserve historical records without rewriting facts.
+export function invoiceCorrectionErrors(status: PaymentStatus, invoice: string, payment: string, today = bookingBusinessDay()) {
+  const errors: { invoice?: string; payment?: string } = {}
+  const needsInvoice = status === 'invoiced' || status === 'paid'
+  const allowsInvoice = needsInvoice || status === 'on_hold'
+  if (needsInvoice && !invoice) errors.invoice = 'Enter the actual Invoice Sent date.'
+  else if (!allowsInvoice && invoice) errors.invoice = 'Clear the invoice sent date or choose a status that reflects a sent invoice.'
+  if (status === 'paid' && !payment) errors.payment = 'Enter the actual Payment Received Date.'
+  else if (status !== 'paid' && payment) errors.payment = 'Clear the payment date or change the status back to Paid.'
+  for (const [field, value] of [['invoice', invoice], ['payment', payment]] as const) {
+    if (!value || errors[field]) continue
+    const age = calendarDaysSince(value, today)
+    if (age === null) errors[field] = 'Enter a valid calendar date.'
+    else if (age < 0) errors[field] = 'Use an actual date, not a future date.'
+  }
+  if (payment && !errors.payment && (!invoice || (!errors.invoice && payment < invoice))) {
+    errors.payment = 'Payment must be on or after the invoice date.'
+  }
+  return errors
 }

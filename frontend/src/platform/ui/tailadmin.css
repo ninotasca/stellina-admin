@@ -38,6 +38,9 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 .ta-control:disabled, .ta-icon-button:disabled { @apply opacity-50; }
 .ta-field { @apply grid min-w-0 gap-1 text-sm font-medium text-gray-700; }
 .ta-field select { width: 100%; }
+/* Date corrections need a perceivable boundary for the field and Clear/Undo. */
+.ta-invoice-date-control { border-color: #667085; }
+.dark .ta-shell .ta-invoice-date-error { color: #fda29b; }
 .ta-icon-button { @apply inline-grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-50; }
 .ta-desktop-trigger { display: none; }
 @media (min-width: 1280px) {
@@ -412,3 +415,6 @@ html:has(.ta-lab-dialog-prominent[open]) { overflow: hidden; }
 .ta-card-header .ta-comment-button[data-empty] { @apply border-transparent bg-transparent text-white/85; }
 .ta-card-header .ta-comment-button:is(:hover, [aria-expanded=true]) { @apply bg-white/20 text-white; }
 .ta-card-header .ta-comment-count { @apply bg-white text-brand-700; }
+
+/* Keep the correction boundary above expanded Tailwind dark input rules. */
+.dark .ta-shell .ta-field .ta-control.ta-invoice-date-control { border-color: #98a2b3; }

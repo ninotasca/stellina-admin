@@ -4,6 +4,10 @@
     "UNOVENTI_PRIVATE_RESPONSE_CACHE_CONTRACT": {
       "repository": "unoventi-api",
       "path": "tests/contracts/private-response-cache-v1.json"
+    },
+    "UNOVENTI_INVOICE_CORRECTION_CONTRACT": {
+      "repository": "unoventi-api",
+      "path": "tests/contracts/stellina-invoice-correction-v1.json"
     }
   },
   "environment_repositories": {

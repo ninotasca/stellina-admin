@@ -2064,6 +2064,18 @@ async function run() {
     check(bookingStatusTrigger(label) && document.querySelector('[aria-label="Booking details"]') &&
       document.querySelector('[aria-label="Booking summary"]'), `The ${label} booking should use the same new layout`)
   }
+  const existingFactsBooking = newPipelineBooking
+  newPipelineBooking = { ...existingFactsBooking, id: 'existing-invoice-facts', booking_status: 'prospect',
+    meeting_name: 'Existing invoice facts', depart_date: dateInDays(5),
+    line_items: existingFactsBooking.line_items.map(line => line.line_type === 'hotel'
+      ? { ...line, payment_status: 'invoiced', invoice_sent_date: dateInDays(-1), paid_date: null } : line) }
+  await render('/commissions/existing-invoice-facts', 'Existing invoice facts')
+  click('Edit Fixture hotel')
+  const existingFactsEditor = document.querySelector('dialog[open]')!
+  check(existingFactsEditor.querySelector<HTMLInputElement>('[aria-label="Invoices"] input[type=date]')?.value === dateInDays(-1),
+    'Existing invoice facts must remain editable before eligibility')
+  click('Cancel', existingFactsEditor)
+  newPipelineBooking = existingFactsBooking
   const priorInvoiceBooking = newPipelineBooking
   const invoiceLine = priorInvoiceBooking.line_items.find(line => line.line_type === 'hotel')!
   for (const [id, booking_status, depart_date] of [
@@ -2084,7 +2096,7 @@ async function run() {
     check(invoiceEditor, 'The test hotel should open for editing')
     const invoiceBox = invoiceEditor.querySelector('[aria-label="Invoices"]')
     if (!eligible) {
-      check(!invoiceBox, 'The invoice editor needs a definite booking that ended before today')
+      check(!invoiceBox, 'Ineligible lines without invoice facts should hide invoice controls')
       click('Cancel', invoiceEditor)
       continue
     }
@@ -2097,14 +2109,16 @@ async function run() {
     select('Invoice Status', 'invoiced')
     check(invoiceDates[0].value === '' && !invoiceDates[0].disabled && invoiceDates[0].required,
       'Marking an invoice invoiced must ask for the actual sent date')
-    click('Save', invoiceEditor)
+    check(Array.from(invoiceEditor.querySelectorAll('button')).some(button => button.textContent?.trim() === 'Save' && button.disabled),
+      'Required invoice conflict must disable Save')
     check(invoiceEditor.querySelector('[role="alert"]')?.textContent?.includes('Invoice Sent'),
       'Marking an invoice invoiced should require the sent date')
     setText(invoiceDates[0], dateInDays(-1))
     select('Invoice Status', 'paid')
     check(invoiceDates[0].value === dateInDays(-1) && invoiceDates[1].value === '' && invoiceDates[1].required,
       'Marking an invoice paid must preserve the sent date and ask for the actual received date')
-    click('Save', invoiceEditor)
+    check(Array.from(invoiceEditor.querySelectorAll('button')).some(button => button.textContent?.trim() === 'Save' && button.disabled),
+      'Required payment conflict must disable Save')
     check(invoiceEditor.querySelector('[role="alert"]')?.textContent?.includes('Payment Received Date'),
       'Marking an invoice paid should require the received date')
     setText(invoiceDates[1], todayDate)
@@ -2157,7 +2171,8 @@ async function run() {
       `${category} should use the same layout when editing`)
     select('Invoice Status', 'invoiced')
     check(invoiceSent.value === '' && invoiceSent.required, `${category} must ask for the actual sent date`)
-    click('Save', editVendor)
+    check(Array.from(editVendor.querySelectorAll('button')).some(button => button.textContent?.trim() === 'Save' && button.disabled),
+      `${category} invoice conflict must disable Save`)
     check(editVendor.querySelector('[role="alert"]')?.textContent?.includes('Invoice Sent'),
       `${category} should require the sent date`)
     setText(invoiceSent, todayDate)
