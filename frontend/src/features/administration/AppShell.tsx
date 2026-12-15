@@ -54,6 +54,7 @@ const experimental = [
   ['/experimental/pipeline-booking-designs', 'Pipeline Booking Design Lab'],
   ['/experimental/commission-grouping', 'Commission Grouping Lab'],
   ['/experimental/sandbox', 'Sandbox'],
+  ...(import.meta.env.DEV ? [['/experimental/workbook-finder', 'PeakMade Finder']] as const : []),
 ] as const
 
 export default function AppShell({ pending }: { pending?: ReactNode }) {

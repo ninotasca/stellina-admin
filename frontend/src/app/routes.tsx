@@ -9,7 +9,7 @@ import { CventMergePage, CventUploadView, HotelComparisonSummaryPage } from '../
 import { NimblePage } from '../features/nimble';
 import { HotelInvitations, HotelResponseForm, RFPForm, RFPList, RFPPreview, ResponseComparison } from '../features/rfp';
 import { PublicSiteSelectionForm, SiteSelectionFormBuilder, SiteSelectionList, SiteSelectionResponses } from '../features/site-selection';
-import { ProposalSandbox } from '../features/sandbox';
+import { ProposalSandbox, WorkbookFinder } from '../features/sandbox';
 
 export function ApplicationRoutes() {
   const adminShell = (
@@ -80,6 +80,7 @@ export function ApplicationRoutes() {
             <Route path="/experimental/pipeline-booking-designs" element={<PipelineBookingDesignLab />} />
             <Route path="/experimental/commission-grouping" element={<CommissionGroupingLab />} />
             <Route path="/experimental/sandbox" element={<ProposalSandbox />} />
+            {import.meta.env.DEV && <Route path="/experimental/workbook-finder" element={<WorkbookFinder />} />}
             <Route path="/commissions" element={<CommissionDashboard />} />
             <Route path="/commissions/list" element={<CommissionList />} />
             <Route path="/commissions/lifecycle" element={<BookingLifecyclePage />} />

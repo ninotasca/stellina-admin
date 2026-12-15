@@ -1,8 +1,23 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ResortMap } from './ResortMap'
+
+const raffyAvatar = new URL('./raffy-avatar.jpg', import.meta.url).href
 
 type Group = 'recommended' | 'alternates' | 'turn-downs'
+const hotelWebsites = {
+  'iberostar-selection': 'https://www.iberostar.com/en/hotels/montego-bay/iberostar-selection-rose-hall-suites/',
+  'iberostar-waves': 'https://www.iberostar.com/en/hotels/montego-bay/iberostar-waves-rose-hall-beach/',
+  'dreams-rose-hall': 'https://www.hyatt.com/dreams/en-US/drrhm-dreams-rose-hall-resort-spa',
+  'hyatt-ziva': 'https://www.hyatt.com/ziva/en-US/mbjif-hyatt-ziva-rose-hall',
+  'ocean-coral': 'https://www.oceanhotels.com/en/jamaica-hotels/ocean-coral-spring',
+  'royalton-negril': 'https://www.royaltonresorts.com/resorts/negril',
+  'club-med': 'https://www.clubmed.co.uk/r/turkoise/y',
+  kunuku: 'https://kunukuresort.com/en/home-en/',
+}
+
 type Venue = {
-  id: string; name: string; brand: string; location: string; airport: string; group: Group
+  id: keyof typeof hotelWebsites; name: string; brand: string; location: string; airport: string; group: Group
   perPerson: number; total: number; meetingSpace: number | null; roomNights: number
   breakfast: string; dinner: string; note: string; accent: string
 }
@@ -21,19 +36,60 @@ const venues: Venue[] = [
 const labels: Record<Group, string> = { recommended: 'Recommended', alternates: 'Alternates', 'turn-downs': 'Turn downs' }
 const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
 
+function HotelWebsiteLink({ venue }: { venue: Venue }) {
+  return <a
+    href={hotelWebsites[venue.id]}
+    target="_blank"
+    rel="noopener noreferrer"
+    aria-label={`Visit the ${venue.name} website (opens in a new tab)`}
+    title="Visit hotel website (opens in a new tab)"
+    className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md align-middle text-gray-600 hover:bg-gray-100 hover:text-gray-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+  >
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+      <path d="M13 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M14 4h6v6m0-6-9 9" />
+    </svg>
+  </a>
+}
+
 function Metric({ label, value, large = false }: { label: string; value: string; large?: boolean }) {
   return <div><dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-gray-500">{label}</dt><dd className={`mt-1 font-semibold text-gray-900 ${large ? 'text-xl' : 'text-sm'}`}>{value}</dd></div>
 }
 
+function RaffyNote({ note }: { note: string }) {
+  return <section className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-950">
+    <div className="flex items-center gap-2.5">
+      <img src={raffyAvatar} alt="" width={40} height={40} className="h-10 w-10 shrink-0 rounded-full object-cover" />
+      <h3 className="font-semibold text-amber-900">Raffy's Notes</h3>
+    </div>
+    <p className="mt-2">{note}</p>
+  </section>
+}
+
 function VenueCard({ venue, chosen, clientMode, onChoose, onOpen }: { venue: Venue; chosen: boolean; clientMode: boolean; onChoose: () => void; onOpen: () => void }) {
   return <article className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-    <div className={`bg-gradient-to-br ${venue.accent} p-5`}>
-      <div className="flex items-start justify-between gap-3"><span className="rounded-full bg-white/80 px-2.5 py-1 text-xs font-semibold text-gray-700 ring-1 ring-black/5">{labels[venue.group]}</span><label className="flex cursor-pointer items-center gap-2 rounded-full bg-white/80 px-2.5 py-1 text-xs font-semibold text-gray-700 ring-1 ring-black/5"><input type="checkbox" checked={chosen} onChange={onChoose} className="h-4 w-4 rounded" /> Compare</label></div>
-      <p className="mt-8 text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">{venue.location}</p><h2 className="mt-1 text-xl font-semibold leading-tight text-gray-950">{venue.name}</h2><p className="mt-1 text-sm text-gray-600">{venue.brand}</p>
+    <div className={`relative aspect-[16/10] overflow-hidden bg-gradient-to-br ${venue.accent}`}>
+      <img
+        src={`/sandbox/resorts/${venue.id}.jpg`}
+        alt={`Aerial view of ${venue.name}`}
+        loading="lazy"
+        decoding="async"
+        className="h-full w-full object-cover"
+      />
+      <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-4">
+        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 shadow-sm">{labels[venue.group]}</span>
+        <label className="flex cursor-pointer items-center gap-2 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 shadow-sm">
+          <input type="checkbox" checked={chosen} onChange={onChoose} className="h-4 w-4 rounded" /> Compare
+        </label>
+      </div>
     </div>
     <div className="space-y-4 p-5">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">{venue.location}</p>
+        <h2 className="mt-1 text-xl font-semibold leading-tight text-gray-950">{venue.name}<HotelWebsiteLink venue={venue} /></h2>
+        <p className="mt-1 text-sm text-gray-600">{venue.brand}</p>
+      </div>
       <dl className="grid grid-cols-2 gap-4"><Metric label="Per person" value={`${money(venue.perPerson)} / night`} large /><Metric label="Program rooms" value={money(venue.total)} large /><Metric label="Airport" value={venue.airport} /><Metric label="Meeting space" value={venue.meetingSpace ? `${venue.meetingSpace.toLocaleString()} sq ft` : 'Not provided'} /></dl>
-      {!clientMode && <div className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-950"><strong className="block text-xs uppercase tracking-wide text-amber-800">Advisor note</strong>{venue.note}</div>}
+      {!clientMode && <RaffyNote note={venue.note} />}
       <button type="button" onClick={onOpen} className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">View proposal details</button>
     </div>
   </article>
@@ -48,7 +104,7 @@ function DetailPanel({ venue, clientMode, close }: { venue: Venue; clientMode: b
       <div className="space-y-6 p-6 sm:p-8">
         <dl className="grid gap-5 rounded-2xl border border-gray-200 p-5 sm:grid-cols-3"><Metric label="Room rate" value={`${money(venue.perPerson)} pp/night`} large /><Metric label="Total rooms" value={money(venue.total)} large /><Metric label="Room nights" value={venue.roomNights.toLocaleString()} large /><Metric label="Airport" value={venue.airport} /><Metric label="Taxes" value="Included" /><Metric label="Meeting space" value={venue.meetingSpace ? `${venue.meetingSpace.toLocaleString()} sq ft` : 'Not provided'} /></dl>
         <section className="grid gap-4 sm:grid-cols-2"><div className="rounded-2xl border border-gray-200 p-5"><h3 className="font-semibold">Private breakfast</h3><p className="mt-2 text-sm leading-6 text-gray-600">{venue.breakfast}</p></div><div className="rounded-2xl border border-gray-200 p-5"><h3 className="font-semibold">Final dinner</h3><p className="mt-2 text-sm leading-6 text-gray-600">{venue.dinner}</p></div></section>
-        {!clientMode && <section className="rounded-2xl bg-amber-50 p-5"><h3 className="text-xs font-semibold uppercase tracking-wide text-amber-900">Internal advisor perspective</h3><p className="mt-2 text-sm leading-6 text-amber-950">{venue.note}</p></section>}
+        {!clientMode && <RaffyNote note={venue.note} />}
         <section className="rounded-2xl border border-brand-200 bg-brand-50/50 p-5"><div className="flex justify-between gap-3"><h3 className="font-semibold">Client feedback</h3><span className="text-xs text-gray-500">Session-only prototype</span></div>{feedback && <p className="mt-3 rounded-xl bg-white p-3 text-sm ring-1 ring-brand-100">{feedback}</p>}<textarea rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder="Add a question, reaction, or next step…" className="ta-control mt-3 w-full" /><div className="mt-3 flex gap-2"><button type="button" className="ta-primary" onClick={() => { if (draft.trim()) { setFeedback(draft.trim()); setDraft('') } }}>Add feedback</button><button type="button" className="ta-control" onClick={() => setFeedback('★ Added to client favorites')}>★ Favorite</button></div></section>
       </div>
     </section>
@@ -64,7 +120,7 @@ function Comparison({ rows, open }: { rows: Venue[]; open: (venue: Venue) => voi
 export default function ProposalSandbox() {
   const [group, setGroup] = useState<'all' | Group>('recommended')
   const [query, setQuery] = useState('')
-  const [view, setView] = useState<'cards' | 'compare'>('cards')
+  const [view, setView] = useState<'cards' | 'compare' | 'map'>('cards')
   const [clientMode, setClientMode] = useState(false)
   const [chosen, setChosen] = useState(['iberostar-selection', 'iberostar-waves', 'dreams-rose-hall'])
   const [detail, setDetail] = useState<Venue | null>(null)
@@ -75,9 +131,41 @@ export default function ProposalSandbox() {
   return <div className="min-h-screen bg-[#f6f7f9]">
     <header className="border-b border-gray-200 bg-white"><div className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8"><div className="flex flex-wrap items-start justify-between gap-5"><div><div className="flex items-center gap-2"><span className="rounded-full bg-fuchsia-100 px-2.5 py-1 text-xs font-bold uppercase tracking-[0.14em] text-fuchsia-800">Sandbox</span><span className="text-sm text-gray-500">Interactive proposal prototype</span></div><h1 className="mt-3 text-3xl font-semibold tracking-tight">Red Aspen 2028 venue proposal</h1><p className="mt-2 text-sm leading-6 text-gray-600">June 3–8, 2028 · 604 guest room nights · A client-friendly alternative to the Cvent comparison grid.</p></div><div className="flex flex-wrap gap-2"><label className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={clientMode} onChange={event => setClientMode(event.target.checked)} className="h-4 w-4 rounded" /> Client review mode</label><button type="button" className="ta-primary" onClick={() => setView('compare')}>Compare shortlist ({chosen.length})</button></div></div></div></header>
     <div className="mx-auto max-w-[1500px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+      {import.meta.env.DEV && <Link to="/experimental/workbook-finder" className="inline-block rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 hover:border-brand-300">
+        Open PeakMade Finder →
+      </Link>}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><div className="rounded-2xl border bg-white p-4"><Metric label="Recommended" value="6 venues" large /></div><div className="rounded-2xl border bg-white p-4"><Metric label="Best room value" value="$183 pp/night" large /></div><div className="rounded-2xl border bg-white p-4"><Metric label="Largest meeting space" value="20,000 sq ft" large /></div><div className="rounded-2xl border bg-white p-4"><Metric label="Shortlist" value={`${chosen.length} selected`} large /></div></section>
-      <section className="rounded-2xl border bg-white p-4 shadow-sm"><div className="flex flex-wrap items-end justify-between gap-4"><div className="flex flex-wrap gap-2">{([['recommended', 'Recommended'], ['alternates', 'Alternates'], ['turn-downs', 'Turn downs'], ['all', 'All venues']] as const).map(([value, label]) => <button type="button" key={value} onClick={() => setGroup(value)} aria-pressed={group === value} className={`rounded-full px-3 py-1.5 text-sm font-semibold ${group === value ? 'bg-gray-950 text-white' : 'bg-gray-100 text-gray-700'}`}>{label}</button>)}</div><div className="flex flex-1 flex-wrap justify-end gap-2"><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search venue or destination…" className="ta-control min-w-[220px] flex-1 sm:max-w-sm" /><div className="inline-flex rounded-xl border p-1"><button type="button" onClick={() => setView('cards')} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${view === 'cards' ? 'bg-gray-100' : 'text-gray-600'}`}>Explore</button><button type="button" onClick={() => setView('compare')} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${view === 'compare' ? 'bg-gray-100' : 'text-gray-600'}`}>Compare</button></div></div></div>{!clientMode && <p className="mt-3 text-xs text-gray-500">Internal advisor notes are visible. Turn on client review mode to hide them.</p>}</section>
-      {view === 'compare' ? <Comparison rows={chosenRows} open={setDetail} /> : rows.length ? <section className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">{rows.map(venue => <VenueCard key={venue.id} venue={venue} chosen={chosen.includes(venue.id)} clientMode={clientMode} onChoose={() => toggle(venue.id)} onOpen={() => setDetail(venue)} />)}</section> : <div className="rounded-2xl border border-dashed bg-white p-10 text-center text-gray-600">No venues match this view.</div>}
+      <section className="rounded-2xl border bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {view !== 'map' && <div className="flex flex-wrap gap-2">
+            {([['recommended', 'Recommended'], ['alternates', 'Alternates'], ['turn-downs', 'Turn downs'], ['all', 'All venues']] as const).map(([value, label]) =>
+              <button type="button" key={value} onClick={() => setGroup(value)} aria-pressed={group === value}
+                className={`rounded-full px-3 py-1.5 text-sm font-semibold ${group === value ? 'bg-gray-950 text-white' : 'bg-gray-100 text-gray-700'}`}>
+                {label}
+              </button>
+            )}
+          </div>}
+          <div className="ml-auto flex flex-1 flex-wrap justify-end gap-2">
+            {view !== 'map' && <input type="search" value={query} onChange={event => setQuery(event.target.value)}
+              aria-label="Search venues" placeholder="Search venue or destination…" className="ta-control min-w-[220px] flex-1 sm:max-w-sm" />}
+            <div className="inline-flex rounded-xl border p-1" role="group" aria-label="Proposal view">
+              {([['cards', 'Explore'], ['compare', 'Compare'], ['map', 'Map']] as const).map(([value, label]) =>
+                <button type="button" key={value} onClick={() => setView(value)} aria-pressed={view === value}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${view === value ? 'bg-gray-100' : 'text-gray-600'}`}>
+                  {label}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        {!clientMode && view !== 'map' && <p className="mt-3 text-xs text-gray-500">Internal advisor notes are visible. Turn on client review mode to hide them.</p>}
+      </section>
+      {view === 'map' && <ResortMap venues={venues} onOpen={setDetail} />}
+      {view === 'compare' && <Comparison rows={chosenRows} open={setDetail} />}
+      {view === 'cards' && (rows.length ? <section className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
+        {rows.map(venue => <VenueCard key={venue.id} venue={venue} chosen={chosen.includes(venue.id)}
+          clientMode={clientMode} onChoose={() => toggle(venue.id)} onOpen={() => setDetail(venue)} />)}
+      </section> : <div className="rounded-2xl border border-dashed bg-white p-10 text-center text-gray-600">No venues match this view.</div>)}
       <footer className="rounded-2xl border border-fuchsia-200 bg-fuchsia-50 p-4 text-sm leading-6 text-fuchsia-950"><strong>Sandbox prototype:</strong> selections and feedback are stored only in this browser session. A production version could persist comments, track client favorites, publish share links, and import each new Cvent workbook into this presentation.</footer>
     </div>
     {detail && <DetailPanel venue={detail} clientMode={clientMode} close={() => setDetail(null)} />}
